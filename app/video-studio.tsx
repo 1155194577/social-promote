@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Alert, Button, Chip, MenuItem, Slider, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
+import MicNoneOutlined from "@mui/icons-material/MicNoneOutlined";
 import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
 import { strToU8, zipSync } from "fflate";
 import { copyLimit, parseVideoUrl, sceneLabels, sceneSeconds, titleLimit, videoPresets, videoThemes, videoUrlLimit, type VideoPreset, type VideoProject, type VideoScene, type VideoTheme } from "../shared/video";
@@ -9,6 +10,7 @@ import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { composition, renderCommand } from "./video-composition";
 import { VideoProcessing } from "./video-processing";
+import { VideoVoiceover } from "./video-voiceover";
 
 function downloadProject(project: VideoProject) {
   const archive = zipSync({
@@ -97,6 +99,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
   const [scene, setScene] = useState(0);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [error, setError] = useState("");
   const linkTooLong = link.trim().length > videoUrlLimit;
   const invalidLink = Boolean(link.trim() && !project?.scenes.at(-1)?.href);
@@ -127,7 +130,11 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
   }
 
   return <>
-    <Heading label={t("video.label")} title={t("nav.video")}>{t("video.description")}</Heading>
+    <Heading label={t("video.label")} title={t("nav.video")} actions={
+      <Button variant="contained" startIcon={<MicNoneOutlined />} aria-expanded={voiceOpen}
+        aria-controls={voiceOpen ? "video-voiceover" : undefined} onClick={() => setVoiceOpen((open) => !open)}>Add Voice</Button>
+    }>{t("video.description")}</Heading>
+    {voiceOpen && <VideoVoiceover project={project} />}
     {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
     <div className="layout-2 studio">
       <div className="rail">
