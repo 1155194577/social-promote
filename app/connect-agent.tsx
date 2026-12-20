@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import { api, message } from "./api";
+import { useLanguage } from "./i18n";
 
 type ApiKey = { id: string; name: string; masked: string; createdAt: string };
 
@@ -24,6 +25,7 @@ function setup(origin: string) {
 }
 
 export function ConnectAgent() {
+  const { t } = useLanguage();
   const [keys, setKeys] = useState<ApiKey[]>();
   const [name, setName] = useState("");
   const [secret, setSecret] = useState<string>();
@@ -72,7 +74,7 @@ export function ConnectAgent() {
   }
 
   return <>
-    <div className="page-heading"><span className="eyebrow">AGENT ACCESS</span><h1>Connect AI Agent</h1><p>Give your AI client access to your Social Promote campaigns, drafts, and traction.</p></div>
+    <div className="page-heading"><span className="eyebrow">{t("agent.label")}</span><h1>{t("nav.agent")}</h1><p>{t("agent.description")}</p></div>
     <Stack spacing={2}>
       {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
       {notice && <Alert severity="success" onClose={() => setNotice("")}>{notice}</Alert>}

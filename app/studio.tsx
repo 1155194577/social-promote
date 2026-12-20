@@ -8,6 +8,7 @@ import PlayArrowOutlined from "@mui/icons-material/PlayArrowOutlined";
 import VideoCameraBackOutlined from "@mui/icons-material/VideoCameraBackOutlined";
 import { aspectRatios, lightingNames, type AspectRatio, type AssetKind, type LightingPreset, type StudioAsset } from "../shared/studio";
 import { api, message, type Profile } from "./api";
+import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { initialStudioSettings, loadStudioObject, StudioEngine, type StudioSettings } from "./studio-engine";
 import { cameras, lighting, lightNames, palettes, pedestals, samples, type Camera, type Light, type LightName, type Pedestal, type Sample } from "./studio-presets";
@@ -22,6 +23,7 @@ const lightSliders = [
 ] as const;
 
 export function Studio({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
+  const { t } = useLanguage();
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
@@ -200,7 +202,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const quota = user.usage.generation;
   const exhausted = quota.used >= quota.limit || (user.plan === "beta" && user.credits === 0);
   return <>
-    <Heading label="PRODUCT CREATIVE" title="3D Product Turntable Studio">Stage a 3D model or product image, shape the light, and record a promo for your campaign.</Heading>
+    <Heading label={t("studio.label")} title={t("common.studioTitle")}>{t("studio.description")}</Heading>
     {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
     {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice("")}>{notice}</Alert>}
     <div className="turntable-layout">

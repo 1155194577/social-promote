@@ -5,6 +5,7 @@ import {
 } from "@mui/material";
 import type { Bandit, BanditsResponse, ScoredLead, TriageResponse } from "../shared/decisions";
 import { api, message } from "./api";
+import { useLanguage } from "./i18n";
 import { Heading, useLoad } from "./pages";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -157,9 +158,10 @@ function Support() {
 }
 
 export function DecisionEngine() {
+  const { t } = useLanguage();
   const [tab, setTab] = useState(0);
   return <>
-    <Heading label="RECOMMENDATIONS" title="Decision Engine">Allocate traffic, prioritize follow-ups, and route customer inquiries.</Heading>
+    <Heading label={t("decisions.label")} title={t("nav.decisions")}>{t("decisions.description")}</Heading>
     <Tabs aria-label="Decision Engine views" value={tab} onChange={(_, value: number) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
       {["Bandits", "Lead scoring CRM", "Support triage"].map((label, i) => <Tab key={label} id={`decision-tab-${i}`} aria-controls={`decision-view-${i}`} label={label} />)}
     </Tabs>
