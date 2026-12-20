@@ -7,6 +7,7 @@ import { HttpError, site, type App, type Env } from "./core";
 import { analytics, redirects } from "./traction";
 import { social, runQueue } from "./social";
 import { onboarding } from "./onboarding";
+import { videos } from "./videos";
 import { apiKeys } from "./api-keys";
 import { agentRest, mcp, openapi } from "./agent-api";
 import { sharedStudio, studio } from "./studio";
@@ -41,12 +42,13 @@ app.route("/api/auth", auth);
 app.route("/api/studio/shared", sharedStudio);
 app.route("/api/public/support", publicSupport);
 app.route("/api/public/leads", publicLeads);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
 app.use("/api/admin/*", authorizeAdmin);
 app.route("/api/campaigns", campaigns);
+app.route("/api/videos", videos);
 app.route("/api/onboarding", onboarding);
 app.route("/api/studio", studio);
 app.route("/api/traction", analytics);

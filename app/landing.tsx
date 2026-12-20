@@ -19,7 +19,7 @@ const steps = [
 ] as const;
 
 const suite = [
-  ["HyperFrames promo videos", "Generate a timed 15-second HyperFrames storyboard with an AI agent, or export a shareable promo video from the 3D Turntable Studio."],
+  ["HyperFrames promo videos", "Preview and edit a three-scene promo in Video Studio, then download a HyperFrames project to render as an MP4."],
   ["External AI agent MCP", "Connect Claude Code, Cursor, Codex, or OpenCode to create campaigns, draft content, schedule posts, or pull metrics."],
   ["Country & platform analytics", "See where clicks and conversions come from, track published engagement and comments, and compare two drafts with A/B testing."],
   ["Built-in Leads / CRM", "Capture leads and follow them from campaign interest through a revenue pipeline without leaving the workspace."],

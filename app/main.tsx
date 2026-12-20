@@ -13,6 +13,7 @@ import HeadsetMicOutlined from "@mui/icons-material/HeadsetMicOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
 import RepeatOutlined from "@mui/icons-material/RepeatOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
@@ -29,6 +30,7 @@ import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages
 import { PlatformLabel } from "./platform-icon";
 import { StudioShare } from "./studio-share";
 import { SupportDesk, SupportWidget } from "./support-desk";
+import { VideoStudio } from "./video-studio";
 import "./style.css";
 
 const Studio = lazy(() => import("./studio").then(({ Studio }) => ({ default: Studio })));
@@ -55,6 +57,7 @@ const theme = createTheme({
 const sections = [
   { path: "/", label: "Overview", icon: SpaceDashboardOutlined },
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
+  { path: "/videos", label: "Video Studio", icon: MovieCreationOutlined },
   { path: "/studio", label: "3D Studio", icon: ViewInArOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
   { path: "/support", label: "Support desk", icon: HeadsetMicOutlined },
@@ -184,7 +187,7 @@ function Overview({ user }: { user: Profile }) {
     <section className="panel overview-tract"><div><h2>3D Product Turntable Studio</h2><p>Shape a three-point light rig around your product, then record a shareable promo.</p></div><LinkButton href="/studio">Open 3D Studio</LinkButton></section>
     <div className="stats-grid">
       <div className="tile"><BoltRounded className="stat-icon" /><div className="stat-label">Beta credits</div><strong>{user.credits}</strong><small>{user.plan === "beta" ? "1 credit per generation or queued post" : "Paid plans use included monthly allowances"}</small></div>
-      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Campaigns & studio exports" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
+      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Generations used" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
     </div>
     <section className="panel overview-tract"><div><h2>How are your links doing?</h2><p>Open Traction for clicks, referrers, and the posts bringing in traffic.</p></div><LinkButton href="/traction">See traction</LinkButton></section>
   </>;
@@ -266,6 +269,7 @@ function App() {
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+          path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
           path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label="Loading Leads & CRM" />}><Crm /></Suspense> :
