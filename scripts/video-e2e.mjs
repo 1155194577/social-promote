@@ -29,6 +29,7 @@ try {
     email: `video-e2e-${randomUUID()}@example.com`, password: randomUUID(),
   } });
   assert.equal(signup.status(), 201);
+  assert.equal((await request.put("/api/auth/me/tutorial", { headers })).status(), 200);
   const before = await profile();
   assert.ok(before.credits >= 3, "Video E2E needs at least three starter credits.");
   assert.equal((await generate({ preset: "4:3", pitch: "A short promo" })).status(), 400);
