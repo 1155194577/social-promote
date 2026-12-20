@@ -1,11 +1,11 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { derivePassword, hash, HttpError, isAdmin, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core";
+import { derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core";
 
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;
 const cookieOptions = (c: Ctx) => ({ path: "/", secure: new URL(site(c)).protocol === "https:", httpOnly: true, sameSite: "Lax" as const });
-const userColumns = "u.id, u.email, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
+const userColumns = "u.id, u.email, u.admin_provisioned, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
 
 export const authenticate: MiddlewareHandler<App> = async (c, next) => {
   const value = getCookie(c, cookie(c));
@@ -17,22 +17,23 @@ export const authenticate: MiddlewareHandler<App> = async (c, next) => {
 };
 
 export const authorizeAdmin: MiddlewareHandler<App> = async (c, next) => {
-  if (!isAdmin(c.env, c.get("user").email)) throw new HttpError(403, "An administrator account is required.");
+  if (!isAdmin(c.env, c.get("user"))) throw new HttpError(403, "An administrator account is required.");
   await next();
 };
 
 export async function profile(c: Ctx, user: User) {
-  return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user.email) };
+  return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user) };
 }
 
-async function session(c: Ctx, id: string) {
+async function session(c: Ctx, id: string, password: string) {
   const value = token();
   const previous = getCookie(c, cookie(c));
   const time = now();
-  await c.env.DB.batch([
+  const [, created] = await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ? OR token_hash = ?").bind(time, previous ? await hash(previous) : ""),
-    c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await hash(value), id, time + lifetime),
+    c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND password = ?").bind(await hash(value), time + lifetime, id, password),
   ]);
+  if (!created.meta.changes) throw new HttpError(401, "Credentials changed. Sign in again.");
   setCookie(c, cookie(c), value, { ...cookieOptions(c), maxAge: lifetime });
 }
 
@@ -51,7 +52,7 @@ auth.post("/signup", async (c) => {
   const { address, password } = await credentials(c);
   const db = c.env.DB;
   const id = crypto.randomUUID();
-  if (isAdmin(c.env, address)) throw new HttpError(409, "This address cannot register through the beta signup.");
+  if (isAdminEmail(c.env, address)) throw new HttpError(409, "This address cannot register through the beta signup.");
   const encoded = await derivePassword(password);
   try {
     await db.batch([
@@ -63,7 +64,7 @@ auth.post("/signup", async (c) => {
     throw error;
   }
   const user = await db.prepare(`SELECT ${userColumns} FROM users u WHERE id = ?`).bind(id).first<User>();
-  await session(c, id);
+  await session(c, id, encoded);
   return c.json({ user: await profile(c, user!) }, 201);
 });
 
@@ -72,7 +73,7 @@ auth.post("/login", async (c) => {
   const user = await c.env.DB.prepare(`SELECT ${userColumns}, u.password FROM users u WHERE u.email = ?`).bind(address).first<User & { password: string }>();
   const encoded = await derivePassword(password, user?.password.split(".")[0] ?? "AAAAAAAAAAAAAAAAAAAAAA");
   if (!user || !same(user.password, encoded)) throw new HttpError(401, "Email or password is incorrect.");
-  await session(c, user.id);
+  await session(c, user.id, user.password);
   return c.json({ user: await profile(c, user) });
 });
 

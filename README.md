@@ -50,7 +50,7 @@ Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrang
 | Key | Kind | Purpose |
 | --- | --- | --- |
 | `SITE_URL` | Variable | Canonical portal origin used for session security, callbacks, and links. |
-| `ADMIN_EMAILS` | Variable | Comma-separated administrator addresses. These addresses cannot register publicly; provision them explicitly. |
+| `ADMIN_EMAILS` | Variable | Comma-separated administrator addresses. The allowlist alone does not grant access; provision each account explicitly. |
 | `LOCAL_FIXTURES` | Local variable | Set to `true` with a `localhost` origin to use sample drafts instead of Workers AI. |
 | `STRIPE_SECRET_KEY` | Secret | Stripe test or live secret API key. |
 | `STRIPE_WEBHOOK_SECRET` | Secret | Signing secret for `/api/webhooks/stripe`. |
@@ -71,7 +71,7 @@ node scripts/provision-admin.mjs --remote
 unset ADMIN_PASSWORD
 ```
 
-Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. For a password reset, pass `--rotate` to revoke existing sessions and replace the password.
+Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
 
 ## Contributing
 

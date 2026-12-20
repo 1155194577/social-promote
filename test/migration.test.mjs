@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 const migration = readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8");
+const adminMigration = readFileSync(new URL("../migrations/0002_provision_admin.sql", import.meta.url), "utf8");
 function setup(credits = 2) {
   const db = new DatabaseSync(":memory:");
   db.exec(migration);
@@ -18,6 +19,14 @@ test("beta defaults to 50 signup credits and a grant updates the balance", () =>
   assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").get().value, 50);
   ledger.run("grant", "grant", "2025-12", null, 50);
   assert.equal(credit(), 50);
+  db.close();
+});
+
+test("existing and new accounts start without a provisioned administrator role", () => {
+  const { db } = setup();
+  db.exec(adminMigration);
+  db.exec("INSERT INTO users (id, email, password, credits) VALUES ('new', 'new@example.com', 'hash', 0)");
+  assert.deepEqual(db.prepare("SELECT admin_provisioned FROM users").all().map((row) => row.admin_provisioned), [0, 0]);
   db.close();
 });
 

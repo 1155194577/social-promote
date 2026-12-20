@@ -24,6 +24,7 @@ export interface Env {
 export interface User {
   id: string;
   email: string;
+  admin_provisioned: number;
   plan: Plan;
   plan_override: Plan | null;
   credits: number;
@@ -42,7 +43,8 @@ export const unb64 = (value: string) => Uint8Array.from(atob(value.replace(/-/g,
 const utf8 = (s: string) => new TextEncoder().encode(s);
 export const token = (size = 32) => b64(crypto.getRandomValues(new Uint8Array(size)));
 export const hash = async (value: string) => b64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(value))));
-export const isAdmin = (env: Env, email: string) => (env.ADMIN_EMAILS ?? "").toLowerCase().split(",").some((item) => item.trim() === email);
+export const isAdminEmail = (env: Env, email: string) => (env.ADMIN_EMAILS ?? "").toLowerCase().split(",").some((item) => item.trim() === email);
+export const isAdmin = (env: Env, user: User) => user.admin_provisioned === 1 && isAdminEmail(env, user.email);
 export const site = (c: Ctx) => new URL(c.env.SITE_URL).origin;
 
 export class HttpError extends Error {

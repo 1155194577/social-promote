@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { plans, type Plan } from "../shared/catalog";
-import { int, HttpError, isAdmin, json, month, usageFailure, type App, type User } from "./core";
+import { int, HttpError, json, month, usageFailure, type App, type User } from "./core";
 import { traction } from "./traction";
 
 export const admin = new Hono<App>();
@@ -68,7 +68,6 @@ admin.post("/demo-plan", async (c) => {
   const data = await json(c);
   if (typeof data.plan !== "string" || !Object.hasOwn(plans, data.plan)) throw new HttpError(400, "Unknown plan.");
   const target = typeof data.email === "string" ? data.email.trim().toLowerCase() : c.get("user").email;
-  if (!isAdmin(c.env, c.get("user").email)) throw new HttpError(403, "An administrator account is required.");
   const result = await c.env.DB.prepare("UPDATE users SET plan = ? WHERE email = ?").bind(data.plan, target).run();
   if (!result.meta.changes) throw new HttpError(404, "No matching user.");
   return c.json({ ok: true });

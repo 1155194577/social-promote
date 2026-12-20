@@ -11,13 +11,12 @@ const salt = randomBytes(16);
 const encoded = salt.toString("base64url") + "." + pbkdf2Sync(password, salt, 100000, 32, "sha256").toString("base64url");
 const q = (value) => "'" + value.replaceAll("'", "''") + "'";
 const id = randomUUID();
-const rotate = process.argv.includes("--rotate");
-const sql = rotate
-  ? `UPDATE users SET password = ${q(encoded)} WHERE email = ${q(email)};
-DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ${q(email)});`
-  : `INSERT OR IGNORE INTO users (id, email, password, credits) VALUES (${q(id)}, ${q(email)}, ${q(encoded)}, 0);
+const sql = `INSERT INTO users (id, email, password, credits) VALUES (${q(id)}, ${q(email)}, ${q(encoded)}, 0)
+ON CONFLICT(email) DO UPDATE SET password = excluded.password;
 INSERT INTO usage (id, user_id, kind, month, credit_delta)
-SELECT ${q(randomUUID())}, u.id, 'grant', strftime('%Y-%m','now'), s.value FROM users u CROSS JOIN settings s WHERE u.id = ${q(id)} AND s.key = 'beta_credits';`;
+SELECT ${q(randomUUID())}, u.id, 'grant', strftime('%Y-%m','now'), s.value FROM users u CROSS JOIN settings s WHERE u.id = ${q(id)} AND s.key = 'beta_credits';
+DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ${q(email)});
+UPDATE users SET admin_provisioned = 1 WHERE email = ${q(email)};`;
 const target = process.argv.includes("--remote") ? "--remote" : "--local";
 const env = { ...process.env };
 delete env.ADMIN_PASSWORD;
@@ -25,10 +24,7 @@ const result = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.
 try {
   const [insert] = JSON.parse(result.stdout);
   if (result.status !== 0 || !insert.success) throw new Error();
-  if (!insert.meta.changes) {
-    console.error(rotate ? "Admin account does not exist." : "Admin account already exists; no password was changed.");
-    process.exitCode = 1;
-  } else console.log(rotate ? "Admin password rotated." : "Admin account provisioned.");
+  console.log("Admin account provisioned with a new password; previous sessions revoked.");
 } catch {
   console.error("Admin provisioning failed. Check D1 access and apply migrations first.");
   process.exitCode = 1;
