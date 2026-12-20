@@ -58,7 +58,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       <section id="studio" className="landing-section landing-wide">
         <div className="landing-studio panel">
           <div><span className="eyebrow">PRODUCT CREATIVE · LIVE LIGHTING</span><h2>3D Product Turntable Studio</h2>
-            <p>Upload a GLB, GLTF, STL, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
+            <p>Upload a GLB, GLTF, STL, USDZ scan, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
             <Button variant="contained" href="/studio" endIcon={<NorthEastRounded />}>Open 3D Studio</Button>
           </div>
           <div className="landing-studio-art" aria-hidden="true"><div /><span /><small>360° / STUDIO LIGHTING</small></div>
@@ -74,7 +74,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       </section>
       <section className="landing-section landing-wide">
         <span className="eyebrow">FEATURES</span><h2>Draft, publish, and measure in one workspace.</h2>
-        <div className="channel-grid">{[["Copy packs", "Copy the post, hashtags, and tracked link together."], ["Publishing queue", "Publish now or schedule posts for your connected accounts."], ["Traction dashboard", "See click trends, referrers, top posts, and results by platform."], ["3D Turntable Studio", "Light your product, frame it for your feed, and attach a promo video to a campaign."]].map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
+        <div className="channel-grid">{[["Brand DNA Scanner", "Opt in to turn your public site, social profiles, or sample posts into an editable brand voice and palette for new drafts and video themes."], ["Copy packs", "Copy the post, hashtags, and tracked link together."], ["Publishing queue", "Publish now or schedule posts for your connected accounts."], ["Traction dashboard", "See click trends, referrers, top posts, and results by platform."], ["3D Turntable Studio", "Light your product, frame it for your feed, and attach a promo video to a campaign."]].map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
       </section>
       <section id="pricing" className="landing-section landing-wide">
         <span className="eyebrow">PLANS</span><h2>Start free. Upgrade when you need more.</h2><p>Pick a plan by how often you generate campaigns and publish posts.</p>

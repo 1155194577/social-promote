@@ -3,6 +3,7 @@
   "name": "social-promote-self-hosted",
   "main": "worker/index.ts",
   "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
