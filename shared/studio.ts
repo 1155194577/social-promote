@@ -3,7 +3,7 @@ export const aspectRatios = {
   "16:9": [1280, 720],
   "1:1": [960, 960],
 } as const;
-export const assetKinds = ["sample", "glb", "gltf", "stl", "image"] as const;
+export const assetKinds = ["sample", "glb", "gltf", "stl", "usdz", "image"] as const;
 export const lightingNames = {
   "apple-softbox": "Apple Studio Softbox",
   "sweeping-rim": "Sweeping Rim Light",
