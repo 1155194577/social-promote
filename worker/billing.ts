@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import Stripe from "stripe";
 import { plans, type Plan } from "../shared/catalog";
 import { HttpError, json, site, type App, type Env } from "./core";
+import { readRequestText } from "./request-body";
 
 const paid = ["starter", "pro", "growth"] as const;
 type Paid = (typeof paid)[number];
@@ -61,10 +62,12 @@ webhooks.post("/stripe", async (c) => {
   if (!STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET) throw new HttpError(503, "Stripe webhooks are not configured.");
   const signature = c.req.header("Stripe-Signature");
   if (!signature) throw new HttpError(400, "Missing Stripe signature.");
+  const body = await readRequestText(c.req.raw, 1048576);
+  if (body === null) throw new HttpError(400, "Request too large.");
   const api = stripe(c.env);
   let event: Stripe.Event;
   try {
-    event = await api.webhooks.constructEventAsync(await c.req.text(), signature, STRIPE_WEBHOOK_SECRET, undefined, Stripe.createSubtleCryptoProvider());
+    event = await api.webhooks.constructEventAsync(body, signature, STRIPE_WEBHOOK_SECRET, undefined, Stripe.createSubtleCryptoProvider());
   } catch {
     throw new HttpError(400, "Invalid Stripe signature.");
   }

@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { plans, type Plan } from "../shared/catalog";
+import { readRequestText } from "./request-body";
 
 export interface Env {
   DB: D1Database;
@@ -53,8 +54,8 @@ export class HttpError extends Error {
 
 export async function json(c: Ctx): Promise<Record<string, unknown>> {
   if (!c.req.header("Content-Type")?.toLowerCase().startsWith("application/json")) throw new HttpError(400, "Send a JSON request.");
-  const raw = await c.req.text();
-  if (raw.length > 25000) throw new HttpError(400, "Request too large.");
+  const raw = await readRequestText(c.req.raw, 25000);
+  if (raw === null) throw new HttpError(400, "Request too large.");
   const body: unknown = await Promise.resolve().then(() => JSON.parse(raw)).catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Invalid JSON request.");
   return body as Record<string, unknown>;
