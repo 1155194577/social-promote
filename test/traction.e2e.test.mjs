@@ -155,6 +155,31 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
   assert.deepEqual(agentStats.countries, stats.countries);
   assert.equal(agentStats.conversions, 2);
 
+  await t.test("posting-window bandits keep the original and two evergreen links separate", async () => {
+    const { campaign: trial } = await json("/api/campaigns", { cookie: owner, data: { title: "Repost windows", url: "https://example.com" } }, 201);
+    const post = trial.posts.find((item) => item.platform === "x");
+    const day = Math.floor(Date.now() / 86400000) * 86400 - 86400;
+    await check("/api/engagement", { cookie: owner, data: { postId: post.id, publishedAt: day + 3600 } }, 201);
+    const reposts = [7, 13, 19].map((hour) => ({ id: crypto.randomUUID(), time: day + hour * 3600 }));
+    for (const { id, time } of reposts) {
+      const status = time === day + 19 * 3600 ? "failed" : "published";
+      await db.prepare(`INSERT INTO queue (id, user_id, post_id, account_id, scheduled_at, status, repost_hook)
+        SELECT ?, user_id, ?, 'fixture', ?, ?, 'New hook' FROM campaigns WHERE id = ?`).bind(id, post.id, time, status, trial.id).run();
+      if (status === "published") await db.prepare(`INSERT INTO publications (id, post_id, variant, published_at)
+        VALUES (?, ?, 'A', ?)`).bind(id, post.id, time).run();
+    }
+    const links = [new URL(post.trackedUrl).pathname, ...reposts.map(({ id }) => `/r/evergreen/${id}`)];
+    for (const [index, link] of links.entries()) {
+      const click = await check(link, { headers: { "user-agent": ua } }, 302);
+      const token = new URL(click.headers.get("location")).searchParams.get("sp_click");
+      await db.prepare("UPDATE clicks SET created_at = datetime(?, 'unixepoch') WHERE event_token = ?").bind(day + 20 * 3600, token).run();
+      if (index !== 2) await check(`/r/conversion.gif?click=${token}`, {}, 200);
+    }
+    const result = await json(`/api/decisions/bandits?campaignId=${trial.id}`, { cookie: owner }, 200);
+    assert.deepEqual(result.windows.arms.map(({ clicks, conversions }) => [clicks, conversions]), [[1, 1], [1, 1], [1, 0], [0, 0]]);
+    assert.equal(result.unattributedWindowClicks, 1);
+  });
+
   await t.test("Decision Engine API uses campaign-owned attribution, queues trusted FAQs and escalates risky tickets", async () => {
     const prefix = "/api/decisions";
     for (const path of ["bandits", "lead-scores", "triage"]) await check(`${prefix}/${path}`, {}, 401);

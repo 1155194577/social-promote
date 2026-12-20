@@ -27,6 +27,12 @@ const faq = [
 ] as const;
 
 const features = [
+  ["landing.hyperframes", "landing.hyperframesNote"],
+  ["landing.externalMcp", "landing.externalMcpNote"],
+  ["landing.campaignAnalytics", "landing.campaignAnalyticsNote"],
+  ["landing.leadsCrm", "landing.leadsCrmNote"],
+  ["landing.supportDesk", "landing.supportDeskNote"],
+  ["landing.autoReposting", "landing.autoRepostingNote"],
   ["landing.brandDna", "landing.brandDnaNote"],
   ["landing.copyPacks", "landing.copyPacksNote"],
   ["nav.queue", "landing.queueNote"],
@@ -46,7 +52,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
   const cta = credits === 0 ? t("common.joinFreeBeta") : t("landing.joinWithCredits", { count: credits.toLocaleString(locale) });
   return <div className="landing">
     <header className="landing-header"><div className="landing-wide">
-      {brand}<nav aria-label={t("landing.product")}><a href="#how">{t("landing.how")}</a><a href="#studio">{t("nav.studio")}</a><a href="#channels">{t("landing.channels")}</a><a href="#pricing">{t("landing.pricing")}</a></nav>
+      {brand}<nav aria-label={t("landing.product")}><a href="#how">{t("landing.how")}</a><a href="#features">{t("landing.featuresNav")}</a><a href="#studio">{t("nav.studio")}</a><a href="#channels">{t("landing.channels")}</a><a href="#pricing">{t("landing.pricing")}</a></nav>
       <Stack className="landing-actions" direction="row" gap={1} alignItems="center"><LanguageSwitcher /><Button href="/login">{t("common.signIn")}</Button><Button href="/signup" variant="contained">{t("common.joinBeta")}</Button></Stack>
     </div></header>
     <main>
@@ -83,7 +89,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
         <span className="eyebrow">{t("landing.channelsLabel")}</span><h2>{t("landing.channelsTitle")}</h2><p>{t("landing.channelsNote")}</p>
         <div className="landing-platforms">{platformIds.map((id) => <div className="panel" key={id}><PlatformLabel platform={id} /></div>)}</div>
       </section>
-      <section className="landing-section landing-wide">
+      <section id="features" className="landing-section landing-wide">
         <span className="eyebrow">{t("landing.features")}</span><h2>{t("landing.featuresTitle")}</h2>
         <div className="channel-grid">{features.map(([title, note]) => <article className="panel" key={title}><h3>{t(title)}</h3><p>{t(note)}</p></article>)}</div>
       </section>

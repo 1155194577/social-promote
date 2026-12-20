@@ -9,6 +9,7 @@ import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
 import ContactsOutlined from "@mui/icons-material/ContactsOutlined";
 import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
+import HeadsetMicOutlined from "@mui/icons-material/HeadsetMicOutlined";
 import HelpOutlineRounded from "@mui/icons-material/HelpOutlineRounded";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import InsightsOutlined from "@mui/icons-material/InsightsOutlined";
@@ -16,6 +17,7 @@ import PermMediaOutlined from "@mui/icons-material/PermMediaOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
 import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
+import RepeatOutlined from "@mui/icons-material/RepeatOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
@@ -26,12 +28,14 @@ import { api, ApiError, message, type Profile } from "./api";
 import { AssetLibrary } from "./assets";
 import { ConnectAgent } from "./connect-agent";
 import { DecisionEngine } from "./decisions";
+import { Evergreen } from "./evergreen";
 import { LanguageProvider, LanguageSwitcher, useLanguage } from "./i18n";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
 import { PlatformLabel } from "./platform-icon";
 import { StudioShare } from "./studio-share";
+import { SupportDesk, SupportWidget } from "./support-desk";
 import { VideoStudio } from "./video-studio";
 import { tutorialSteps, WorkspaceTutorial } from "./workspace-tutorial";
 import "./style.css";
@@ -64,6 +68,8 @@ const sections = [
   { path: "/videos", label: "nav.video", icon: MovieCreationOutlined },
   { path: "/studio", label: "nav.studio", icon: ViewInArOutlined },
   { path: "/traction", label: "nav.traction", icon: BarChartOutlined },
+  { path: "/support", label: "nav.support", icon: HeadsetMicOutlined },
+  { path: "/evergreen", label: "nav.evergreen", icon: RepeatOutlined },
   { path: "/crm", label: "nav.crm", icon: ContactsOutlined },
   { path: "/decisions", label: "nav.decisions", icon: InsightsOutlined },
   { path: "/connections", label: "nav.connections", icon: HubOutlined },
@@ -297,6 +303,7 @@ function App() {
           path === "/assets" ? <AssetLibrary /> :
           path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio user={user} refresh={refresh} /></Suspense> :
+          path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingCrm")} />}><Crm /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/decisions" ? <DecisionEngine /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
@@ -308,4 +315,7 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline /><LanguageProvider><App /></LanguageProvider></ThemeProvider></StrictMode>);
+const widgetCampaign = location.pathname.match(/^\/support-widget\/([0-9a-f-]{36})\/?$/)?.[1];
+createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline />
+  <LanguageProvider>{widgetCampaign ? <SupportWidget campaign={widgetCampaign} /> : <App />}</LanguageProvider>
+</ThemeProvider></StrictMode>);

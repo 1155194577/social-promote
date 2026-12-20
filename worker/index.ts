@@ -16,6 +16,8 @@ import { experiments } from "./experiments.ts";
 import { crm, publicLeads } from "./crm.ts";
 import { brandDNA } from "./brand-dna.ts";
 import { decisions } from "./decisions.ts";
+import { publicSupport, publicSupportPath, support } from "./support.ts";
+import { evergreen, runEvergreen } from "./evergreen.ts";
 import { assets, publicAssets } from "./assets.ts";
 
 export const app = new Hono<App>();
@@ -29,8 +31,9 @@ app.use("/api/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   const bearerEndpoint = c.req.path === "/api/v1" || c.req.path.startsWith("/api/v1/");
+  const supportSubmission = ["POST", "OPTIONS"].includes(c.req.method) && publicSupportPath.test(c.req.path);
   const captureEndpoint = c.req.path.startsWith("/api/public/leads/");
-  if (!bearerEndpoint && !captureEndpoint && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
+  if (!bearerEndpoint && !supportSubmission && !captureEndpoint && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
     throw new HttpError(403, "This request must come from this portal.");
   }
   await next();
@@ -40,9 +43,10 @@ app.get("/api/beta", async (c) => c.json({ betaCredits: await c.env.DB.prepare("
 app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
 app.route("/api/studio/shared", sharedStudio);
+app.route("/api/public/support", publicSupport);
 app.route("/api/public/leads", publicLeads);
 app.route("/api/public/assets", publicAssets);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "crm", "videos", "brand-dna", "decisions", "assets"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions", "assets"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -56,6 +60,8 @@ app.route("/api/studio", studio);
 app.route("/api/traction", analytics);
 app.route("/api/engagement", engagement);
 app.route("/api/experiments", experiments);
+app.route("/api/support", support);
+app.route("/api/evergreen", evergreen);
 app.route("/api/crm", crm);
 app.route("/api/decisions", decisions);
 app.route("/api/social", social);
@@ -72,5 +78,6 @@ export default {
   scheduled(_event, env, ctx) {
     ctx.waitUntil(runQueue(env));
     ctx.waitUntil(runEngagement(env));
+    ctx.waitUntil(runEvergreen(env));
   },
 } satisfies ExportedHandler<Env>;

@@ -18,6 +18,9 @@ test("translate SQLite parameters, conflict clauses and date formats", () => {
   assert.throws(() => translateSql("INSERT OR REPLACE INTO unknown (id) VALUES (?)"), /Unsupported/);
   for (const [input, expected] of [
     ["datetime('now')", "to_char((NOW() AT TIME ZONE 'UTC'), 'YYYY-MM-DD HH24:MI:SS')"],
+    ["datetime('now', '-30 days')", "to_char((NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days', 'YYYY-MM-DD HH24:MI:SS')"],
+    ["strftime('%H', a.created_at)", "to_char(CAST(a.created_at AS TIMESTAMP), 'HH24')"],
+    ["MAX(unixepoch(), next_check)", "GREATEST(floor(extract(epoch FROM NOW()))::BIGINT, next_check)"],
     ["strftime('%Y-%m-%d %H:%M:%f', 'now')", "to_char((NOW() AT TIME ZONE 'UTC'), 'YYYY-MM-DD HH24:MI:SS.MS')"],
     ["strftime('%Y-%m-%d %H:00:00','now', '-23 hours')", "to_char((NOW() AT TIME ZONE 'UTC') - INTERVAL '23 hours', 'YYYY-MM-DD HH24:00:00')"],
     ["strftime('%Y-%m-%dT%H:00:00Z', a.created_at)", `to_char(CAST(a.created_at AS TIMESTAMP), 'YYYY-MM-DD"T"HH24:00:00"Z"')`],
@@ -160,7 +163,8 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   await Promise.all([bootstrap, ensurePostgresSchema(second)]);
   const db = createPostgresD1FromPool(pool);
   const origin = "https://social.example";
-  const env = { DATABASE_URL: connectionString, SITE_URL: origin, CRON_SECRET: "test-cron-secret", ADMIN_EMAILS: "pg-admin@example.com" };
+  const env = { DATABASE_URL: connectionString, SITE_URL: origin, CRON_SECRET: "test-cron-secret", ADMIN_EMAILS: "pg-admin@example.com",
+    SOCIAL_TOKEN_KEY: "fixture", X_CLIENT_ID: "fixture", X_CLIENT_SECRET: "fixture" };
   let cookie;
   const call = async (path, status, { data, form, method = data === undefined && !form ? "GET" : "POST", authorization, headers } = {}) => {
     const response = await handleVercelRequest(new Request(origin + path, {
@@ -194,7 +198,7 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   assert.deepEqual(brand.unavailable, ["website"]);
   assert.deepEqual((await (await call("/api/crm/pipeline", 200)).json()).items, []);
   const { campaign } = await (await call("/api/campaigns", 201, { data: {
-    title: "Postgres campaign", url: "https://product.example/demo", description: "A sample campaign.",
+    title: "C# Toolkit", url: "https://product.example/demo", description: "A sample campaign.",
   } })).json();
   const post = campaign.posts.find(({ platform }) => platform === "x");
   assert.ok(post);
@@ -247,6 +251,62 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   assert.deepEqual(totals, { likes: amount, comments: amount, shares: amount, views: amount });
   const bandits = await (await call(`/api/decisions/bandits?campaignId=${campaign.id}`, 200)).json();
   assert.equal(bandits.windows.arms.find(({ id }) => id === "1").clicks, 1);
+  const support = `/api/support/${campaign.id}`;
+  const inbox = async () => (await (await call(support, 200)).json()).tickets;
+  assert.ok((await inbox()).some(({ source, message }) => source === "comment" && message === "Hello!"));
+  const providerComment = db.prepare(`INSERT OR REPLACE INTO engagement_comments (publication_id, id, author, author_id, body, source)
+    VALUES ('review-publication', ?, 'Reader', ?, ?, 'api')`);
+  await db.prepare("INSERT INTO connections VALUES (?, 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4)").bind(uid).run();
+  await providerComment.bind("self", "fixture-account", "Our own X reply").run();
+  await providerComment.bind("customer", "customer-account", "Can I get an invoice?").run();
+  const customer = (await inbox()).find(({ message }) => message === "Can I get an invoice?");
+  assert.ok(customer);
+  assert.ok(!(await inbox()).some(({ message }) => message === "Our own X reply"));
+  const answer = "Invoices are available under Billing.";
+  await call(`${support}/faq`, 201, { data: { question: customer.message, answer } });
+  assert.equal((await (await call(`${support}/tickets/${customer.id}/draft`, 200, { method: "POST" })).json()).draft, answer);
+  await providerComment.bind("customer", "customer-account", "Where is my invoice?").run();
+  const edited = (await inbox()).find(({ id }) => id === customer.id);
+  assert.deepEqual([edited.message, edited.draft], ["Where is my invoice?", null]);
+  const publicForm = `/api/public/support/${campaign.id}`;
+  await call(publicForm, 200);
+  const { id: unrelatedTicket } = await (await call(publicForm, 201, {
+    data: { name: "Reader", email: "reader@example.com", message: "Public ticket" },
+  })).json();
+  const unrelatedDraft = await call(`${support}/tickets/${unrelatedTicket}/draft`, 200, { method: "POST" });
+  assert.equal((await unrelatedDraft.json()).draft, "Thanks for reaching out. A team member can look into this for you.");
+  const shortAnswer = "Yes, it supports 4K.";
+  const cSharpAnswer = "Yes, it supports C#.";
+  await call(`${support}/faq`, 201, { data: { question: "Is it 4K?", answer: shortAnswer } });
+  await call(`${support}/faq`, 201, { data: { question: "Is it HD?", answer: "Yes, it supports HD." } });
+  await call(`${support}/faq`, 201, { data: { question: "C#?", answer: cSharpAnswer } });
+  for (const [message, expected] of [
+    ["Is it 4K?", shortAnswer], ["can it do 4k?", shortAnswer], ["Is it HD?", "Yes, it supports HD."],
+    ["C#", cSharpAnswer], ["C++?", "Thanks for reaching out. A team member can look into this for you."],
+  ]) {
+    const { id } = await (await call(publicForm, 201, { data: { name: "Reader", email: "reader@example.com", message } })).json();
+    const result = await (await call(`${support}/tickets/${id}/draft`, 200, { method: "POST" })).json();
+    assert.equal(result.draft, expected, message);
+  }
+
+  const evergreen = `/api/evergreen/${campaign.id}`;
+  const ruleData = { metric: "engagement", minimum: 1, intervalDays: 7, enabled: true };
+  const { rule } = await (await call(`${evergreen}/x`, 200, { method: "PUT", data: ruleData })).json();
+  const { windows } = await (await call(evergreen, 200)).json();
+  assert.equal(windows.x[0].basis, "history");
+  const creditsBeforeRepost = (await (await call("/api/auth/me", 200)).json()).user.credits;
+  await call("/api/cron", 200, { authorization: "Bearer test-cron-secret" });
+  assert.deepEqual((await (await call("/api/social/queue", 200)).json()).queue, []);
+  assert.equal((await (await call("/api/auth/me", 200)).json()).user.credits, creditsBeforeRepost);
+  assert.match((await (await call(evergreen, 200)).json()).rules[0].reason, /video\/webm.*X/);
+  await call(`/api/campaigns/posts/${post.id}/asset`, 200, { method: "PATCH", data: { assetId: null } });
+  await call(`${evergreen}/x`, 200, { method: "PUT", data: ruleData });
+  await call("/api/cron", 200, { authorization: "Bearer test-cron-secret" });
+  const queued = (await (await call("/api/social/queue", 200)).json()).queue.find(({ hook }) => hook === "Another way to try C# Toolkit");
+  assert.equal(queued.status, "queued");
+  await call(`${evergreen}/x`, 200, { method: "PUT", data: { ...ruleData, enabled: false } });
+  await assert.rejects(db.prepare(`INSERT INTO queue (id, user_id, post_id, account_id, scheduled_at, status, evergreen_rule_id)
+    VALUES ('inactive-repost', ?, ?, 'fixture-account', unixepoch(), 'failed', ?)`).bind(uid, post.id, rule.id).run(), /evergreen_inactive/);
   const { ticket } = await (await call("/api/decisions/triage", 201, {
     data: { subject: "Beta plan", message: "Do you have a free beta plan?", dealValue: 45 },
   })).json();

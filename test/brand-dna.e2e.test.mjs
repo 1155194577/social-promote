@@ -75,6 +75,7 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
         } });
       }
       if (Object.hasOwn(data, "comment")) return Response.json({ response: { reply: "Thanks for making room for better ideas." } });
+      if (Object.hasOwn(data, "faq")) return Response.json({ response: "Thanks for asking. Shared notebooks are available on Pro." });
       const ids = input.response_format?.json_schema.required ?? ["xiaohongshu", "wechat"];
       return Response.json({ response: Object.fromEntries(ids.map((platform) => [platform, { hook: "Your next good idea", body: "Make room for better ideas.", hashtags: ["notes"] }])) });
     },
@@ -169,4 +170,20 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   const { payload: reply } = await send("/engagement/reply-draft", 200, { cookie, data: replyData });
   assert.match(reply.reply, /better ideas/);
   assert.deepEqual(prompts.at(-1).data.brandDNA, profile);
+  const supportPath = `/support/${campaign.id}`;
+  const faq = { question: "Do you support shared notebooks?", answer: "Shared notebooks are available on Pro." };
+  await send(`${supportPath}/faq`, 201, { cookie, data: faq });
+  const { payload: { id: ticket } } = await send(`/public${supportPath}`, 201, {
+    data: { name: "Sam", email: "sam@example.com", message: faq.question },
+  });
+  const draftPath = `${supportPath}/tickets/${ticket}/draft`;
+  await send(draftPath, 404, { cookie: other, method: "POST" });
+  const { payload: { draft } } = await send(draftPath, 200, { cookie, method: "POST" });
+  assert.equal(draft, `Thanks for asking. ${faq.answer}`);
+  const supportPrompt = prompts.at(-1);
+  assert.deepEqual(supportPrompt.data.faq, [faq]);
+  const { tone, soul, phrases, dos, donts } = profile;
+  assert.deepEqual(supportPrompt.data.brandVoice, { tone, soul, phrases, dos, donts });
+  assert.match(supportPrompt.instruction, /writing style only/);
+  assert.match(supportPrompt.instruction, /Only use facts supported by the product description or relevant FAQ/);
 });

@@ -125,7 +125,11 @@ test("Worker E2E: upload, isolation, ranged download and publishing with attache
           return Response.json({ data: { processing_info: { state: "succeeded" } } });
         case "api.x.com/2/tweets": {
           const tweet = await request.json();
-          if (tweet.media) assert.deepEqual(tweet.media, { media_ids: ["media-x"] });
+          if (tweet.media) {
+            assert.deepEqual(tweet.media, { media_ids: ["media-x"] });
+            assert.match(tweet.text, /^Fresh hook\b/);
+            assert.match(tweet.text, /\/r\/evergreen\//);
+          }
           return Response.json({ data: { id: tweet.media ? "published-x" : "published-text" } });
         }
         case "api.linkedin.com/v2/assets": {
@@ -260,6 +264,7 @@ test("Worker E2E: upload, isolation, ranged download and publishing with attache
   await patch("post", asset.id);
   await queue("post");
   await queue("x", asset.id);
+  await db.prepare("UPDATE queue SET repost_hook = 'Fresh hook' WHERE post_id = 'x'").run();
   await queue("linkedin", image.id);
   linkedInCategory = "IMAGE";
   await db.prepare("UPDATE queue SET scheduled_at=0").run();
