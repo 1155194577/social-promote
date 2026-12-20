@@ -20,13 +20,125 @@ class Client {
     });
     const content = response.headers.get("Content-Type") ?? "";
     const body = content.startsWith("application/json") ? await response.json() : await response.text();
-    assert.equal(response.status, status, `${method} ${path}: HTTP ${response.status} ${typeof body === "object" ? JSON.stringify(body) : ""}`);
+    const details = typeof body === "object" ? JSON.stringify(body).replace(/sp_live_[\w-]{43}/g, "[redacted API key]") : "";
+    assert.equal(response.status, status, `${method} ${path}: HTTP ${response.status} ${details}`);
     const set = response.headers.get("Set-Cookie");
     if (set) this.cookie = set.split(";", 1)[0];
     return { body, headers: response.headers };
   }
   async get(path) { return (await this.request(path)).body; }
   async write(path, data, status = 200, method = "POST") { return (await this.request(path, { method, data, status })).body; }
+}
+
+async function verifyAgentAccess(member, other, admin, product) {
+  const visitor = new Client();
+  const spec = await visitor.get("/openapi.json");
+  assert.equal(spec.openapi, "3.1.0");
+  assert.equal(spec.components.securitySchemes.personalApiKey.scheme, "bearer");
+  assert.equal(spec.paths["/api/v1/posts/generate"].post.operationId, "generate_posts");
+
+  await visitor.request("/api/api-keys", { status: 401 });
+  await member.request("/api/api-keys", { method: "POST", data: { name: "Wrong origin" }, headers: { Origin: "https://example.com" }, status: 403 });
+  const { key, value } = await member.write("/api/api-keys", { name: "E2E agent" }, 201);
+  const { key: otherKey, value: otherValue } = await other.write("/api/api-keys", { name: "Other agent" }, 201);
+  assert.ok(/^sp_live_[\w-]{43}$/.test(value), "Key uses the sp_live_ format");
+  assert.equal(key.masked, `sp_live_••••${value.slice(-4)}`);
+  const list = await member.get("/api/api-keys");
+  assert.ok(!JSON.stringify(list).includes(value));
+  assert.deepEqual(list.keys, [key]);
+  const otherList = await other.get("/api/api-keys");
+  assert.ok(!JSON.stringify(otherList).includes(otherValue));
+  assert.deepEqual(otherList.keys, [otherKey]);
+  await other.request(`/api/api-keys/${key.id}`, { method: "DELETE", status: 404 });
+
+  const headers = { Authorization: `Bearer ${value}`, Accept: "application/json, text/event-stream" };
+  let id = 0;
+  const rpc = (method, params, request = {}) => visitor.request("/mcp", {
+    method: "POST", data: { jsonrpc: "2.0", id: ++id, method, params }, ...request,
+    headers: { ...headers, ...request.headers },
+  });
+  const call = async (name, args, resultStatus = 200, opts = {}) => {
+    const { body } = await rpc("tools/call", { name, arguments: args }, opts);
+    assert.equal(body.jsonrpc, "2.0");
+    assert.equal(body.id, id);
+    assert.equal(body.error, undefined);
+    assert.equal(!!body.result.isError, resultStatus !== 200);
+    if (resultStatus !== 200) assert.equal(body.result.structuredContent.status, resultStatus);
+    return body.result.structuredContent;
+  };
+  await rpc("initialize", { protocolVersion: "2025-11-25" }, { status: 401, headers: { Authorization: "" } });
+  await rpc("initialize", { protocolVersion: "2025-11-25" }, { status: 403, headers: { Origin: "https://example.com" } });
+  const initialized = (await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "local-e2e", version: "1" } })).body;
+  assert.equal(initialized.result.protocolVersion, "2025-11-25");
+  assert.ok(initialized.result.capabilities.tools);
+  headers["MCP-Protocol-Version"] = initialized.result.protocolVersion;
+  await visitor.request("/mcp", { method: "POST", headers, data: { jsonrpc: "2.0", method: "notifications/initialized" }, status: 202 });
+  await visitor.request("/mcp", { headers, status: 405 });
+  const { tools } = (await rpc("tools/list")).body.result;
+  assert.deepEqual(tools.map(({ name }) => name).sort(), [
+    "create_campaign", "generate_hyperframe_video", "generate_posts", "get_quota_status", "get_traction_metrics", "list_campaigns", "schedule_post",
+  ]);
+  const legacy = { ...headers, "MCP-Protocol-Version": "2025-03-26" };
+  const notification = { jsonrpc: "2.0", method: "notifications/initialized" };
+  const ping = { jsonrpc: "2.0", id: "batch-ping", method: "ping" };
+  const discovery = { jsonrpc: "2.0", id: "batch-list", method: "tools/list" };
+  const batch = [ping, notification, null, discovery];
+  const { body: batchResult } = await visitor.request("/mcp", { method: "POST", headers: legacy, data: batch });
+  assert.deepEqual(batchResult, [
+    { jsonrpc: "2.0", id: ping.id, result: {} },
+    { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC message." } },
+    { jsonrpc: "2.0", id: discovery.id, result: { tools } },
+  ]);
+  const noReplies = await visitor.request("/mcp", { method: "POST", headers: legacy, data: [notification, notification], status: 202 });
+  assert.equal(noReplies.body, "");
+  for (const [batchHeaders, data] of [[headers, [ping]], [legacy, []]]) {
+    const rejected = await visitor.request("/mcp", { method: "POST", headers: batchHeaders, data, status: 400 });
+    assert.equal(rejected.body.error.code, -32600);
+  }
+  console.log("✓ MCP 2025-03-26 batch replies omit notifications; notification-only batches return 202");
+  const baseline = await call("get_quota_status");
+  const { campaign } = await call("create_campaign", product);
+  assert.deepEqual(campaign.posts, []);
+  assert.equal((await call("get_quota_status")).credits, baseline.credits);
+  const { campaign: generated } = await call("generate_posts", { campaignId: campaign.id });
+  assert.equal(generated.id, campaign.id);
+  const manual = generated.posts.find(({ platform }) => platform === "whatsapp");
+  assert.ok(manual);
+  await call("generate_posts", { campaignId: campaign.id }, 409);
+  await call("schedule_post", { postId: manual.id }, 409);
+  await call("generate_posts", { campaignId: campaign.id }, 404, { headers: { Authorization: `Bearer ${otherValue}` } });
+  await call("schedule_post", { postId: manual.id }, 404, { headers: { Authorization: `Bearer ${otherValue}` } });
+  const video = await call("generate_hyperframe_video", { campaignId: campaign.id });
+  assert.equal(video.status, "draft");
+  assert.equal(video.durationSeconds, video.scenes.at(-1).endSeconds);
+  assert.equal((await call("get_traction_metrics")).clicks, (await member.get("/api/traction")).clicks);
+  assert.ok((await call("list_campaigns")).campaigns.some(({ id }) => id === campaign.id));
+  const after = (await visitor.request("/api/v1/quota", { headers })).body;
+  assert.equal(after.credits, baseline.credits - 2);
+  assert.equal(after.usage.generation.used, baseline.usage.generation.used + 2);
+  assert.equal(after.usage.publishing.used, baseline.usage.publishing.used);
+  assert.equal(after.credits, (await member.get("/api/auth/me")).user.credits);
+  await member.request("/api/v1/quota", { status: 401 });
+  const rest = await visitor.request("/api/v1/campaigns", { method: "POST", headers: { ...headers, Origin: "https://example.com" }, data: product, status: 201 });
+  assert.deepEqual(rest.body.campaign.posts, []);
+  assert.equal((await visitor.request("/api/v1/posts/generate", { method: "POST", headers, data: { campaignId: campaign.id }, status: 409 })).body.error, "This campaign already has posts.");
+  const adjust = (change) => admin.write(`/api/admin/users/${after.id}`, change, 200, "PATCH");
+  try {
+    await adjust({ generation_limit: after.usage.generation.used });
+    await call("generate_posts", { campaignId: rest.body.campaign.id }, 429);
+    await adjust({ generation_limit: null, creditDelta: -after.credits });
+    await call("generate_posts", { campaignId: rest.body.campaign.id }, 402);
+  } finally {
+    const current = (await member.get("/api/auth/me")).user;
+    await adjust({ generation_limit: null, creditDelta: after.credits - current.credits });
+  }
+
+  await member.request(`/api/api-keys/${key.id}`, { method: "DELETE" });
+  assert.deepEqual((await member.get("/api/api-keys")).keys, []);
+  await rpc("tools/list", undefined, { status: 401 });
+  await visitor.request("/api/v1/quota", { headers, status: 401 });
+  await other.request(`/api/api-keys/${otherKey.id}`, { method: "DELETE" });
+  console.log("✓ Personal keys shown once and account-scoped; MCP discovery and campaign/video tools, REST, metering, tenant isolation and revocation");
 }
 
 export async function run({ afterChecks } = {}) {
@@ -151,6 +263,8 @@ export async function run({ afterChecks } = {}) {
   const totals = await admin.get("/api/admin/stats");
   assert.ok(totals.users >= 3 && totals.clicks >= 10 && totals.usage.some((row) => row.kind === "generation"));
   console.log("✓ Admin user search, credit adjustments, quota/plan overrides, 429 quota, 402 credits, plan simulation, beta grant configuration, tenant isolation and platform-wide stats");
+
+  await verifyAgentAccess(another, member, admin, product);
 
   if (process.env.VERIFY_CHINESE === "true") {
     const products = [
