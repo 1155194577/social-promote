@@ -11,6 +11,7 @@ import ContactsOutlined from "@mui/icons-material/ContactsOutlined";
 import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HeadsetMicOutlined from "@mui/icons-material/HeadsetMicOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
+import InsightsOutlined from "@mui/icons-material/InsightsOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
 import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
@@ -23,6 +24,7 @@ import ViewInArOutlined from "@mui/icons-material/ViewInArOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { ConnectAgent } from "./connect-agent";
+import { DecisionEngine } from "./decisions";
 import { Evergreen } from "./evergreen";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
@@ -63,6 +65,7 @@ const sections = [
   { path: "/support", label: "Support desk", icon: HeadsetMicOutlined },
   { path: "/evergreen", label: "Auto-reposting", icon: RepeatOutlined },
   { path: "/crm", label: "Leads & CRM", icon: ContactsOutlined },
+  { path: "/decisions", label: "Decision Engine", icon: InsightsOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
   { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
@@ -273,7 +276,7 @@ function App() {
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
           path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label="Loading Leads & CRM" />}><Crm /></Suspense> :
-          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
+          path === "/traction" ? <Traction /> : path === "/decisions" ? <DecisionEngine /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}

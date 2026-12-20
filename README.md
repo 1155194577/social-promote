@@ -1,5 +1,6 @@
 <h1 align="center">SocialPromote</h1>
 <p align="center"><strong><a href="https://promote.johnny-co.tech">Live site: promote.johnny-co.tech</a></strong></p>
+<p align="center"><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a></p>
 <p align="center">Turn one product into 12 native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
@@ -34,6 +35,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.
 - **Track published engagement.** Traction shows likes, comments, shares, views, and recent replies. Log totals and comments from any channel, including Xiaohongshu, WeChat, and WhatsApp, or sync from a connected analytics account.
 - **Compare two versions.** Start an A/B test on a campaign draft to get a second copy pack and tracked link. Compare click and conversion rates since the test began, alongside engagement totals for the tracked posts.
+- **Decide what to do next.** The Decision Engine recommends variant, platform, and posting-window allocation, puts the highest-intent leads first, and separates FAQ replies from tickets needing a human.
 - **Run a support desk.** Open **Support desk**, choose a campaign, and copy its public form's iframe code. Synced and manually recorded comments enter the same queue as form submissions; log DMs manually. Add product FAQ snippets, triage by category and urgency, and use the escalation status to hand off to a human. AI reply drafts use one generation allowance (one credit on Free Beta). Review the draft before copying, opening your email composer, or replying directly to eligible comments on a connected X publication.
 - **Repost evergreen winners.** Open **Auto-reposting** to see recommended UTC windows for all platforms. The recommendations use recent click and conversion activity, or suggested defaults without history. An enabled rule checks published variants against a minimum click, engagement, or conversion count and queues one winning variant per interval, with a fresh AI hook, for eligible X, LinkedIn, or Threads connections. Existing publishing charges and delivery behavior apply. Disabling a rule does not cancel a repost already in the publishing queue.
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
@@ -67,6 +69,22 @@ Sign in and open **Connect AI Agent** to create a personal API key and copy setu
 - Redirects keep the destination query and add UTMs plus an opaque `sp_click` token. Preserve this value from the landing page until a successful conversion. On the success page, load `https://promote.johnny-co.tech/r/conversion.gif?click=<sp_click>`, or send `POST https://promote.johnny-co.tech/r/conversion` with `Content-Type: application/json`, `Authorization: Bearer <campaign key>`, and body `{"click":"<sp_click>"}`. Generate the key in Campaigns → Conversion tracking setup; keep it server-side. A click can convert once across the two methods. Prefer the authenticated webhook when conversions must originate on your server.
 - A/B links don't randomly split traffic; publish variants to comparable, preferably randomly assigned audiences. The comparison uses distinct browsers with at least one conversion per variant. A two-sided proportions test declares a winner at 95% only when each variant has at least five conversions and five non-conversions and no browser clicked both variants. Lift is B relative to A, unavailable when A's rate is zero. This does not correct for audience or timing differences.
 
+### Decision Engine
+
+The workspace tab and `/api/decisions/*` use the same signed-in workspace data. Use the portal origin and JSON for writes.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/decisions/bandits?campaignId=<id>` | Thompson-sampled win estimates and allocation weights for A/B variants, referring platforms, and six-hour UTC posting windows. Defaults to the newest campaign. |
+| `GET /api/decisions/lead-scores` | CRM leads ordered by next-action priority and score, with a reason and points for every factor. |
+| `GET /api/decisions/triage` | Read the confidence gate and the 50 most recent tickets. |
+| `POST /api/decisions/triage` | Classify and queue an inquiry with `subject`, `message`, and optional `dealValue` (whole USD). |
+| `PATCH /api/decisions/triage` | Set the workspace’s FAQ match `threshold` (0.50–1, default 0.90) for new tickets. |
+
+- Bandits use one Bernoulli observation per non-bot click with at most one tracked conversion, a Beta(1, 9) prior, and a 5% uniform exploration share. Variant observations start when the A/B test starts. A click is attributed to the most recent known posting time of its variant, so reruns sharing a link cannot be distinguished exactly. Set the original UTC publication time when logging manually published posts. Estimated regret is the difference between the expected best posterior and the observed mix per 1,000 clicks; lift compares the recommendation with that mix. The recommendations do not reroute traffic or establish causality.
+- Open **Next best actions** in **Leads & CRM** to score the same leads you manage in the pipeline. When adding a lead there (or via `POST /api/crm/leads`), you can set a two-letter `targetCountry` and link the customer’s `sp_click` token with permission. The score uses distinct tracked links, a match to the lead’s target country, the latest platform’s smoothed campaign conversion rate (with at least ten clicks), visits separated by at least 30 minutes, the largest open USD deal, and time since the last visit. Browser activity is scoped to the linked campaign; non-USD deals are not compared without exchange rates.
+- Support triage matches built-in FAQs in English. The queue stores approved FAQ reply text but does not send it. Low-confidence, negative or frustrated, high-urgency, and high-value (US$5,000+) inquiries are flagged for human follow-up.
+
 ### Engagement sync
 
 Use **Track published post** with the platform post ID for an externally published post. Queued posts are registered after they publish. In **Connections**, save a provider access token for the analytics account, or reuse an X/LinkedIn/Threads publishing connection with the necessary read scopes. Analytics-only tokens are encrypted and must be replaced when they expire. Sync from Traction or let the cron check each eligible post approximately every six hours. Missing permissions, missing tokens, disabled comments, or unsupported metrics leave existing data intact and do not block manual logging.
@@ -84,7 +102,9 @@ Use **Track published post** with the platform post ID for an externally publish
 
 ### Configuration and deployment
 
-Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrangler.jsonc` for your own deployment. Apply migrations with `npx wrangler d1 migrations apply DB --remote` and deploy with `npm run deploy` using Wrangler authentication.
+Use **Deploy it on my Cloudflare** above to create a copy in your Git account and deploy it to your Cloudflare account. On the setup page, replace `SITE_URL` with your chosen Worker origin, such as `https://social-promote-self-hosted.<your-subdomain>.workers.dev`. Cloudflare provisions the D1 database and binds Workers AI; the default deploy command applies the D1 migrations. Stripe and OAuth credentials are optional.
+
+To deploy manually, create a D1 database with `npx wrangler d1 create social-promote-self-hosted-db`, set its ID and your `SITE_URL` in `wrangler.jsonc`, then run `npm run deploy` using Wrangler authentication. For the hosted demo at `promote.johnny-co.tech`, apply migrations with `npx wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc` and deploy with `npm run deploy:production`.
 
 Brand DNA scans check public A/AAAA answers and every redirect before requesting a page. The deployed Worker also relies on Cloudflare’s [outbound IP protections](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections) for the actual connection and uses `global_fetch_strictly_public` to keep same-zone requests on public routes. Use local Wrangler only for trusted development inputs; it does not enforce the production edge’s IP protections.
 
@@ -102,20 +122,20 @@ Brand DNA scans check public A/AAAA answers and every redirect before requesting
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Secrets | LinkedIn app with Sign In (OIDC) and Share on LinkedIn. |
 | `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET` | Secrets | Threads app with `threads_basic` and `threads_content_publish`. |
 
-Set a Worker secret interactively with `npx wrangler secret put KEY`. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
+Set a Worker secret interactively with `npx wrangler secret put KEY` for self-hosted deployments or `npx wrangler secret put KEY --config wrangler.production.jsonc` for the hosted demo. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
 
 For **Continue with Google**, create a **Web application** OAuth client in Google Auth Platform, register `https://promote.johnny-co.tech/api/auth/google/callback` as an authorized redirect URI (or `<SITE_URL>/api/auth/google/callback` on another deployment), and add both Google credentials as Wrangler secrets. Until both are set, the app hides the Google button and email/password sign-in still works. Existing users sign in with their password first, then use **Link Google account** in **Preferences** with a Google account matching their verified workspace email. Administrator access remains password-only.
 
-To provision an administrator, ensure the address is already in `ADMIN_EMAILS` and the target D1 migration has been applied. With Bash:
+To provision an administrator for the hosted demo, ensure the address is already in `ADMIN_EMAILS` and the target D1 migrations have been applied. With Bash:
 
 ```sh
 export ADMIN_EMAIL=admin@example.com     # replace with the allowlisted address
 read -rs -p 'Admin password: ' ADMIN_PASSWORD; echo; export ADMIN_PASSWORD
-node scripts/provision-admin.mjs --remote
+WRANGLER_CONFIG=wrangler.production.jsonc node scripts/provision-admin.mjs --remote
 unset ADMIN_PASSWORD
 ```
 
-Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
+Omit `WRANGLER_CONFIG=wrangler.production.jsonc` for a self-hosted deployment. For local D1, omit both the config override and `--remote`, and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
 
 ## Contributing
 

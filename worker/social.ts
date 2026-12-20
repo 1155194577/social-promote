@@ -323,8 +323,8 @@ async function processJob(env: Env, id: string) {
   }
   await db.batch([
     db.prepare("UPDATE queue SET status = 'published', external_id = ? WHERE id = ? AND status = 'processing'").bind(externalId, id),
-    db.prepare(`INSERT OR IGNORE INTO publications (id, post_id, variant, external_id, oauth_account)
-      SELECT id, post_id, variant, external_id, account_id FROM queue WHERE id = ? AND status = 'published'`).bind(id),
+    db.prepare(`INSERT OR IGNORE INTO publications (id, post_id, variant, external_id, oauth_account, published_at)
+      SELECT id, post_id, variant, external_id, account_id, unixepoch() FROM queue WHERE id = ? AND status = 'published'`).bind(id),
   ]);
 }
 

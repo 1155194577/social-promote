@@ -4,6 +4,7 @@ import {
   Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography,
 } from "@mui/material";
 import { api, message, type CrmItem, type CrmMoney, type CrmPipeline, type CrmStage } from "./api";
+import { LeadScores } from "./decisions";
 
 const stages: { id: CrmStage; label: string }[] = [
   { id: "new", label: "New" }, { id: "contacted", label: "Contacted" }, { id: "qualified", label: "Qualified" },
@@ -78,6 +79,10 @@ function AddLead({ campaigns, busy, error, close, add }: {
           <MenuItem value="">No campaign</MenuItem>
           {campaigns.map(({ id, title }) => <MenuItem key={id} value={id}>{title}</MenuItem>)}
         </TextField>
+        {campaign && <TextField name="clickToken" label="Tracked click token (optional)"
+          helperText="Only link the customer’s sp_click token with their permission." slotProps={{ htmlInput: { maxLength: 43 } }} />}
+        <TextField name="targetCountry" label="Target country (optional)" placeholder="e.g. US"
+          slotProps={{ htmlInput: { maxLength: 2, pattern: "[A-Za-z]{2}" } }} />
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
           <TextField name="value" label="Initial deal value" fullWidth
             slotProps={{ htmlInput: { inputMode: "decimal", pattern: "\\d+(?:[.]\\d{1,2})?", maxLength: 17 } }} />
@@ -133,7 +138,7 @@ export function Crm() {
   const [pipeline, setPipeline] = useState<CrmPipeline>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"board" | "table">("board");
+  const [view, setView] = useState<"board" | "table" | "scores">("board");
   const [dimension, setDimension] = useState<typeof dimensions[number]["key"]>("byPlatform");
   const [dialog, setDialog] = useState<"add" | "capture" | null>(null);
   const [deleting, setDeleting] = useState<CrmItem | null>(null);
@@ -211,11 +216,11 @@ export function Crm() {
       </Paper>
       <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" spacing={1}>
         <Typography variant="h6" component="h2">Deals ({summary.totalDeals})</Typography>
-        <Tabs value={view} onChange={(_, value) => setView(value)} aria-label="Deal view">
-          <Tab value="board" label="Pipeline Board" /><Tab value="table" label="Table View" />
+        <Tabs value={view} onChange={(_, value) => setView(value)} aria-label="Deal view" variant="scrollable" scrollButtons="auto" sx={{ maxWidth: "100%" }}>
+          <Tab value="board" label="Pipeline Board" /><Tab value="table" label="Table View" /><Tab value="scores" label="Next best actions" />
         </Tabs>
       </Stack>
-      {view === "board" ? <Box sx={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(290px, 1fr))", gap: 1.5, overflowX: "auto", pb: 1 }}>
+      {view === "scores" ? <LeadScores /> : view === "board" ? <Box sx={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(290px, 1fr))", gap: 1.5, overflowX: "auto", pb: 1 }}>
         {stages.map(({ id, label }) => <Paper key={id} variant="outlined" sx={{ p: 1.5, bgcolor: "background.default" }}>
           <Typography fontWeight={700} sx={{ mb: 1 }}>{label} ({summary.byStage[id]})</Typography>
           <Stack spacing={1}>{pipeline.items.filter((item) => item.stage === id).map((item) => {

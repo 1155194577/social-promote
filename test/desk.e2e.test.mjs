@@ -178,6 +178,9 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   assert.equal(rules[0].next_check - queue[0].scheduled_at, 7 * 86400);
   const experimentPath = `/api/experiments/${post.id}`;
   const original = (await (await call(experimentPath, { cookie })).json()).a;
+  const experimentArms = async () => (await (await call(`/api/decisions/bandits?campaignId=${campaign.id}`, { cookie })).json())
+    .experiments.find((experiment) => experiment.postId === post.id).bandit.arms;
+  const originalArms = await experimentArms();
   const repostLink = `/r/evergreen/${queue[0].id}`;
   await call(repostLink, { status: 404 });
   await publishFixture(queue[0].id, "failed");
@@ -200,6 +203,7 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   await call(`/r/conversion.gif?click=${target.searchParams.get("sp_click")}`);
   await publishFixture(queue[0].id, "published");
   assert.deepEqual((await (await call(experimentPath, { cookie })).json()).a, original);
+  assert.deepEqual(await experimentArms(), originalArms);
   const traction = await (await call("/api/traction", { cookie })).json();
   assert.equal(traction.conversions, 1);
 }
@@ -209,7 +213,7 @@ test("Browser E2E: landing showcase and all 12 brand icons", { skip: !liveState,
     "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--dump-dom", "--virtual-time-budget=8000", base,
   ], { maxBuffer: 4 * 1024 * 1024, timeout: 20000 });
   for (const title of ["HyperFrames promo videos", "External AI agent MCP", "Country &amp; platform analytics", "Built-in Leads / CRM",
-    "Unified AI comment &amp; customer service desk", "Smart best-time auto-reposting"]) {
+    "Unified AI comment &amp; customer service desk", "Smart best-time auto-reposting", "Decision Engine"]) {
     assert.ok(stdout.includes(title), `Missing landing feature: ${title}`);
   }
   const channels = stdout.match(/<ul class="hero-channels"[^>]*>(.*?)<\/ul>/s)?.[1] ?? "";

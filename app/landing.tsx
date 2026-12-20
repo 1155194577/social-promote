@@ -26,6 +26,7 @@ const suite = [
   ["Unified AI comment & customer service desk", "Triage synced comments, logged DMs, and embeddable support tickets. Draft FAQ-grounded replies and hand off to a human."],
   ["Smart best-time auto-reposting", "Give proven winners a fresh AI hook. Repost based on clicks, engagement, or conversions during recommended windows for connected accounts."],
   ["Brand DNA Scanner", "Opt in to turn your public site, social profiles, or sample posts into an editable brand voice and palette for new drafts and video themes."],
+  ["Decision Engine", "See where to allocate traffic, why leads rank higher, and which support inquiries need a human."],
 ];
 
 const faq = [
