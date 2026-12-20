@@ -57,7 +57,7 @@ function Bandits() {
         <BanditTable title="Posting windows (UTC)" bandit={data.windows} />
         <Typography variant="body2" color="text.secondary">
           Windows use the most recent recorded publication of that variant before each click, not the time the link was clicked.
-          {data.unattributedWindowClicks > 0 && ` ${number.format(data.unattributedWindowClicks)} clicks had no known publication time.`}
+          {data.unattributedWindowClicks > 0 && ` ${number.format(data.unattributedWindowClicks)} ${data.unattributedWindowClicks === 1 ? "click" : "clicks"} had no known publication time.`}
         </Typography>
       </>}
     </>}
