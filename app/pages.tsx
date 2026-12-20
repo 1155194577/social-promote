@@ -277,7 +277,7 @@ const syncLabel: Record<string, string> = {
 };
 type RecordedComment = Engagement["feed"][number];
 function ReplyDraft({ comment, close }: { comment: RecordedComment; close: () => void }) {
-  const [reply, setReply] = useState("");
+  const [reply, setReply] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -292,6 +292,7 @@ function ReplyDraft({ comment, close }: { comment: RecordedComment; close: () =>
     finally { setBusy(false); }
   }
   async function copyReply() {
+    if (!reply?.trim()) return;
     try { await navigator.clipboard.writeText(reply); setCopied(true); }
     catch { setError("Your browser blocked clipboard access. Select and copy the draft instead."); }
   }
@@ -302,10 +303,10 @@ function ReplyDraft({ comment, close }: { comment: RecordedComment; close: () =>
       <Alert severity="info">Uses your saved Brand DNA when available. Review the draft before posting it yourself.</Alert>
       {error && <Alert severity="error">{error}</Alert>}
       {copied && <Alert severity="success">Reply copied.</Alert>}
-      {reply && <TextField label="Reply draft" value={reply} onChange={(e) => { setReply(e.target.value); setCopied(false); }} minRows={3} multiline />}
+      {reply !== undefined && <TextField label="Reply draft" value={reply} onChange={(e) => { setReply(e.target.value); setCopied(false); }} minRows={3} multiline />}
     </Stack></DialogContent>
-    <DialogActions><Button onClick={close}>Close</Button><Button disabled={busy} onClick={generateReply}>{busy ? "Drafting…" : reply ? "Draft again" : "Generate reply"}</Button>
-      {reply && <Button variant="contained" disabled={busy} onClick={copyReply}>Copy reply</Button>}</DialogActions>
+    <DialogActions><Button onClick={close}>Close</Button><Button disabled={busy} onClick={generateReply}>{busy ? "Drafting…" : reply !== undefined ? "Draft again" : "Generate reply"}</Button>
+      {reply !== undefined && <Button variant="contained" disabled={busy || !reply.trim()} onClick={copyReply}>Copy reply</Button>}</DialogActions>
   </Dialog>;
 }
 
