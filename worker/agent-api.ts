@@ -32,7 +32,7 @@ const operations: Operation[] = [
   {
     name: "schedule_post", description: "Queue an existing draft for publishing through a connected account. Uses one publishing allowance and one credit on Beta.",
     method: "post", path: "/posts/schedule", status: 202, run: schedulePost,
-    inputSchema: object({ postId: string("ID of a post in your account.", "uuid"), scheduledAt: string("ISO 8601 time within 90 days; defaults to now.", "date-time") }, ["postId"]),
+    inputSchema: object({ postId: string("ID of a post in your account.", "uuid"), variant: { type: "string", enum: ["A", "B"], default: "A" }, scheduledAt: string("ISO 8601 time within 90 days; defaults to now.", "date-time") }, ["postId"]),
   },
   {
     name: "list_campaigns", description: "List up to 40 recent campaigns and their drafts.",
@@ -76,20 +76,24 @@ const text = { type: "string" };
 const number = { type: "integer" };
 const array = (items: Data) => ({ type: "array", items });
 const fields = (properties: Record<string, Data>) => object(properties, Object.keys(properties));
-const postDraft = fields({ id: text, platform: text, hook: text, body: text, hashtags: array(text), trackedUrl: { type: "string", format: "uri" }, copy: text });
+const draftProperties = { id: text, platform: text, hook: text, body: text, hashtags: array(text), trackedUrl: { type: "string", format: "uri" }, copy: text };
+const postDraft = object({ ...draftProperties, alternate: fields(draftProperties) }, Object.keys(draftProperties));
 const campaign = fields({ id: text, title: text, url: { type: "string", format: "uri" }, posts: array(postDraft) });
 const meter = fields({ used: number, limit: number });
+const breakdown = array(fields({ label: text, clicks: number }));
 const responses: Record<string, Data> = {
   create_campaign: fields({ campaign }),
   generate_posts: fields({ campaign }),
   schedule_post: fields({ id: text, status: { const: "queued" }, scheduledAt: number }),
   list_campaigns: fields({ campaigns: array(campaign) }),
   get_traction_metrics: fields({
-    campaigns: number, clicks: number,
+    campaigns: number, clicks: number, conversions: number, visitors: number, repeats: number,
     platforms: array(fields({ platform: text, clicks: number })),
     referrers: array(fields({ referrer: text, clicks: number })),
-    posts: array(fields({ id: text, platform: text, hook: text, title: text, code: text, clicks: number })),
+    posts: array(fields({ id: text, platform: text, variant: { type: "string", enum: ["A", "B"] }, hook: text, title: text, code: text, clicks: number })),
     timeline: array(fields({ date: { type: "string", format: "date" }, clicks: number })),
+    hourly: array(fields({ date: { type: "string", format: "date-time" }, clicks: number })),
+    countries: breakdown, devices: breakdown, systems: breakdown, browsers: breakdown,
   }),
   get_quota_status: fields({
     id: text, email: text, plan: text, billingPlan: text, credits: number,

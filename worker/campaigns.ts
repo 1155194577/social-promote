@@ -115,17 +115,54 @@ async function generate(env: Env, title: string, url: string, description: strin
 
 export const campaigns = new Hono<App>();
 
+export function findPost(db: D1Database, postId: unknown, userId: string) {
+  return db.prepare("SELECT p.* FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE p.id = ? AND c.user_id = ?")
+    .bind(typeof postId === "string" ? postId : "", userId).first<Post>();
+}
+
+export async function alternate(db: D1Database, post: Post) {
+  const variant = await db.prepare("SELECT code, hook, body FROM experiments WHERE post_id = ?").bind(post.id)
+    .first<Pick<Post, "code" | "hook" | "body">>();
+  return variant && { ...post, ...variant };
+}
+
 export async function listCampaigns(c: Ctx) {
   const db = c.env.DB;
   const user = c.get("user");
   const result = await db.batch<CampaignRow | Post>([
     db.prepare("SELECT id, title, url FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40").bind(user.id),
     db.prepare("SELECT * FROM posts WHERE campaign_id IN (SELECT id FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40)").bind(user.id),
+    db.prepare(`SELECT e.post_id AS id, e.code, e.hook, e.body FROM experiments e JOIN posts p ON p.id = e.post_id
+      WHERE p.campaign_id IN (SELECT id FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40)`).bind(user.id),
   ]);
   const rows = result[0].results as CampaignRow[];
   const posts = result[1].results as Post[];
-  return { campaigns: rows.map((row) => ({ ...row, posts: platformIds.flatMap((platform) => posts.filter((p) => p.campaign_id === row.id && p.platform === platform).map((p) => draft(p, site(c)))) })) };
+  const variants = new Map((result[2].results as Post[]).map((post) => [post.id, post]));
+  const origin = site(c);
+  return { campaigns: rows.map((row) => ({ ...row, posts: platformIds.flatMap((platform) =>
+    posts.filter((p) => p.campaign_id === row.id && p.platform === platform).map((p) => {
+      const other = variants.get(p.id);
+      return { ...draft(p, origin), ...(other && { alternate: draft({ ...p, ...other }, origin) }) };
+    })) })) };
 }
+
+campaigns.post("/:postId/experiment", async (c) => {
+  const db = c.env.DB;
+  const post = await findPost(db, c.req.param("postId"), c.get("user").id);
+  if (!post) throw new HttpError(404, "Post not found.");
+  const data = await json(c);
+  const hook = str(data.hook, 120, "hook");
+  const body = str(data.body, platforms[post.platform].max, "body or CTA");
+  const code = token(9);
+  const variant = draft({ ...post, hook, body, code }, site(c));
+  if (variant.copy.replace(variant.trackedUrl, "") === draft(post, site(c)).copy.replace(`${site(c)}/r/${post.code}`, "")) {
+    throw new HttpError(400, "Change the hook or copy to create a distinct variant.");
+  }
+  const inserted = await db.prepare("INSERT INTO experiments (post_id, code, hook, body) VALUES (?, ?, ?, ?) ON CONFLICT(post_id) DO NOTHING")
+    .bind(post.id, code, hook, body).run();
+  if (!inserted.meta.changes) throw new HttpError(409, "This channel already has an experiment.");
+  return c.json({ variant }, 201);
+});
 
 async function campaignDetails(c: Ctx, data: Record<string, unknown>) {
   const { preferences } = await getOnboarding(c.env.DB, c.get("user").id);

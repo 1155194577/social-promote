@@ -4,13 +4,15 @@ import { authenticate, auth, authorizeAdmin } from "./auth";
 import { billing, webhooks } from "./billing";
 import { campaigns } from "./campaigns";
 import { HttpError, site, type App, type Env } from "./core";
-import { redirects, traction } from "./traction";
+import { analytics, redirects } from "./traction";
 import { social, runQueue } from "./social";
 import { onboarding } from "./onboarding";
 import { videos } from "./videos";
 import { apiKeys } from "./api-keys";
 import { agentRest, mcp, openapi } from "./agent-api";
 import { sharedStudio, studio } from "./studio";
+import { engagement, runEngagement } from "./engagement";
+import { experiments } from "./experiments";
 
 const app = new Hono<App>();
 app.onError((error, c) => {
@@ -33,7 +35,7 @@ app.get("/api/beta", async (c) => c.json({ betaCredits: await c.env.DB.prepare("
 app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
 app.route("/api/studio/shared", sharedStudio);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "videos"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "videos"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -42,7 +44,9 @@ app.route("/api/campaigns", campaigns);
 app.route("/api/videos", videos);
 app.route("/api/onboarding", onboarding);
 app.route("/api/studio", studio);
-app.get("/api/traction", async (c) => c.json(await traction(c.env.DB, c.get("user").id)));
+app.route("/api/traction", analytics);
+app.route("/api/engagement", engagement);
+app.route("/api/experiments", experiments);
 app.route("/api/social", social);
 app.route("/api/billing", billing);
 app.route("/api/admin", admin);
@@ -54,5 +58,8 @@ app.route("/r", redirects);
 
 export default {
   fetch: app.fetch,
-  scheduled(_event, env, ctx) { ctx.waitUntil(runQueue(env)); },
+  scheduled(_event, env, ctx) {
+    ctx.waitUntil(runQueue(env));
+    ctx.waitUntil(runEngagement(env));
+  },
 } satisfies ExportedHandler<Env>;

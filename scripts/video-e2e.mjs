@@ -72,7 +72,9 @@ try {
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await slider.press("End");
   const cta = preview.locator("#scene-3 a");
-  await preview.getByText(destination, { exact: true }).waitFor({ timeout: 5000 });
+  const generatedCopy = preview.locator("#scene-3 .copy").first();
+  await generatedCopy.waitFor({ timeout: 5000 });
+  assert.equal(await generatedCopy.textContent(), destination);
   assert.equal(await cta.getAttribute("href"), productUrl);
   await page.getByRole("button", { name: "Call to action", exact: true }).click();
   const linkField = page.getByRole("textbox", { name: "Link", exact: true });

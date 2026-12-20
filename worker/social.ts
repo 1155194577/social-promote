@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog";
-import { draft, type Post } from "./campaigns";
+import { alternate, draft, findPost, type Post } from "./campaigns";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core";
 import { pendingPage, recentActivity } from "./queue-list";
 import { needsRefresh } from "./credential-window";
@@ -10,7 +10,7 @@ type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
 type Config = { authorize: string; exchange: string; scope: string; pkce?: boolean; basic?: boolean };
 type Connection = { user_id: string; platform: Provider; account_id: string; token: string; expires_at: number };
-type Queued = { id: string; user_id: string; post_id: string; account_id: string; status: string; scheduled_at: number; external_id: string | null; error: string | null };
+type Queued = { id: string; user_id: string; post_id: string; variant: "A" | "B"; account_id: string; status: string; scheduled_at: number; external_id: string | null; error: string | null };
 const providers: Record<Provider, Config> = {
   x: { authorize: "https://x.com/i/oauth2/authorize", exchange: "https://api.x.com/2/oauth2/token", scope: "tweet.read tweet.write users.read offline.access", pkce: true, basic: true },
   linkedin: { authorize: "https://www.linkedin.com/oauth/v2/authorization", exchange: "https://www.linkedin.com/oauth/v2/accessToken", scope: "openid profile w_member_social" },
@@ -34,13 +34,13 @@ async function key(env: Env) {
   if (bytes.length !== 32) throw new Error("Invalid token storage key");
   return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
-const context = (user: string, platform: Provider, account: string) => new TextEncoder().encode(`${user}:${platform}:${account}`);
-async function seal(env: Env, secret: Secret, user: string, platform: Provider, account: string) {
+const context = (user: string, platform: Platform, account: string) => new TextEncoder().encode(`${user}:${platform}:${account}`);
+export async function seal(env: Env, secret: Secret, user: string, platform: Platform, account: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: context(user, platform, account) }, await key(env), new TextEncoder().encode(JSON.stringify(secret)));
   return `${b64(iv)}.${b64(new Uint8Array(data))}`;
 }
-async function open(env: Env, connection: Connection): Promise<Secret> {
+async function open(env: Env, connection: Omit<Connection, "expires_at" | "platform"> & { platform: Platform }): Promise<Secret> {
   const [iv, data] = connection.token.split(".").map((part) => Uint8Array.from(unb64(part)));
   const decrypted = await crypto.subtle.decrypt({
     name: "AES-GCM", iv, additionalData: context(connection.user_id, connection.platform, connection.account_id),
@@ -49,7 +49,7 @@ async function open(env: Env, connection: Connection): Promise<Secret> {
 }
 
 async function request(url: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(15000) });
+  const response = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Provider request failed (${response.status})`);
   return response;
 }
@@ -73,6 +73,35 @@ async function exchange(config: Credentials, body: URLSearchParams, previousRefr
 }
 
 const bearer = (access: string) => ({ Authorization: `Bearer ${access}` });
+
+async function activeCredential(env: Env, config: Credentials, connection: Connection) {
+  const { access, refresh } = await open(env, connection);
+  if (connection.expires_at > now() + 40) return access;
+  if (!refresh) throw new Error("Connection expired");
+  return refreshCredential(async () => {
+    const replacement = await exchange(config, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh }), refresh);
+    const sealed = await seal(env, replacement.secret, connection.user_id, config.provider, connection.account_id);
+    const updated = await env.DB.prepare("UPDATE connections SET token = ?, expires_at = ? WHERE user_id = ? AND platform = ? AND token = ?")
+      .bind(sealed, replacement.expiration, connection.user_id, config.provider, connection.token).run();
+    return updated.meta.changes ? replacement.secret.access : null;
+  }, async () => {
+    const latest = await env.DB.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND account_id = ? AND token <> ? AND expires_at > ?")
+      .bind(connection.user_id, config.provider, connection.account_id, connection.token, now() + 40).first<Connection>();
+    return latest ? (await open(env, latest)).access : null;
+  });
+}
+
+export async function engagementCredential(env: Env, platform: Platform, user: string, account: string | null) {
+  if (!env.SOCIAL_TOKEN_KEY) return null;
+  const credentials = await env.DB.prepare("SELECT token FROM analytics_connections WHERE user_id = ? AND platform = ?")
+    .bind(user, platform).first<string>("token");
+  if (credentials) return (await open(env, { user_id: user, platform, account_id: "analytics", token: credentials })).access;
+  const config = configuration(env, platform);
+  if (!config) return null;
+  const connection = await env.DB.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND (? IS NULL OR account_id = ?)")
+    .bind(user, platform, account, account).first<Connection>();
+  return connection ? activeCredential(env, config, connection) : null;
+}
 async function identify(provider: Provider, access: string, threadsId?: string | number) {
   if (provider === "threads" && threadsId) return String(threadsId);
   const endpoint = {
@@ -179,8 +208,10 @@ export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   const db = c.env.DB;
   const timestamp = data.scheduledAt === undefined ? now() : typeof data.scheduledAt === "string" ? Math.floor(new Date(data.scheduledAt).getTime() / 1000) : NaN;
   if (!Number.isFinite(timestamp) || timestamp < now() - 60 || timestamp > now() + 90 * 86400) throw new HttpError(400, "Schedule within the next 90 days.");
-  const post = await db.prepare("SELECT p.* FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE p.id = ? AND c.user_id = ?").bind(typeof data.postId === "string" ? data.postId : "", user.id).first<Post>();
+  const post = await findPost(db, data.postId, user.id);
   if (!post) throw new HttpError(404, "Post not found.");
+  const variant = data.variant ?? "A";
+  if (variant !== "A" && (variant !== "B" || !await alternate(db, post))) throw new HttpError(400, "Variant not found.");
   if (!configuration(c.env, post.platform)) throw new HttpError(409, "Use the copy pack to publish this channel.");
   const connection = await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ?").bind(user.id, post.platform).first<Connection>();
   if (!connection) throw new HttpError(409, "Connect this account before publishing.");
@@ -192,7 +223,7 @@ export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   try {
     await db.batch([
       charge(db, user.id, "publishing", id),
-      db.prepare("INSERT INTO queue (id, user_id, post_id, account_id, scheduled_at) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, post.id, connection.account_id, timestamp),
+      db.prepare("INSERT INTO queue (id, user_id, post_id, variant, account_id, scheduled_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, user.id, post.id, variant, connection.account_id, timestamp),
     ]);
   } catch (error) {
     if (error instanceof Error && error.message.includes("UNIQUE constraint failed: queue.user_id, queue.post_id")) throw new HttpError(409, "This post is already queued.");
@@ -247,37 +278,27 @@ async function processJob(env: Env, id: string) {
   let error = "Publish failed. Check the social account before retrying.";
   let externalId: string;
   try {
-    const post = await db.prepare("SELECT * FROM posts WHERE id = ?").bind(job.post_id).first<Post>();
+    const original = await db.prepare("SELECT * FROM posts WHERE id = ?").bind(job.post_id).first<Post>();
+    const post = original && job.variant === "B" ? await alternate(db, original) : original;
     const config = post && configuration(env, post.platform);
     const connection = config && await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND account_id = ?").bind(job.user_id, config.provider, job.account_id).first<Connection>();
     if (!post || !connection || !config) {
       error = "The original account is not connected.";
       throw new Error(error);
     }
-    let { access, refresh } = await open(env, connection);
-    if (connection.expires_at <= now() + 40) {
-      error = "Connection expired. Reconnect and try again.";
-      if (!refresh) throw new Error(error);
-      const refreshToken = refresh;
-      access = await refreshCredential(async () => {
-        const replacement = await exchange(config, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }), refreshToken);
-        const sealed = await seal(env, replacement.secret, job.user_id, config.provider, job.account_id);
-        const updated = await db.prepare("UPDATE connections SET token = ?, expires_at = ? WHERE user_id = ? AND platform = ? AND token = ?")
-          .bind(sealed, replacement.expiration, job.user_id, config.provider, connection.token).run();
-        return updated.meta.changes ? replacement.secret.access : null;
-      }, async () => {
-        const latest = await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND account_id = ? AND token <> ? AND expires_at > ?")
-          .bind(job.user_id, config.provider, job.account_id, connection.token, now() + 40).first<Connection>();
-        return latest ? (await open(env, latest)).access : null;
-      });
-      error = "Publish failed. Check the social account before retrying.";
-    }
+    if (connection.expires_at <= now() + 40) error = "Connection expired. Reconnect and try again.";
+    const access = await activeCredential(env, config, connection);
+    error = "Publish failed. Check the social account before retrying.";
     externalId = await publish(config.provider, job.account_id, access, draft(post, env.SITE_URL).copy);
   } catch {
     await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ? AND status = 'processing'").bind(error, id).run();
     return;
   }
-  await db.prepare("UPDATE queue SET status = 'published', external_id = ? WHERE id = ? AND status = 'processing'").bind(externalId, id).run();
+  await db.batch([
+    db.prepare("UPDATE queue SET status = 'published', external_id = ? WHERE id = ? AND status = 'processing'").bind(externalId, id),
+    db.prepare(`INSERT OR IGNORE INTO publications (id, post_id, variant, external_id, oauth_account)
+      SELECT id, post_id, variant, external_id, account_id FROM queue WHERE id = ? AND status = 'published'`).bind(id),
+  ]);
 }
 
 export async function runQueue(env: Env) {
