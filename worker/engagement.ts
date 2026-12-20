@@ -197,14 +197,14 @@ engagement.patch("/:id", async (c) => {
   const entry = await findPublication(db, c.req.param("id"), c.get("user").id);
   const data = await json(c);
   const { values, body, author } = manualValues(data);
-  const publishedAt = data.publishedAt === undefined ? null : int(data.publishedAt, 1, now(), "Publication time");
+  const publishedAt = data.publishedAt == null ? data.publishedAt : int(data.publishedAt, 1, now(), "Publication time");
   const hasMetrics = values.some((value) => value !== null);
-  if (!hasMetrics && !body && publishedAt === null) throw new HttpError(400, "Enter a metric, comment, or publication time.");
+  if (!hasMetrics && !body && publishedAt === undefined) throw new HttpError(400, "Enter a metric, comment, or publication time.");
   await db.batch([
     ...(hasMetrics ? [db.prepare(`UPDATE publications SET likes = COALESCE(?, likes),
       comments = COALESCE(?, comments), shares = COALESCE(?, shares), views = COALESCE(?, views), source = 'manual', updated_at = ?
       WHERE id = ?`).bind(...values, now(), entry.id)] : []),
-    ...(publishedAt === null ? [] : [db.prepare("UPDATE publications SET published_at = ? WHERE id = ?").bind(publishedAt, entry.id)]),
+    ...(publishedAt === undefined ? [] : [db.prepare("UPDATE publications SET published_at = ? WHERE id = ?").bind(publishedAt, entry.id)]),
     ...(body ? [logComment(db, entry.id, author, body)] : []),
   ]);
   return c.json({ ok: true });

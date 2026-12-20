@@ -247,9 +247,11 @@ function LogEngagement({ draft, variant, publication, onClose, onSave }: {
       return typeof value === "string" && value !== "" ? [[metric, Number(value)]] : [];
     }));
     const published = form.get("publishedAt");
+    const publishedAt = typeof published === "string" && published ? Date.parse(`${published}Z`) / 1000 : null;
     const data = { ...values, author: form.get("author"), comment: form.get("comment"),
-      ...(typeof published === "string" && published ? { publishedAt: Date.parse(`${published}Z`) / 1000 } : {}) };
+      ...(publishedAt !== null || publication?.published_at != null ? { publishedAt } : {}) };
     try {
+      if (publishedAt !== null && !Number.isFinite(publishedAt)) throw new Error("Enter a valid UTC publication time.");
       if (publication) await api(`/engagement/${publication.id}`, "PATCH", data);
       else await api("/engagement", "POST", { ...data, postId: draft?.id, variant, externalId: form.get("externalId") ?? "" });
       onSave();

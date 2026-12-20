@@ -188,6 +188,12 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
     assert.ok(result.platforms.arms.find((arm) => arm.id === "x").allocation > result.platforms.arms.find((arm) => arm.id === "reddit").allocation);
     assert.deepEqual(result.windows.arms.map((arm) => [arm.clicks, arm.conversions]), [[40, 2], [0, 0], [40, 32], [0, 0]]);
     assert.equal(result.unattributedWindowClicks, 1);
+    await check(`/api/engagement/${logged.id}`, { cookie: owner, method: "PATCH", data: { likes: 1 } }, 200);
+    const publication = `/api/engagement?publicationId=${logged.id}`;
+    assert.equal((await json(publication, { cookie: owner }, 200)).publications[0].published_at, day + 3600);
+    await check(`/api/engagement/${logged.id}`, { cookie: owner, method: "PATCH", data: { publishedAt: null } }, 200);
+    assert.equal((await json(publication, { cookie: owner }, 200)).publications[0].published_at, null);
+    assert.equal((await json(bandits, { cookie: owner }, 200)).unattributedWindowClicks, 41);
 
     const initial = await check(new URL(post.trackedUrl).pathname, { cf: geo, headers: { "user-agent": ua } }, 302);
     const initialToken = new URL(initial.headers.get("location")).searchParams.get("sp_click");
