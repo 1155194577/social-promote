@@ -8,8 +8,8 @@ export const platforms = {
   tiktok: { name: "TikTok", strategy: "A short on-screen hook and a video caption", max: 1000 },
   reddit: { name: "Reddit", strategy: "A descriptive title and a transparent, feedback-first post", max: 2000 },
   discord: { name: "Discord", strategy: "A succinct community announcement", max: 1600 },
-  xiaohongshu: { name: "Xiaohongshu", strategy: "Write a practical Mandarin title and lifestyle-style note", max: 1200 },
-  wechat: { name: "WeChat", strategy: "Write a concise Mandarin share message", max: 1000 },
+  xiaohongshu: { name: "Xiaohongshu", strategy: "Write an idiomatic Simplified Chinese Xiaohongshu note", max: 1200 },
+  wechat: { name: "WeChat", strategy: "Write an idiomatic Simplified Chinese WeChat share", max: 1000 },
   whatsapp: { name: "WhatsApp", strategy: "A short personal message for an opt-in audience", max: 700 },
 } as const;
 
