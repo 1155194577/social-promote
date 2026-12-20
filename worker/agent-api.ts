@@ -32,7 +32,9 @@ const operations: Operation[] = [
   {
     name: "schedule_post", description: "Queue an existing draft for publishing through a connected account. Uses one publishing allowance and one credit on Beta.",
     method: "post", path: "/posts/schedule", status: 202, run: schedulePost,
-    inputSchema: object({ postId: string("ID of a post in your account.", "uuid"), variant: { type: "string", enum: ["A", "B"], default: "A" }, scheduledAt: string("ISO 8601 time within 90 days; defaults to now.", "date-time") }, ["postId"]),
+    inputSchema: object({ postId: string("ID of a post in your account.", "uuid"), variant: { type: "string", enum: ["A", "B"], default: "A" }, scheduledAt: string("ISO 8601 time within 90 days; defaults to now.", "date-time"),
+      assetId: { ...string("Asset ID to attach; null detaches it. Omit to keep the draft attachment.", "uuid"), type: ["string", "null"] },
+    }, ["postId"]),
   },
   {
     name: "list_campaigns", description: "List up to 40 recent campaigns and their drafts.",
@@ -58,7 +60,10 @@ function validate(operation: Operation, data: Data) {
     if (!Object.hasOwn(data, name)) throw new HttpError(400, `Missing ${name}.`);
   }
   for (const [name, value] of Object.entries(data)) {
-    if (Object.hasOwn(operation.inputSchema.properties, name) && typeof value !== "string") throw new HttpError(400, `Send ${name} as a string.`);
+    const property = Object.hasOwn(operation.inputSchema.properties, name) && operation.inputSchema.properties[name];
+    if (property && typeof value !== "string" && !(value === null && Array.isArray(property.type) && property.type.includes("null"))) {
+      throw new HttpError(400, `Send ${name} as a string${Array.isArray(property.type) ? " or null" : ""}.`);
+    }
   }
 }
 
@@ -77,7 +82,12 @@ const number = { type: "integer" };
 const array = (items: Data) => ({ type: "array", items });
 const fields = (properties: Record<string, Data>) => object(properties, Object.keys(properties));
 const draftProperties = { id: text, platform: text, hook: text, body: text, hashtags: array(text), trackedUrl: { type: "string", format: "uri" }, copy: text };
-const postDraft = object({ ...draftProperties, alternate: fields(draftProperties) }, Object.keys(draftProperties));
+const assetProperties = {
+  assetId: { type: ["string", "null"] },
+  asset: { ...fields({ id: text, campaign_id: { type: ["string", "null"] }, name: text, category: text, mime_type: text,
+    file_ext: text, size_bytes: number, url: { type: "string", format: "uri" }, created_at: text }), type: ["object", "null"] },
+};
+const postDraft = object({ ...draftProperties, ...assetProperties, alternate: object({ ...draftProperties, ...assetProperties }, Object.keys(draftProperties)) }, Object.keys(draftProperties));
 const campaign = fields({ id: text, title: text, url: { type: "string", format: "uri" }, posts: array(postDraft) });
 const meter = fields({ used: number, limit: number });
 const breakdown = array(fields({ label: text, clicks: number }));
