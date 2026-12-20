@@ -275,11 +275,47 @@ const syncLabel: Record<string, string> = {
   not_synced: "Not synced", recent: "Just checked. Try again shortly.", manual: "Manual tracking", needs_connection: "Connect an analytics account to sync",
   unavailable: "Provider unavailable, expired token, or missing permissions", synced: "Synced metrics and comments", metrics_only: "Synced available metrics; comments unavailable",
 };
+type RecordedComment = Engagement["feed"][number];
+function ReplyDraft({ comment, close }: { comment: RecordedComment; close: () => void }) {
+  const [reply, setReply] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  async function generateReply() {
+    setBusy(true); setError(""); setCopied(false);
+    try {
+      const result = await api<{ reply: string }>("/engagement/reply-draft", "POST", {
+        publicationId: comment.publication_id, commentId: comment.id, source: comment.source,
+      });
+      setReply(result.reply);
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  async function copyReply() {
+    if (!reply?.trim()) return;
+    try { await navigator.clipboard.writeText(reply); setCopied(true); }
+    catch { setError("Your browser blocked clipboard access. Select and copy the draft instead."); }
+  }
+  return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="reply-draft-title">
+    <DialogTitle id="reply-draft-title">Customer-service reply draft</DialogTitle>
+    <DialogContent><Stack spacing={2}>
+      <p>{comment.body}</p>
+      <Alert severity="info">Uses your saved Brand DNA when available. Review the draft before posting it yourself.</Alert>
+      {error && <Alert severity="error">{error}</Alert>}
+      {copied && <Alert severity="success">Reply copied.</Alert>}
+      {reply !== undefined && <TextField label="Reply draft" value={reply} onChange={(e) => { setReply(e.target.value); setCopied(false); }} minRows={3} multiline />}
+    </Stack></DialogContent>
+    <DialogActions><Button onClick={close}>Close</Button><Button disabled={busy} onClick={generateReply}>{busy ? "Drafting…" : reply !== undefined ? "Draft again" : "Generate reply"}</Button>
+      {reply !== undefined && <Button variant="contained" disabled={busy || !reply.trim()} onClick={copyReply}>Copy reply</Button>}</DialogActions>
+  </Dialog>;
+}
+
 function EngagementDashboard() {
   const [pages, setPages] = useState<string[]>([]);
   const after = pages.at(-1);
   const { data, error, refresh } = useLoad<Engagement>(after ? `/engagement?after=${encodeURIComponent(after)}` : "/engagement", 25000);
   const [editing, setEditing] = useState<Publication>();
+  const [replyTo, setReplyTo] = useState<RecordedComment>();
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
@@ -322,9 +358,11 @@ function EngagementDashboard() {
       <ul className="plain-list">{feed.data?.feed.map((item) => <li key={`${item.publication_id}:${item.source}:${item.id}`}>
         <div className="wrap-any"><strong>{item.author}</strong> · {item.parent_id ? "Reply · " : ""}{item.body}
           <div className="list-secondary"><PlatformLabel platform={item.platform} /> · {item.title} · Variant {item.variant} · {time(item.created_at)}</div></div>
+        <Button size="small" sx={{ flexShrink: 0 }} onClick={() => setReplyTo(item)}>Draft reply</Button>
       </li>)}</ul>
     </>}
     {editing && <LogEngagement publication={editing} onClose={() => setEditing(undefined)} onSave={() => { setEditing(undefined); refresh(); feed.refresh(); }} />}
+    {replyTo && <ReplyDraft comment={replyTo} close={() => setReplyTo(undefined)} />}
   </section>;
 }
 

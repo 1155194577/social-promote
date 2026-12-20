@@ -25,6 +25,7 @@ const suite = [
   ["Built-in Leads / CRM", "Capture leads and follow them from campaign interest through a revenue pipeline without leaving the workspace."],
   ["Unified AI comment & customer service desk", "Triage synced comments, logged DMs, and embeddable support tickets. Draft FAQ-grounded replies and hand off to a human."],
   ["Smart best-time auto-reposting", "Give proven winners a fresh AI hook. Repost based on clicks, engagement, or conversions during recommended windows for connected accounts."],
+  ["Brand DNA Scanner", "Opt in to turn your public site, social profiles, or sample posts into an editable brand voice and palette for new drafts and video themes."],
 ];
 
 const faq = [
@@ -67,7 +68,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       <section id="studio" className="landing-section landing-wide">
         <div className="landing-studio panel">
           <div><span className="eyebrow">PRODUCT CREATIVE · LIVE LIGHTING</span><h2>3D Product Turntable Studio</h2>
-            <p>Upload a GLB, GLTF, STL, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
+            <p>Upload a GLB, GLTF, STL, USDZ scan, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
             <Button variant="contained" href="/studio" endIcon={<NorthEastRounded />}>Open 3D Studio</Button>
           </div>
           <div className="landing-studio-art" aria-hidden="true"><div /><span /><small>360° / STUDIO LIGHTING</small></div>

@@ -117,12 +117,30 @@ function environment(renderer: THREE.WebGLRenderer) {
   return target;
 }
 
-const extensions = /\.(glb|gltf|stl|png|jpe?g|webp|svg)$/i;
+const modelExtensions = /\.(glb|gltf|stl|usdz)$/i;
+const imageExtensions = /\.(png|jpe?g|webp|svg)$/i;
+
+async function loadUsdz(file: File) {
+  const buffer = await file.arrayBuffer();
+  if (buffer.byteLength < 4 || new DataView(buffer).getUint32(0) !== 0x504b0304) throw new Error();
+  const { USDLoader } = await import("three/addons/loaders/USDLoader.js");
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) => {
+    if (!url.startsWith("blob:")) throw new Error();
+    return url;
+  });
+  const object = await new Promise<THREE.Group>((resolve, reject) => new USDLoader(manager).parse(buffer, "", resolve, reject));
+  object.traverse((child) => {
+    if (child instanceof THREE.Mesh && !child.geometry.hasAttribute("normal")) child.geometry.computeVertexNormals();
+  });
+  return object;
+}
+
 export async function loadStudioObject(files: File[]): Promise<{ object: THREE.Object3D; kind: AssetKind; name: string }> {
-  const file = files.find((item) => /\.(glb|gltf|stl)$/i.test(item.name)) ?? files.find((item) => extensions.test(item.name));
-  if (!file) throw new Error("Choose a GLB, GLTF, STL, PNG, JPEG, WebP, or SVG file.");
+  const file = files.find((item) => modelExtensions.test(item.name)) ?? files.find((item) => imageExtensions.test(item.name));
+  if (!file) throw new Error("Choose a GLB, GLTF, STL, USDZ, PNG, JPEG, WebP, or SVG file.");
   if (files.reduce((size, item) => size + item.size, 0) > 32 * 1024 * 1024) throw new Error("Choose files totaling 32 MB or less.");
-  const format = file.name.match(extensions)![1].toLowerCase();
+  const format = file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase();
   try {
     let object: THREE.Object3D;
     let kind: AssetKind;
@@ -153,6 +171,9 @@ export async function loadStudioObject(files: File[]): Promise<{ object: THREE.O
       mesh(group, geometry, pbr("#8ca4c9", .62, .31));
       object = group;
       kind = "stl";
+    } else if (format === "usdz") {
+      object = await loadUsdz(file);
+      kind = "usdz";
     } else {
       const url = URL.createObjectURL(file);
       let texture: THREE.Texture;
@@ -179,6 +200,7 @@ export async function loadStudioObject(files: File[]): Promise<{ object: THREE.O
     }
     return { object, kind, name: file.name };
   } catch {
+    if (format === "usdz") throw new Error("Could not open this USDZ. Export a self-contained .usdz file with its mesh and textures.");
     throw new Error(format === "gltf" || format === "glb"
       ? "Could not open this model. Include its local .bin and texture files, or try a self-contained GLB."
       : "Could not open this file. Check that it is a valid model or image.");

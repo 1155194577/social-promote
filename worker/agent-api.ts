@@ -99,10 +99,11 @@ const responses: Record<string, Data> = {
     id: text, email: text, plan: text, billingPlan: text, credits: number,
     usage: fields({ generation: meter, publishing: meter }),
   }),
-  generate_hyperframe_video: fields({
+  generate_hyperframe_video: object({
     campaignId: text, status: { const: "draft" }, title: text, aspectRatio: text, durationSeconds: number,
     scenes: array(object({ startSeconds: number, endSeconds: number, onScreenText: text, visual: text, link: { type: "string", format: "uri" } }, ["startSeconds", "endSeconds", "onScreenText", "visual"])),
-  }),
+    theme: fields({ palette: array(text), tone: text, soul: text }),
+  }, ["campaignId", "status", "title", "aspectRatio", "durationSeconds", "scenes"]),
 };
 const paths: Record<string, Record<string, unknown>> = {};
 const errors = {

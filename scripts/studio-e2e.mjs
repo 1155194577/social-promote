@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { zipSync } from "three/addons/libs/fflate.module.js";
 
 const base = new URL(process.env.BASE_URL || "http://localhost:8787").origin;
 const dir = await mkdtemp(join(tmpdir(), "turntable-test-"));
@@ -30,6 +31,26 @@ function glb() {
   const chunk = Buffer.alloc(8);
   chunk.writeUInt32LE(positions.length); chunk.write("BIN\0", 4);
   return Buffer.concat([header, json, chunk, positions]);
+}
+
+function usdz() {
+  const root = Buffer.from(`#usda 1.0
+(
+    defaultPrim = "Scan"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+def Mesh "Scan"
+{
+    uniform token subdivisionScheme = "none"
+    point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0), (-1, -1, 2), (1, -1, 2), (1, 1, 2), (-1, 1, 2)]
+    int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+    int[] faceVertexIndices = [3, 2, 1, 0, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
+}
+`);
+  const filename = "scan.usda";
+  const extra = { 0x1986: new Uint8Array(64 - 30 - filename.length - 4) };
+  return Buffer.from(zipSync({ [filename]: [root, { extra }] }, { level: 0 }));
 }
 
 try {
@@ -124,6 +145,15 @@ try {
   await until(() => /Could not open|displayable geometry/.test(document.querySelector("[role=alert]")?.textContent ?? ""));
   await waitHeading("product.svg");
   console.log("✓ Landing, studio, built-in model, GLB, STL and image uploads rendered; invalid upload kept the prior asset");
+  assert.equal(await run(() => document.querySelector("input[type=file]").accept.split(",").includes(".usdz")), true);
+  const beforeUsdz = await frame();
+  await upload("scan.USDZ", usdz(), "model/vnd.usdz+zip");
+  await waitHeading("scan.USDZ");
+  await changed(beforeUsdz);
+  await upload("bad.usdz", Buffer.from("not a USDZ archive"), "model/vnd.usdz+zip");
+  await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Could not open this USDZ")));
+  await waitHeading("scan.USDZ");
+  console.log("✓ Aligned USDZ archive rendered; malformed USDZ kept the prior scan");
   await button("Cyberpunk Neon");
   await until(() => [...document.querySelectorAll("button[aria-pressed=true]")].some((button) => button.textContent.includes("Cyberpunk Neon")));
   const input = await run(() => {
@@ -144,7 +174,7 @@ try {
   assert.equal(assets.length, 1);
   const [asset] = assets;
   assert.equal(asset.campaign_id, campaign.data.campaign.id);
-  assert.equal(asset.asset_kind, "image");
+  assert.equal(asset.asset_kind, "usdz");
   assert.equal(asset.lighting_preset, "cyberpunk-neon");
   assert.equal(asset.aspect_ratio, "9:16");
   assert.equal((await api("/api/auth/me", "GET")).data.user.credits, signup.data.user.credits - 2);
@@ -164,7 +194,7 @@ try {
   assert.equal(ranged.headers.get("x-content-type-options"), "nosniff");
   assert.deepEqual(Buffer.from(await ranged.arrayBuffer()), bytes.subarray(1, 21));
   await cdp("Page.navigate", { url: asset.shareUrl });
-  await waitHeading("product.svg");
+  await waitHeading("scan.USDZ");
   await until(() => document.querySelector("video")?.videoWidth === 720);
   assert.equal((await api(`/api/studio/assets/${asset.id}`, "DELETE")).status, 200);
   assert.equal((await fetch(media)).status, 404);

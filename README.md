@@ -30,6 +30,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 
 - **Draft for 12 channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, and WhatsApp.
 - **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
+- **Scan your Brand DNA.** In onboarding or Preferences, confirm you’re authorized to scan a public website and optional social profiles. Review and edit the resulting brand voice, palette, audience, and writing guidance. Social sites and some protected websites may block scanning; paste public sample posts or a bio instead. New campaign drafts, HyperFrames storyboards, and customer-service reply drafts under Traction use your saved profile.
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.
 - **Track published engagement.** Traction shows likes, comments, shares, views, and recent replies. Log totals and comments from any channel, including Xiaohongshu, WeChat, and WhatsApp, or sync from a connected analytics account.
 - **Compare two versions.** Start an A/B test on a campaign draft to get a second copy pack and tracked link. Compare click and conversion rates since the test began, alongside engagement totals for the tracked posts.
@@ -37,6 +38,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **Repost evergreen winners.** Open **Auto-reposting** to see recommended UTC windows for all platforms. The recommendations use recent click and conversion activity, or suggested defaults without history. An enabled rule checks published variants against a minimum click, engagement, or conversion count and queues one winning variant per interval, with a fresh AI hook, for eligible X, LinkedIn, or Threads connections. Existing publishing charges and delivery behavior apply. Disabling a rule does not cancel a repost already in the publishing queue.
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
 - **Make a promo video.** Open Video Studio, enter a product URL or pitch, and choose 9:16, 16:9, or square. Edit the three scenes and theme, scrub or play the preview, then download the HyperFrames project ZIP. To render an MP4, extract the ZIP and run `npx hyperframes render --output promo.mp4` with Node.js 22.19+ and FFmpeg installed. Download your project before leaving the studio to keep your edits.
+- **Make a 3D product video.** In **3D Studio**, upload a GLB, GLTF, STL, a self-contained USDZ (including an iOS LiDAR mesh export), or a product image. Uploads are limited to 32 MB total. Stage it under editable lighting and record a turntable video.
 - **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating all 12 drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
 - **Operate the beta.** The admin portal manages credit adjustments, monthly quota overrides, plan overrides, signup grants, and aggregate usage. Stripe Checkout and the Billing Portal are in demo mode until configured.
 
@@ -55,7 +57,7 @@ Sign in and open **Connect AI Agent** to create a personal API key and copy setu
 | --- | --- |
 | React + Material UI + Vite | Public landing page, campaign workspace, traction dashboard, billing, and admin. Built as Worker static assets. |
 | Cloudflare Workers + Hono | Same-origin JSON API, cookie sessions, OAuth callbacks, Stripe webhook, and tracked redirects. |
-| Workers AI | Generates a structured draft for each channel using the provided URL and description. It does not fetch product pages. |
+| Workers AI | Generates structured drafts from the supplied product details and saved Brand DNA. Public pages are fetched separately only during an opted-in Brand DNA scan. |
 | Cloudflare D1 | Stores accounts, tracked links, click and conversion events, engagement and comments, the quota ledger, the publishing queue, and encrypted provider credentials. |
 | Cron Trigger | Checks the publish queue and a bounded batch of engagement syncs every minute. No automatic publish retries for uncertain deliveries; verify on the provider before resubmitting. |
 
@@ -83,6 +85,8 @@ Use **Track published post** with the platform post ID for an externally publish
 ### Configuration and deployment
 
 Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrangler.jsonc` for your own deployment. Apply migrations with `npx wrangler d1 migrations apply DB --remote` and deploy with `npm run deploy` using Wrangler authentication.
+
+Brand DNA scans check public A/AAAA answers and every redirect before requesting a page. The deployed Worker also relies on Cloudflare’s [outbound IP protections](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections) for the actual connection and uses `global_fetch_strictly_public` to keep same-zone requests on public routes. Use local Wrangler only for trusted development inputs; it does not enforce the production edge’s IP protections.
 
 | Key | Kind | Purpose |
 | --- | --- | --- |
