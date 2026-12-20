@@ -154,6 +154,70 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
   const agentStats = await json("/api/v1/traction", agent, 200);
   assert.deepEqual(agentStats.countries, stats.countries);
   assert.equal(agentStats.conversions, 2);
+
+  await t.test("Decision Engine API uses campaign-owned attribution, queues trusted FAQs and escalates risky tickets", async () => {
+    const prefix = "/api/decisions";
+    for (const path of ["bandits", "lead-scores", "triage"]) await check(`${prefix}/${path}`, {}, 401);
+    const { campaign: trial } = await json("/api/campaigns", { cookie: owner, data: { title: "Decisions", url: "https://example.com", description: "Bandit signals." } }, 201);
+    const post = trial.posts.find((item) => item.platform === "x");
+    const { variant: alternate } = await json(`/api/campaigns/${post.id}/experiment`, {
+      cookie: owner, data: { hook: "New version", body: "Try our other draft." },
+    }, 201);
+    const day = Math.floor(Date.now() / 86400000) * 86400 - 86400 * 2;
+    await db.prepare("UPDATE experiments SET created_at = datetime(?, 'unixepoch') WHERE post_id = ?").bind(day, post.id).run();
+    const logged = await json("/api/engagement", { cookie: owner, data: { postId: post.id, variant: "A" } }, 201);
+    await check(`/api/engagement/${logged.id}`, { cookie: owner, method: "PATCH", data: { publishedAt: day + 3600 } }, 200);
+    await check("/api/engagement", { cookie: owner, data: { postId: post.id, variant: "B", publishedAt: day + 13 * 3600 } }, 201);
+    await db.batch([
+      ...Array.from({ length: 80 }, (_, i) => db.prepare(`INSERT INTO clicks (id, post_id, referrer, variant, platform, created_at)
+        VALUES (?, ?, 'direct', ?, ?, datetime(?, 'unixepoch'))`).bind(
+        i + 10000, post.id, i < 40 ? "A" : "B", i < 40 ? "reddit" : "x", day + (i < 40 ? 9 : 20) * 3600,
+      )),
+      db.prepare("INSERT INTO clicks (post_id, referrer, platform, created_at) VALUES (?, 'direct', 'reddit', datetime(?, 'unixepoch'))").bind(post.id, day - 1),
+      db.prepare("INSERT INTO clicks (post_id, referrer, variant, device) VALUES (?, 'direct', 'B', 'Bot')").bind(post.id),
+      db.prepare("INSERT INTO conversions (click_id, source) SELECT id, 'webhook' FROM clicks WHERE id BETWEEN 10000 AND 10001 OR id BETWEEN 10040 AND 10071"),
+    ]);
+    const bandits = `${prefix}/bandits?campaignId=${trial.id}`;
+    await check(bandits, { cookie: other }, 404);
+    const result = await json(bandits, { cookie: owner }, 200);
+    const { arms: [a, b], estimatedLift, expectedRegretPer1000 } = result.experiments[0].bandit;
+    assert.deepEqual([a.clicks, a.conversions, b.clicks, b.conversions], [40, 2, 40, 32]);
+    assert.ok(b.allocation > a.allocation && b.winProbability > 0.9);
+    assert.ok(estimatedLift > 0 && expectedRegretPer1000 > 0);
+    assert.equal(result.platforms.arms.find((arm) => arm.id === "reddit").clicks, 41);
+    assert.ok(result.platforms.arms.find((arm) => arm.id === "x").allocation > result.platforms.arms.find((arm) => arm.id === "reddit").allocation);
+    assert.deepEqual(result.windows.arms.map((arm) => [arm.clicks, arm.conversions]), [[40, 2], [0, 0], [40, 32], [0, 0]]);
+    assert.equal(result.unattributedWindowClicks, 1);
+
+    const initial = await check(new URL(post.trackedUrl).pathname, { cf: geo, headers: { "user-agent": ua } }, 302);
+    const initialToken = new URL(initial.headers.get("location")).searchParams.get("sp_click");
+    await db.prepare("UPDATE clicks SET created_at = datetime('now', '-2 hours') WHERE event_token = ?").bind(initialToken).run();
+    const recent = await check(new URL(alternate.trackedUrl).pathname, { cf: geo, cookie: cookieOf(initial), headers: { "user-agent": ua } }, 302);
+    const hot = { name: "Hot lead", email: "hot@example.com", targetCountry: "JP", dealValue: 6000, clickToken: new URL(recent.headers.get("location")).searchParams.get("sp_click") };
+    await check(`${prefix}/lead-scores`, { cookie: other, data: hot }, 404);
+    await check(`${prefix}/lead-scores`, { cookie: owner, data: { name: "Cold lead", email: "cold@example.com" } }, 201);
+    await check(`${prefix}/lead-scores`, { cookie: owner, data: hot }, 201);
+    const { leads } = await json(`${prefix}/lead-scores`, { cookie: owner }, 200);
+    assert.deepEqual(leads.map((lead) => lead.name), ["Hot lead", "Cold lead"]);
+    assert.deepEqual([leads[0].signals.clickDepth, leads[0].signals.repeatVisits, leads[0].signals.country], [2, 1, "JP"]);
+    assert.equal(leads[0].nextAction, "Follow up today");
+    assert.equal(leads[0].reasons.length, 6);
+    assert.deepEqual((await json(`${prefix}/lead-scores`, { cookie: other }, 200)).leads, []);
+
+    const triage = `${prefix}/triage`;
+    const data = { subject: "Help", message: "How does link tracking work?" };
+    const submit = async (overrides = {}) => (await json(triage, { cookie: owner, data: { ...data, ...overrides } }, 201)).ticket;
+    assert.equal((await submit()).disposition, "auto_queued");
+    assert.equal((await submit({ message: "Why is my custom setup behaving like this?" })).disposition, "human_escalation");
+    assert.equal((await submit({ subject: "This is unacceptable" })).sentiment, "frustrated");
+    assert.equal((await submit({ dealValue: 5000 })).reply, null);
+    await check(triage, { cookie: owner, method: "PATCH", data: { threshold: 0.99 } }, 200);
+    assert.deepEqual((await submit()).reasons, ["FAQ match below threshold"]);
+    const inbox = await json(triage, { cookie: owner }, 200);
+    assert.equal(inbox.threshold, 0.99);
+    assert.equal(inbox.tickets.filter((ticket) => ticket.disposition === "auto_queued").length, 1);
+    assert.deepEqual(await json(triage, { cookie: other }, 200), { threshold: 0.9, highValue: 5000, tickets: [] });
+  });
 });
 
 test("conversion winner requires sufficient sample and confidence", () => {

@@ -15,7 +15,7 @@ export function Heading({ label, title, children }: { label: string; title: stri
   return <div className="page-heading"><span className="eyebrow">{label}</span><h1>{title}</h1><p>{children}</p></div>;
 }
 
-function useLoad<T>(path: string, interval?: number) {
+export function useLoad<T>(path: string, interval?: number) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
@@ -246,7 +246,9 @@ function LogEngagement({ draft, variant, publication, onClose, onSave }: {
       const value = form.get(metric);
       return typeof value === "string" && value !== "" ? [[metric, Number(value)]] : [];
     }));
-    const data = { ...values, author: form.get("author"), comment: form.get("comment") };
+    const published = form.get("publishedAt");
+    const data = { ...values, author: form.get("author"), comment: form.get("comment"),
+      ...(typeof published === "string" && published ? { publishedAt: Date.parse(`${published}Z`) / 1000 } : {}) };
     try {
       if (publication) await api(`/engagement/${publication.id}`, "PATCH", data);
       else await api("/engagement", "POST", { ...data, postId: draft?.id, variant, externalId: form.get("externalId") ?? "" });
@@ -259,6 +261,9 @@ function LogEngagement({ draft, variant, publication, onClose, onSave }: {
       <DialogTitle>{publication ? "Log engagement" : "Track published post"}</DialogTitle>
       <DialogContent><Stack pt={1} spacing={2}>
         {hint && <TextField label="Platform post ID" name="externalId" helperText={`${hint}. Leave blank for manual tracking.`} />}
+        <TextField label="Published at (UTC)" name="publishedAt" type="datetime-local"
+          defaultValue={publication?.published_at ? new Date(publication.published_at * 1000).toISOString().slice(0, 19) : ""}
+          helperText="Optional. Used for posting-window recommendations." slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 1 } }} />
         <div className="form-note">Enter the current totals, not increments. Leave unknown metrics blank.</div>
         <div className="layout-2">{metricKeys.map((metric) => <TextField key={metric} type="number" label={metricNames[metric]} name={metric}
           placeholder={publication?.[metric]?.toString()} slotProps={{ htmlInput: { min: 0, step: 1 } }} />)}</div>

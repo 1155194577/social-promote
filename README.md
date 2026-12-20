@@ -34,6 +34,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.
 - **Track published engagement.** Traction shows likes, comments, shares, views, and recent replies. Log totals and comments from any channel, including Xiaohongshu, WeChat, and WhatsApp, or sync from a connected analytics account.
 - **Compare two versions.** Start an A/B test on a campaign draft to get a second copy pack and tracked link. Compare click and conversion rates since the test began, alongside engagement totals for the tracked posts.
+- **Decide what to do next.** The Decision Engine recommends variant, platform, and posting-window allocation, puts the highest-intent leads first, and separates FAQ replies from tickets needing a human.
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
 - **Make a promo video.** Open Video Studio, enter a product URL or pitch, and choose 9:16, 16:9, or square. Edit the three scenes and theme, scrub or play the preview, then download the HyperFrames project ZIP. To render an MP4, extract the ZIP and run `npx hyperframes render --output promo.mp4` with Node.js 22.19+ and FFmpeg installed. Download your project before leaving the studio to keep your edits.
 - **Make a 3D product video.** In **3D Studio**, upload a GLB, GLTF, STL, a self-contained USDZ (including an iOS LiDAR mesh export), or a product image. Uploads are limited to 32 MB total. Stage it under editable lighting and record a turntable video.
@@ -64,6 +65,23 @@ Sign in and open **Connect AI Agent** to create a personal API key and copy setu
 - A tracked redirect records Cloudflare country, region and city, the referrer hostname (not its path or query), and coarse browser, OS and device labels. It uses a 30-day first-party cookie for unique-browser estimates; no IP address or raw user-agent is stored in analytics. Bot-pattern traffic still appears in clicks but is excluded from unique-browser counts. Legacy clicks contribute to totals with unknown dimensions. Use or disclose analytics cookies as required for your audience.
 - Redirects keep the destination query and add UTMs plus an opaque `sp_click` token. Preserve this value from the landing page until a successful conversion. On the success page, load `https://promote.johnny-co.tech/r/conversion.gif?click=<sp_click>`, or send `POST https://promote.johnny-co.tech/r/conversion` with `Content-Type: application/json`, `Authorization: Bearer <campaign key>`, and body `{"click":"<sp_click>"}`. Generate the key in Campaigns → Conversion tracking setup; keep it server-side. A click can convert once across the two methods. Prefer the authenticated webhook when conversions must originate on your server.
 - A/B links don't randomly split traffic; publish variants to comparable, preferably randomly assigned audiences. The comparison uses distinct browsers with at least one conversion per variant. A two-sided proportions test declares a winner at 95% only when each variant has at least five conversions and five non-conversions and no browser clicked both variants. Lift is B relative to A, unavailable when A's rate is zero. This does not correct for audience or timing differences.
+
+### Decision Engine
+
+The workspace tab and `/api/decisions/*` use the same signed-in workspace data. Use the portal origin and JSON for writes.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/decisions/bandits?campaignId=<id>` | Thompson-sampled win estimates and allocation weights for A/B variants, referring platforms, and six-hour UTC posting windows. Defaults to the newest campaign. |
+| `GET /api/decisions/lead-scores` | CRM leads ordered by next-action priority and score, with a reason and points for every factor. |
+| `POST /api/decisions/lead-scores` | Add a lead with `name`, `email`, and optional `clickToken`, `targetCountry` (two-letter code), and `dealValue` (whole USD). |
+| `GET /api/decisions/triage` | Read the confidence gate and the 50 most recent tickets. |
+| `POST /api/decisions/triage` | Classify and queue an inquiry with `subject`, `message`, and optional `dealValue` (whole USD). |
+| `PATCH /api/decisions/triage` | Set the workspace’s FAQ match `threshold` (0.50–1, default 0.90) for new tickets. |
+
+- Bandits use one Bernoulli observation per non-bot click with at most one tracked conversion, a Beta(1, 9) prior, and a 5% uniform exploration share. Variant observations start when the A/B test starts. A click is attributed to the most recent known posting time of its variant, so reruns sharing a link cannot be distinguished exactly. Set the original UTC publication time when logging manually published posts. Estimated regret is the difference between the expected best posterior and the observed mix per 1,000 clicks; lift compares the recommendation with that mix. The recommendations do not reroute traffic or establish causality.
+- CRM leads can optionally include the `sp_click` token from a customer’s visit. Only link it with permission. The score uses distinct tracked links, a match to the lead’s target country, the latest platform’s smoothed campaign conversion rate (with at least ten clicks), visits separated by at least 30 minutes, deal value, and time since the last visit. Browser activity is scoped to the linked campaign.
+- Support triage matches built-in FAQs in English. The queue stores approved FAQ reply text but does not send it. Low-confidence, negative or frustrated, high-urgency, and high-value (US$5,000+) inquiries are flagged for human follow-up.
 
 ### Engagement sync
 

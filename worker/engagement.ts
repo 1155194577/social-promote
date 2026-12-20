@@ -72,7 +72,7 @@ engagement.get("/", async (c) => {
     db.prepare("SELECT SUM(s.likes) AS likes, SUM(s.comments) AS comments, SUM(s.shares) AS shares, SUM(s.views) AS views" + from + filter)
       .bind(owner, id, id, post, post),
     db.prepare(`SELECT s.id, s.post_id, s.variant, s.external_id, s.likes, s.comments, s.shares, s.views,
-      s.source, s.sync_status, s.updated_at, s.created_at, p.platform, c.title, COALESCE(e.hook, p.hook) AS hook${from}
+      s.source, s.sync_status, s.updated_at, s.created_at, s.published_at, p.platform, c.title, COALESCE(e.hook, p.hook) AS hook${from}
       LEFT JOIN experiments e ON s.variant = 'B' AND e.post_id = p.id${filter}
       ${cursor ? "AND (s.created_at, s.id) < (?, ?)" : ""} ORDER BY s.created_at DESC, s.id DESC LIMIT 61`)
       .bind(owner, id, id, post, post, ...(cursor ? [Number(cursor[1]), cursor[2]] : [])),
@@ -170,11 +170,12 @@ engagement.post("/", async (c) => {
   const key = crypto.randomUUID();
   const { values, body, author } = manualValues(data);
   const hasStats = values.some((item) => item !== null);
+  const publishedAt = data.publishedAt === undefined ? null : int(data.publishedAt, 1, now(), "Publication time");
   try {
     await db.batch([
-      db.prepare(`INSERT INTO publications (id, post_id, variant, external_id, likes, comments, shares, views, source, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(key, post.id, variant, id, ...values, hasStats ? "manual" : null, hasStats ? now() : null),
+      db.prepare(`INSERT INTO publications (id, post_id, variant, external_id, likes, comments, shares, views, source, updated_at, published_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(key, post.id, variant, id, ...values, hasStats ? "manual" : null, hasStats ? now() : null, publishedAt),
       ...(body ? [logComment(db, key, author, body)] : []),
     ]);
   } catch (error) {
@@ -196,11 +197,14 @@ engagement.patch("/:id", async (c) => {
   const entry = await findPublication(db, c.req.param("id"), c.get("user").id);
   const data = await json(c);
   const { values, body, author } = manualValues(data);
-  if (values.every((value) => value === null) && !body) throw new HttpError(400, "Enter a metric or comment.");
+  const publishedAt = data.publishedAt === undefined ? null : int(data.publishedAt, 1, now(), "Publication time");
+  const hasMetrics = values.some((value) => value !== null);
+  if (!hasMetrics && !body && publishedAt === null) throw new HttpError(400, "Enter a metric, comment, or publication time.");
   await db.batch([
-    ...(values.some((value) => value !== null) ? [db.prepare(`UPDATE publications SET likes = COALESCE(?, likes),
+    ...(hasMetrics ? [db.prepare(`UPDATE publications SET likes = COALESCE(?, likes),
       comments = COALESCE(?, comments), shares = COALESCE(?, shares), views = COALESCE(?, views), source = 'manual', updated_at = ?
       WHERE id = ?`).bind(...values, now(), entry.id)] : []),
+    ...(publishedAt === null ? [] : [db.prepare("UPDATE publications SET published_at = ? WHERE id = ?").bind(publishedAt, entry.id)]),
     ...(body ? [logComment(db, entry.id, author, body)] : []),
   ]);
   return c.json({ ok: true });

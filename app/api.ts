@@ -30,7 +30,7 @@ export type Counts = Record<"likes" | "comments" | "shares" | "views", number | 
 export type Variant = "A" | "B";
 export type Publication = Counts & {
   id: string; post_id: string; platform: Platform; variant: Variant; title: string; hook: string;
-  external_id: string | null; source: "manual" | "api" | null; sync_status: string; updated_at: number | null;
+  external_id: string | null; source: "manual" | "api" | null; sync_status: string; updated_at: number | null; published_at: number | null;
 };
 export type Engagement = {
   totals: Counts; publications: Publication[]; next: string | null;
