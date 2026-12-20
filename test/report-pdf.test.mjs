@@ -113,3 +113,32 @@ test("renderTractionReportPdf handles empty data and paginates long post tables"
   const multiText = assertValidPdfStructure(multi);
   assert.match(multiText, /Page 2 of 2/);
 });
+
+test("renderTractionReportPdf preserves Chinese titles and hooks using CJK Type0 font", () => {
+  const bytes = renderTractionReportPdf({
+    accountEmail: "owner@example.com",
+    generatedAt: "2026-12-20T16:30:00.000Z",
+    campaigns: 1,
+    clicks: 18,
+    visitors: 15,
+    repeats: 3,
+    conversions: 2,
+    timeline: [{ date: "2026-12-20", clicks: 18 }],
+    platforms: [{ platform: "xiaohongshu", clicks: 18 }],
+    countries: [{ label: "HK", clicks: 18 }],
+    devices: [{ label: "Mobile", clicks: 18 }],
+    systems: [{ label: "iOS", clicks: 18 }],
+    browsers: [{ label: "Safari", clicks: 18 }],
+    referrers: [{ referrer: "xiaohongshu.com", clicks: 18 }],
+    posts: [
+      { title: "新品发布", hook: "限时体验优惠活动", platform: "xiaohongshu", variant: "A", clicks: 18 },
+    ],
+    engagement: { likes: 12, comments: 3, shares: 1, views: 200, publications: 1 },
+  });
+
+  const text = assertValidPdfStructure(bytes);
+  assert.match(text, /\/Encoding \/UniGB-UCS2-H/);
+  // UTF-16BE hex for "新品发布" = 65B0 54C1 53D1 5E03
+  assert.match(text, /\/F3 8\.5 Tf .* <65B054C153D15E03003A0020965065F64F539A8C4F1860E06D3B52A8> Tj/);
+  assert.doesNotMatch(text, /\?\?\?\?/);
+});

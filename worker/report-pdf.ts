@@ -47,35 +47,85 @@ function formatPlatform(id: string) {
   return id in platforms ? platforms[id as Platform].name : id;
 }
 
-function sanitize(raw: unknown): string {
-  const s = String(raw ?? "")
+function cleanText(raw: unknown): string {
+  return String(raw ?? "")
     .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeAsciiPunctuation(s: string): string {
+  return s
     .replace(/\u2014/g, "--")
     .replace(/\u2013/g, "-")
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/\u2026/g, "...")
-    .replace(/[\u00b7\u2022]/g, "|")
-    .replace(/\s+/g, " ")
-    .trim();
-  let out = "";
+    .replace(/[\u00b7\u2022]/g, "|");
+}
+
+function isWinAnsi(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
     const code = s.charCodeAt(i);
-    if (code >= 0x20 && code <= 0x7e) {
-      out += s[i];
-    } else if (code >= 0xa0 && code <= 0xff) {
-      out += s[i];
-    } else {
-      out += "?";
+    if (!((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff))) return false;
+  }
+  return true;
+}
+
+function isWideCodePoint(code: number): boolean {
+  return (
+    (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe30 && code <= 0xfe6f) ||
+    (code >= 0xff01 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6)
+  );
+}
+
+function stripNonBmp(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0x20 && cp <= 0xffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
+      out += ch;
     }
   }
   return out;
 }
 
-function fitText(raw: unknown, maxChars: number): string {
-  const s = sanitize(raw);
-  if (s.length <= maxChars) return s;
-  return maxChars > 3 ? s.slice(0, maxChars - 3).trimEnd() + "..." : s.slice(0, maxChars);
+function fitText(raw: unknown, maxUnits: number): string {
+  const s = stripNonBmp(cleanText(raw));
+  let units = 0;
+  let cut = 0;
+  for (let i = 0; i < s.length; i++) {
+    const w = isWideCodePoint(s.charCodeAt(i)) ? 2 : 1;
+    if (units + w > maxUnits) break;
+    units += w;
+    cut = i + 1;
+  }
+  if (cut === s.length) return s;
+  let trimmed = s.slice(0, cut).trimEnd();
+  while (trimmed.length > 0 && visualUnits(trimmed) > Math.max(0, maxUnits - 3)) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return maxUnits > 3 ? trimmed + "..." : s.slice(0, cut);
+}
+
+function visualUnits(s: string): number {
+  let units = 0;
+  for (let i = 0; i < s.length; i++) {
+    units += isWideCodePoint(s.charCodeAt(i)) ? 2 : 1;
+  }
+  return units;
+}
+
+function pdfHexUtf16Be(s: string): string {
+  let out = "<";
+  for (let i = 0; i < s.length; i++) {
+    out += s.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+  }
+  return out + ">";
 }
 
 function pdfLiteral(raw: string): string {
@@ -88,8 +138,6 @@ function pdfLiteral(raw: string): string {
       out += raw[i];
     } else if (code >= 0xa0 && code <= 0xff) {
       out += "\\" + code.toString(8).padStart(3, "0");
-    } else {
-      out += "?";
     }
   }
   return out + ")";
@@ -142,16 +190,19 @@ class PdfDoc {
     opts: { size?: number; bold?: boolean; color?: string; align?: "left" | "right" | "center" } = {},
   ) {
     const size = opts.size ?? 10;
-    const font = opts.bold ? "F2" : "F1";
     const color = opts.color ?? "#172039";
-    const safe = sanitize(str);
+    const cleaned = stripNonBmp(cleanText(str));
+    const asciiNorm = normalizeAsciiPunctuation(cleaned);
+    const useCjk = !isWinAnsi(asciiNorm);
+    const font = useCjk ? "F3" : opts.bold ? "F2" : "F1";
+    const encoded = useCjk ? pdfHexUtf16Be(cleaned) : pdfLiteral(asciiNorm);
     let drawX = x;
     if (opts.align === "right" || opts.align === "center") {
-      // Approximate Helvetica average glyph width (~0.52 * fontSize)
-      const estWidth = safe.length * size * (opts.bold ? 0.55 : 0.51);
+      const units = useCjk ? visualUnits(cleaned) : asciiNorm.length;
+      const estWidth = units * size * (useCjk ? 0.5 : opts.bold ? 0.55 : 0.51);
       drawX = opts.align === "right" ? x - estWidth : x - estWidth / 2;
     }
-    this.cmds.push(`BT /${font} ${f(size)} Tf ${rgb(color)} rg 1 0 0 1 ${f(drawX)} ${f(y)} Tm ${pdfLiteral(safe)} Tj ET`);
+    this.cmds.push(`BT /${font} ${f(size)} Tf ${rgb(color)} rg 1 0 0 1 ${f(drawX)} ${f(y)} Tm ${encoded} Tj ET`);
   }
 
   sectionTitle(title: string, subtitle?: string) {
@@ -202,10 +253,11 @@ class PdfDoc {
     // 2: Pages
     // 3: Font F1 (Helvetica)
     // 4: Font F2 (Helvetica-Bold)
-    // 5..4+N: Page objects
-    // 5+N..4+2N: Content stream objects
-    const pageObjStart = 5;
-    const streamObjStart = 5 + total;
+    // 5: Font F3 (Type0 CJK CIDFont, UniGB-UCS2-H)
+    // 6..5+N: Page objects
+    // 6+N..5+2N: Content stream objects
+    const pageObjStart = 6;
+    const streamObjStart = 6 + total;
 
     const addObj = (id: number, body: string) => {
       offsets[id] = byteLen;
@@ -217,11 +269,15 @@ class PdfDoc {
     addObj(2, `<< /Type /Pages /Kids [${kids}] /Count ${total} >>`);
     addObj(3, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>`);
     addObj(4, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>`);
+    addObj(
+      5,
+      `<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /DW 1000 /FontDescriptor << /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [-250 -143 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >> >>] >>`,
+    );
 
     for (let i = 0; i < total; i++) {
       addObj(
         pageObjStart + i,
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${streamObjStart + i} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${streamObjStart + i} 0 R >>`,
       );
     }
 
@@ -235,7 +291,7 @@ class PdfDoc {
     }
 
     const xrefOffset = byteLen;
-    const objCount = 5 + total * 2;
+    const objCount = 6 + total * 2;
     push(`xref\n0 ${objCount}\n`);
     push(`0000000000 65535 f \n`);
     for (let id = 1; id < objCount; id++) {
