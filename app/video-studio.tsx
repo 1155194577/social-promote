@@ -8,6 +8,16 @@ import { api, message, type Profile } from "./api";
 import { Heading } from "./pages";
 import { composition, renderCommand } from "./video-composition";
 
+function ctaHref(copy: string) {
+  const value = copy.trim();
+  try {
+    const url = new URL(/^[a-z][\w+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+    if (url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".")) return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function downloadProject(project: VideoProject) {
   const archive = zipSync({
     "index.html": strToU8(composition(project)),
@@ -115,7 +125,12 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
 
   function editScene(update: Partial<VideoScene>) {
     setProject((current) => current && {
-      ...current, scenes: current.scenes.map((item, index) => index === scene ? { ...item, ...update } : item),
+      ...current, scenes: current.scenes.map((item, index) => {
+        if (index !== scene) return item;
+        const edited = { ...item, ...update };
+        if (index === current.scenes.length - 1 && edited.copy !== item.copy) edited.href = ctaHref(edited.copy);
+        return edited;
+      }),
     });
   }
 
