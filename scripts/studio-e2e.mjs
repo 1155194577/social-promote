@@ -171,7 +171,11 @@ try {
   console.log("✓ Lighting preset, intensity slider, portrait framing, video capture, credit debit, campaign attachment, and revocable share worked");
   await cdp("Page.navigate", { url: `${base}/studio?campaign=unknown-campaign` });
   await waitHeading("3D Product Turntable Studio");
-  await until(() => [...document.querySelectorAll("[role=combobox]")].some((item) => item.textContent === "No campaign"));
+  await until(() => {
+    const label = [...document.querySelectorAll("label")].find((item) => item.textContent === "Attach to campaign (optional)");
+    const select = label?.closest(".MuiFormControl-root")?.querySelector("[role=combobox]");
+    return select?.nextElementSibling instanceof HTMLInputElement && select.nextElementSibling.value === "";
+  });
   await button("Record & Export Video");
   await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Video saved. Copy its share link below.")));
   const { data: { assets: [unattached] } } = await api("/api/studio/assets", "GET");
