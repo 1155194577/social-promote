@@ -139,8 +139,15 @@ test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue
   assert.match((await blocked.json()).error, /Too many lead submissions/);
   await check(publicPath, 400, rateProbe);
   await check(embedPath, 400, { ...rateProbe, headers: { "CF-Connecting-IP": "192.0.2.10" } });
+  const findToken = (token, campaignId = campaign.id) => json("/api/crm/leads", 400, {
+    cookie, data: { name: "Token check", email: "token@example.com", campaignId, clickToken: token },
+  });
+  assert.match((await findToken("bad-token")).error, /Enter a valid tracked click token/);
+  assert.match((await findToken("x".repeat(43))).error, /not found for the selected campaign/);
+  assert.match((await findToken(clickToken, embedCampaign.id)).error, /not found for the selected campaign/);
+  assert.match((await findToken(clickToken, "")).error, /Select the campaign/);
   const { lead: manual, deal: manualDeal } = await json("/api/crm/leads", 201, {
-    cookie, data: { name: "Manual Lead", email: "manual@example.com", campaignId: campaign.id, notes: "Follow up", value: 7, currency: "GBP" },
+    cookie, data: { name: "Manual Lead", email: "manual@example.com", campaignId: campaign.id, clickToken: "", notes: "Follow up", value: 7, currency: "GBP" },
   });
   assert.equal(manual.source, "manual");
   assert.equal(manual.campaign_id, campaign.id);
