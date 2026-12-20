@@ -4,7 +4,9 @@ import os
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -52,16 +54,53 @@ class VideoProcessorTest(unittest.TestCase):
             self.assertEqual(self.upload("probe").status_code, 503)
             self.assertEqual(self.client.get("/health").status_code, 200)
 
-    def test_lock_reports_busy_and_rejects_jobs_before_reading_upload(self):
+    def test_lock_reports_busy_and_rejects_processing(self):
         async def busy():
             async with app.job():
                 health = (await asyncio.to_thread(self.client.get, "/health")).json()
                 self.assertTrue(health["busy"])
-                response = await asyncio.to_thread(self.client.post, "/v1/process", headers=self.headers)
+                response = await asyncio.to_thread(self.upload, "process")
                 self.assertEqual(response.status_code, 503)
                 self.assertEqual(response.headers["Retry-After"], "5")
 
         self.client.portal.call(busy)
+        self.assertFalse(self.client.get("/health").json()["busy"])
+
+    def test_upload_does_not_hold_processing_slot(self):
+        sending = Event()
+        release = Event()
+        original = app.Request.stream
+
+        async def slow_upload(request):
+            if request.url.path == "/v1/process":
+                sending.set()
+                await asyncio.to_thread(release.wait, 5)
+            async for chunk in original(request):
+                yield chunk
+
+        with patch.object(app.Request, "stream", slow_upload), ThreadPoolExecutor(max_workers=1) as executor:
+            result = executor.submit(self.upload, "process")
+            try:
+                self.assertTrue(sending.wait(5))
+                self.assertFalse(self.client.get("/health").json()["busy"])
+                self.assertEqual(self.upload("probe").status_code, 200)
+            finally:
+                release.set()
+            self.assertEqual(result.result(timeout=5).status_code, 200)
+
+    def test_stalled_upload_returns_timeout_and_keeps_processor_available(self):
+        original = app.Request.stream
+
+        async def stalled_upload(request):
+            if request.url.path == "/v1/process":
+                await asyncio.sleep(1)
+            async for chunk in original(request):
+                yield chunk
+
+        with patch.object(app.Request, "stream", stalled_upload), patch.object(app, "upload_chunk_timeout", 0.01):
+            response = self.upload("process")
+        self.assertEqual(response.status_code, 408)
+        self.assertEqual(response.json(), {"detail": "The upload stalled. Please try again."})
         self.assertFalse(self.client.get("/health").json()["busy"])
 
     def test_probe_reports_streams_and_unreadable_media(self):

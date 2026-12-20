@@ -26,9 +26,14 @@ video_extensions = {"mov": ".mp4", "matroska": ".mkv", "avi": ".avi",
 video_encode = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-threads", "2", "-c:a", "aac", "-movflags", "+faststart")
 max_caption_seconds = 600
+upload_chunk_timeout = 30.0
 
 
 class UploadTooLarge(MultiPartException):
+    pass
+
+
+class UploadTimedOut(MultiPartException):
     pass
 
 
@@ -92,7 +97,14 @@ async def received_media(request: Request, directory: str, allowed_fields=()):
 
     async def limited_body():
         size = 0
-        async for chunk in request.stream():
+        stream = request.stream()
+        while True:
+            try:
+                chunk = await asyncio.wait_for(anext(stream), timeout=upload_chunk_timeout)
+            except StopAsyncIteration:
+                break
+            except asyncio.TimeoutError as exc:
+                raise UploadTimedOut("The upload stalled. Please try again.") from exc
             size += len(chunk)
             if size > max_body:
                 raise UploadTooLarge("The upload is too large.")
@@ -103,6 +115,8 @@ async def received_media(request: Request, directory: str, allowed_fields=()):
                                      max_fields=len(allowed_fields), max_part_size=8192).parse()
     except UploadTooLarge as exc:
         raise HTTPException(413, exc.message) from exc
+    except UploadTimedOut as exc:
+        raise HTTPException(408, exc.message) from exc
     except MultiPartException as exc:
         raise HTTPException(400, "Invalid multipart upload.") from exc
     try:
@@ -261,23 +275,23 @@ async def captions_for(path, probe, model="tiny", language=""):
 
 @api.post("/probe")
 async def probe(request: Request):
-    async with job():
-        with tempfile.TemporaryDirectory(prefix="video-processor-") as directory:
-            async with received_media(request, directory) as (source, _):
+    with tempfile.TemporaryDirectory(prefix="video-processor-") as directory:
+        async with received_media(request, directory) as (source, _):
+            async with job():
                 return await probe_media(source)
 
 
 @api.post("/captions")
 async def captions(request: Request):
-    async with job():
-        with tempfile.TemporaryDirectory(prefix="video-processor-") as directory:
-            async with received_media(request, directory, ("language", "model")) as (source, fields):
-                model = fields.get("model", "tiny")
-                language = fields.get("language", "").strip().lower()
-                if model not in {"tiny", "tiny.en"}:
-                    raise HTTPException(422, "Use the tiny or tiny.en caption model.")
-                if language and not re.fullmatch("[a-z]{2,3}", language):
-                    raise HTTPException(422, "Use a language code such as en, or omit it for auto-detection.")
+    with tempfile.TemporaryDirectory(prefix="video-processor-") as directory:
+        async with received_media(request, directory, ("language", "model")) as (source, fields):
+            model = fields.get("model", "tiny")
+            language = fields.get("language", "").strip().lower()
+            if model not in {"tiny", "tiny.en"}:
+                raise HTTPException(422, "Use the tiny or tiny.en caption model.")
+            if language and not re.fullmatch("[a-z]{2,3}", language):
+                raise HTTPException(422, "Use a language code such as en, or omit it for auto-detection.")
+            async with job():
                 return await captions_for(source, await probe_media(source), model, language)
 
 
@@ -372,19 +386,19 @@ async def process_video(source, fields):
 
 @api.post("/process")
 async def process(request: Request):
-    async with job():
-        directory = tempfile.TemporaryDirectory(prefix="video-processor-")
-        response = None
-        try:
-            async with received_media(
-                request, directory.name, ("removeSilence", "reframe916", "burnCaptions", "startSec", "endSec")
-            ) as (source, fields):
+    directory = tempfile.TemporaryDirectory(prefix="video-processor-")
+    response = None
+    try:
+        async with received_media(
+            request, directory.name, ("removeSilence", "reframe916", "burnCaptions", "startSec", "endSec")
+        ) as (source, fields):
+            async with job():
                 output, result = await process_video(source, fields)
-                response = TemporaryVideoResponse(output, result, directory)
-                return response
-        finally:
-            if response is None:
-                directory.cleanup()
+            response = TemporaryVideoResponse(output, result, directory)
+            return response
+    finally:
+        if response is None:
+            directory.cleanup()
 
 
 app.include_router(api)
