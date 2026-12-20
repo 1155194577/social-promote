@@ -7,6 +7,7 @@ import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
 import BoltRounded from "@mui/icons-material/BoltRounded";
 import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
+import ContactsOutlined from "@mui/icons-material/ContactsOutlined";
 import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
@@ -27,6 +28,7 @@ import { StudioShare } from "./studio-share";
 import "./style.css";
 
 const Studio = lazy(() => import("./studio").then(({ Studio }) => ({ default: Studio })));
+const Crm = lazy(() => import("./crm").then(({ Crm }) => ({ default: Crm })));
 
 const theme = createTheme({
   palette: {
@@ -51,6 +53,7 @@ const sections = [
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
   { path: "/studio", label: "3D Studio", icon: ViewInArOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
+  { path: "/crm", label: "Leads & CRM", icon: ContactsOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
   { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
@@ -258,6 +261,7 @@ function App() {
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
+          path === "/crm" ? <Suspense fallback={<CircularProgress aria-label="Loading Leads & CRM" />}><Crm /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :

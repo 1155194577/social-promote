@@ -12,6 +12,7 @@ import { agentRest, mcp, openapi } from "./agent-api";
 import { sharedStudio, studio } from "./studio";
 import { engagement, runEngagement } from "./engagement";
 import { experiments } from "./experiments";
+import { crm, publicLeads } from "./crm";
 
 const app = new Hono<App>();
 app.onError((error, c) => {
@@ -24,7 +25,8 @@ app.use("/api/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   const bearerEndpoint = c.req.path === "/api/v1" || c.req.path.startsWith("/api/v1/");
-  if (!bearerEndpoint && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
+  const captureEndpoint = c.req.path.startsWith("/api/public/leads/");
+  if (!bearerEndpoint && !captureEndpoint && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
     throw new HttpError(403, "This request must come from this portal.");
   }
   await next();
@@ -34,7 +36,8 @@ app.get("/api/beta", async (c) => c.json({ betaCredits: await c.env.DB.prepare("
 app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
 app.route("/api/studio/shared", sharedStudio);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments"]) {
+app.route("/api/public/leads", publicLeads);
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "crm"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -45,6 +48,7 @@ app.route("/api/studio", studio);
 app.route("/api/traction", analytics);
 app.route("/api/engagement", engagement);
 app.route("/api/experiments", experiments);
+app.route("/api/crm", crm);
 app.route("/api/social", social);
 app.route("/api/billing", billing);
 app.route("/api/admin", admin);
