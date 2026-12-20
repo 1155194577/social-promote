@@ -197,7 +197,7 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   assert.deepEqual(brand.unavailable, ["website"]);
   assert.deepEqual((await (await call("/api/crm/pipeline", 200)).json()).items, []);
   const { campaign } = await (await call("/api/campaigns", 201, { data: {
-    title: "Postgres campaign", url: "https://product.example/demo", description: "A sample campaign.",
+    title: "C# Toolkit", url: "https://product.example/demo", description: "A sample campaign.",
   } })).json();
   const post = campaign.posts.find(({ platform }) => platform === "x");
   assert.ok(post);
@@ -266,7 +266,7 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   const { windows } = await (await call(evergreen, 200)).json();
   assert.equal(windows.x[0].basis, "history");
   await call("/api/cron", 200, { authorization: "Bearer test-cron-secret" });
-  const queued = (await (await call("/api/social/queue", 200)).json()).queue.find(({ hook }) => hook === "Another way to try Postgres campaign");
+  const queued = (await (await call("/api/social/queue", 200)).json()).queue.find(({ hook }) => hook === "Another way to try C# Toolkit");
   assert.equal(queued.status, "queued");
   await call(`${evergreen}/x`, 200, { method: "PUT", data: { ...ruleData, enabled: false } });
   await assert.rejects(db.prepare(`INSERT INTO queue (id, user_id, post_id, account_id, scheduled_at, status, evergreen_rule_id)
