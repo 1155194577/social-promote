@@ -92,20 +92,26 @@ test("Vercel rate limiter allows 12 requests per key per minute and expires wind
   assert.deepEqual(await limiter.limit({ key: "client" }), { success: true });
 });
 
-test("lead limiter capacity neither blocks nor evicts sign-in clients", async () => {
-  const limiter = createRateLimiter(() => 0);
+test("lead limiter at capacity preserves active lead and sign-in limits", async () => {
+  let now = 0;
+  const limiter = createRateLimiter(() => now);
   const first = { key: "203.0.113.1" };
   const oldestLead = { key: "lead:oldest:203.0.113.2" };
   for (let i = 0; i < 12; i++) {
     assert.equal((await limiter.limit(first)).success, true);
     assert.equal((await limiter.limit(oldestLead)).success, true);
   }
-  for (let i = 0; i < 10_000; i++) {
+  for (let i = 0; i < 9_999; i++) {
     assert.equal((await limiter.limit({ key: `lead:campaign-${i}:203.0.113.2` })).success, true);
   }
+  const newLead = { key: "lead:new:203.0.113.2" };
+  assert.equal((await limiter.limit(newLead)).success, false);
+  assert.equal((await limiter.limit({ key: "lead:campaign-9998:203.0.113.2" })).success, true);
   assert.equal((await limiter.limit({ key: "203.0.113.3" })).success, true);
   assert.equal((await limiter.limit(first)).success, false);
-  assert.equal((await limiter.limit(oldestLead)).success, true);
+  assert.equal((await limiter.limit(oldestLead)).success, false);
+  now = 60_000;
+  assert.equal((await limiter.limit(newLead)).success, true);
 });
 
 test("Postgres bootstrap covers the D1 tables, indexes and triggers", async () => {
@@ -194,14 +200,19 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   const tracked = await call(new URL(post.trackedUrl).pathname, 302, { headers: {
     "x-vercel-ip-country": "BR", "x-vercel-ip-country-region": "SP", "x-vercel-ip-city": "S%C3%A3o%20Paulo",
   } });
-  assert.ok(new URL(tracked.headers.get("location")).searchParams.get("sp_click"));
+  const clickToken = new URL(tracked.headers.get("location")).searchParams.get("sp_click");
+  assert.ok(clickToken);
   const traction = await (await call("/api/traction", 200)).json();
   assert.equal(traction.clicks, 1);
   assert.equal(traction.hourly[0].clicks, 1);
   assert.deepEqual(await db.prepare("SELECT country, region, city FROM clicks").first(), { country: "BR", region: "SP", city: "São Paulo" });
-  const { deal } = await (await call("/api/crm/leads", 201, { data: {
-    campaignId: campaign.id, name: "Lead", email: "lead@example.com", targetCountry: "BR", valueCents: 12345,
-  } })).json();
+  const leadData = { campaignId: campaign.id, name: "Lead", email: "lead@example.com", targetCountry: "BR", valueCents: 12345, clickToken };
+  await db.prepare("UPDATE clicks SET device = 'Bot' WHERE event_token = ?").bind(clickToken).run();
+  await call("/api/crm/leads", 400, { data: leadData });
+  await db.prepare("UPDATE clicks SET device = NULL WHERE event_token = ?").bind(clickToken).run();
+  const { lead, deal } = await (await call("/api/crm/leads", 201, { data: leadData })).json();
+  assert.equal(lead.post_id, post.id);
+  assert.equal(lead.country, "BR");
   const { leads } = await (await call("/api/decisions/lead-scores", 200)).json();
   assert.equal(leads[0].signals.targetCountry, "BR");
   assert.equal(leads[0].signals.dealValue, 123.45);

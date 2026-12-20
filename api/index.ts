@@ -27,7 +27,8 @@ export function createRateLimiter(now = () => performance.now()): RateLimit {
   const period = 60_000;
   return {
     async limit({ key }) {
-      const windows = key.startsWith("lead:") ? leadWindows : authWindows;
+      const isLead = key.startsWith("lead:");
+      const windows = isLead ? leadWindows : authWindows;
       const time = now();
       for (const [id, window] of windows) {
         if (window.expires > time) break;
@@ -35,8 +36,11 @@ export function createRateLimiter(now = () => performance.now()): RateLimit {
       }
       const window = windows.get(key);
       if (!window) {
-        const oldest = windows.keys().next().value;
-        if (windows.size >= 10_000 && oldest !== undefined) windows.delete(oldest);
+        if (windows.size >= 10_000) {
+          if (isLead) return { success: false };
+          const oldest = windows.keys().next().value;
+          if (oldest !== undefined) windows.delete(oldest);
+        }
         windows.set(key, { expires: time + period, count: 1 });
         return { success: true };
       }

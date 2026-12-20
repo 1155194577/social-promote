@@ -82,7 +82,7 @@ async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campai
       c.id AS campaign_id, c.title AS campaign_title
       FROM clicks a JOIN posts p ON p.id = a.post_id JOIN campaigns c ON c.id = p.campaign_id
       WHERE c.user_id = ? AND ${token ? "a.event_token" : "a.id"} = ?
-      ${manualToken ? "AND c.id = ? AND a.device IS NOT 'Bot'" : ""}`)
+      ${manualToken ? "AND c.id = ? AND COALESCE(a.device, '') <> 'Bot'" : ""}`)
       .bind(country, campaign.user_id, token ?? lookupId, ...(manualToken ? [campaign.id] : []))
       .first<Attribution & Pick<PipelineItem, "campaign_id" | "campaign_title">>();
     if (click) return click;
