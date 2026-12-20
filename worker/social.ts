@@ -251,7 +251,16 @@ social.delete("/queue/:id", async (c) => {
 });
 
 class MediaPending extends Error {
-  constructor(readonly mediaId: string, readonly providerId: string, readonly delay = 60) { super("Media is processing"); }
+  readonly mediaId: string;
+  readonly providerId: string;
+  readonly delay: number;
+
+  constructor(mediaId: string, providerId: string, delay = 60) {
+    super("Media is processing");
+    this.mediaId = mediaId;
+    this.providerId = providerId;
+    this.delay = delay;
+  }
 }
 
 type XMedia = { data?: { id?: string; processing_info?: { state: string; check_after_secs?: number } } };
