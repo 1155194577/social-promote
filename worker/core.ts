@@ -1,14 +1,17 @@
 import type { Context } from "hono";
-import { plans, type Plan } from "../shared/catalog";
-import { readRequestText } from "./request-body";
+import { plans, type Plan } from "../shared/catalog.ts";
+import { readRequestText } from "./request-body.ts";
 
 export interface Env {
   DB: D1Database;
-  AI: Ai;
+  AI: Pick<Ai, "run">;
   SITE_URL: string;
   AUTH_LIMIT?: RateLimit;
+  RUNTIME?: "vercel";
   ADMIN_EMAILS?: string;
   LOCAL_FIXTURES?: string;
+  DRAFT_PROVIDER?: "fixtures";
+  BRAND_PAGE_FETCH?: false;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   STRIPE_SECRET_KEY?: string;
@@ -50,9 +53,17 @@ export const hash = async (value: string) => b64(new Uint8Array(await crypto.sub
 export const isAdminEmail = (env: Env, email: string) => (env.ADMIN_EMAILS ?? "").toLowerCase().split(",").some((item) => item.trim() === email);
 export const isAdmin = (env: Env, user: User) => user.admin_provisioned === 1 && isAdminEmail(env, user.email);
 export const site = (c: Ctx) => new URL(c.env.SITE_URL).origin;
+export const clientIp = (c: Ctx) => c.env.RUNTIME === "vercel"
+  ? c.req.header("x-vercel-forwarded-for")?.split(",", 1)[0].trim().slice(0, 64) : c.req.header("CF-Connecting-IP");
+export const useDraftFixtures = (env: Env) => env.LOCAL_FIXTURES === "true"
+  && (env.DRAFT_PROVIDER === "fixtures" || new URL(env.SITE_URL).hostname === "localhost");
 
 export class HttpError extends Error {
-  constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 402 | 429 | 502 | 503, message: string) { super(message); }
+  readonly status: 400 | 401 | 403 | 404 | 409 | 402 | 429 | 502 | 503;
+  constructor(status: HttpError["status"], message: string) {
+    super(message);
+    this.status = status;
+  }
 }
 
 export async function json(c: Ctx, limit = 25000): Promise<Record<string, unknown>> {

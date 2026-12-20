@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { HttpError, json, str, type App, type Ctx } from "./core";
-import { readRequestText } from "./request-body";
-import { availableRepostLink } from "./repost-links";
+import { clientIp, HttpError, json, str, type App, type Ctx } from "./core.ts";
+import { readRequestText } from "./request-body.ts";
+import { availableRepostLink } from "./repost-links.ts";
 
 const stages = ["new", "contacted", "qualified", "won", "lost"] as const;
 type Stage = typeof stages[number];
@@ -83,7 +83,7 @@ async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campai
       c.id AS campaign_id, c.title AS campaign_title
       FROM clicks a JOIN posts p ON p.id = a.post_id JOIN campaigns c ON c.id = p.campaign_id
       WHERE c.user_id = ? AND ${token ? "a.event_token" : "a.id"} = ?
-      ${manualToken ? "AND c.id = ? AND a.device IS NOT 'Bot'" : ""}`)
+      ${manualToken ? "AND c.id = ? AND COALESCE(a.device, '') <> 'Bot'" : ""}`)
       .bind(country, campaign.user_id, token ?? lookupId, ...(manualToken ? [campaign.id] : []))
       .first<Attribution & Pick<PipelineItem, "campaign_id" | "campaign_title">>();
     if (click) return click;
@@ -184,7 +184,7 @@ form.addEventListener('submit', async (event) => {
 });
 publicLeads.post("/:campaignId", async (c) => {
   const campaignId = c.req.param("campaignId");
-  const ip = c.req.header("CF-Connecting-IP") ?? "unknown";
+  const ip = clientIp(c) ?? "unknown";
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `lead:${campaignId}:${ip}` })).success) {
     throw new HttpError(429, "Too many lead submissions. Try again in a minute.");
   }
@@ -279,7 +279,7 @@ crm.patch("/deals/:id", async (c) => {
   const stage = data.stage === undefined ? null : data.stage as Stage;
   if (data.stage !== undefined && !stages.includes(stage as Stage)) throw new HttpError(400, "Select a valid deal stage.");
   const deal = await c.env.DB.prepare(`UPDATE deals SET
-    closed_at = CASE WHEN ?1 IS NULL OR ?1 = stage THEN closed_at
+    closed_at = CASE WHEN CAST(?1 AS TEXT) IS NULL OR ?1 = stage THEN closed_at
       WHEN ?1 IN ('won', 'lost') THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE NULL END,
     stage = COALESCE(?1, stage), value_cents = COALESCE(?2, value_cents), currency = COALESCE(?3, currency),
     title = COALESCE(?4, title), notes = COALESCE(?5, notes), updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')

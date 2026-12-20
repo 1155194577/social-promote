@@ -1,7 +1,7 @@
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { verifyWithJwks } from "hono/jwt";
-import { plans } from "../shared/catalog";
-import { hash, HttpError, now, same, site, token, type Ctx, type Env } from "./core";
+import { plans } from "../shared/catalog.ts";
+import { hash, HttpError, now, same, site, token, type Ctx, type Env } from "./core.ts";
 
 const lifetime = 600;
 const callback = (c: Ctx) => `${site(c)}/api/auth/google/callback`;

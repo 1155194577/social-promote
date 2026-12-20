@@ -1,4 +1,4 @@
-import type { Platform } from "../shared/catalog";
+import type { Platform } from "../shared/catalog.ts";
 
 export const syncPlatforms = ["youtube", "reddit", "x", "linkedin", "threads", "instagram", "facebook", "tiktok", "discord"] as const satisfies readonly Platform[];
 export type SyncPlatform = (typeof syncPlatforms)[number];

@@ -1,4 +1,4 @@
-import { HttpError } from "./core";
+import { HttpError } from "./core.ts";
 
 const publicTarget = () => new HttpError(400, "Scan URLs must point to public HTTP or HTTPS pages.");
 const internalNames = /(?:^|\.)(?:localhost|local|internal|invalid|test|example|onion|lan|corp|home|arpa|alt)$/i;

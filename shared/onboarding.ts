@@ -1,4 +1,4 @@
-import type { Platform } from "./catalog";
+import type { Platform } from "./catalog.ts";
 
 export const goals = { awareness: "Build awareness", sales: "Drive sales", signups: "Get signups", community: "Grow a community" } as const;
 export const tones = { conversational: "Conversational", professional: "Professional", playful: "Playful", bold: "Bold" } as const;

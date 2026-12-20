@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { aspectRatios, assetKinds, lightingNames, maxVideoBytes, videoTypes, type StudioAsset } from "../shared/studio";
-import { charge, HttpError, int, json, site, str, summary, token, usageFailure, type App } from "./core";
+import { aspectRatios, assetKinds, lightingNames, maxVideoBytes, videoTypes, type StudioAsset } from "../shared/studio.ts";
+import { charge, HttpError, int, json, site, str, summary, token, usageFailure, type App } from "./core.ts";
 
 type AssetRow = Omit<StudioAsset, "shareUrl"> & { share_code: string };
 const withShare = ({ share_code, ...row }: AssetRow, origin: string): StudioAsset =>

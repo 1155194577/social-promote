@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import Stripe from "stripe";
-import { plans, type Plan } from "../shared/catalog";
-import { HttpError, json, site, type App, type Env } from "./core";
-import { readRequestText } from "./request-body";
-import { startCheckout } from "./checkout";
+import { plans, type Plan } from "../shared/catalog.ts";
+import { HttpError, json, site, type App, type Env } from "./core.ts";
+import { readRequestText } from "./request-body.ts";
+import { startCheckout } from "./checkout.ts";
 
 const paid = ["starter", "pro", "growth"] as const;
 type Paid = (typeof paid)[number];

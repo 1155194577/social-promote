@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { findPost } from "./campaigns";
-import { HttpError, type App } from "./core";
-import { compareConversions } from "./experiment-math";
+import { findPost } from "./campaigns.ts";
+import { HttpError, type App } from "./core.ts";
+import { compareConversions } from "./experiment-math.ts";
 
 type Sample = { clicks: number; visitors: number; converted: number };
 const empty: Sample = { clicks: 0, visitors: 0, converted: 0 };
@@ -21,7 +21,7 @@ experiments.get("/:id", async (c) => {
     db.prepare(`SELECT variant, SUM(likes) AS likes, SUM(comments) AS comments, SUM(shares) AS shares, SUM(views) AS views
       FROM publications s WHERE s.post_id = ? AND NOT EXISTS (SELECT 1 FROM queue q WHERE q.id = s.id AND q.repost_hook IS NOT NULL) GROUP BY variant`).bind(post.id),
     db.prepare(`SELECT COUNT(*) AS overlap FROM (SELECT visitor FROM clicks WHERE post_id = ? AND created_at >= ? AND visitor IS NOT NULL AND repost_job_id IS NULL
-      GROUP BY visitor HAVING COUNT(DISTINCT variant) > 1)`).bind(post.id, start),
+      GROUP BY visitor HAVING COUNT(DISTINCT variant) > 1) AS shared_visitors`).bind(post.id, start),
   ]);
   const sample = (variant: string) => {
     const item = counts.results.find((item) => item.variant === variant);

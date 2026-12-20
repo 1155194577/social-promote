@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import { authenticateKey } from "./api-keys";
-import { createCampaign, generatePosts, generateVideoDraft, listCampaigns } from "./campaigns";
-import { HttpError, json, site, summary, type App, type Ctx } from "./core";
-import { readRequestText } from "./request-body";
-import { schedulePost } from "./social";
-import { traction } from "./traction";
+import { authenticateKey } from "./api-keys.ts";
+import { createCampaign, generatePosts, generateVideoDraft, listCampaigns } from "./campaigns.ts";
+import { HttpError, json, site, summary, type App, type Ctx } from "./core.ts";
+import { readRequestText } from "./request-body.ts";
+import { schedulePost } from "./social.ts";
+import { traction } from "./traction.ts";
 
 type Data = Record<string, unknown>;
 type Operation = {

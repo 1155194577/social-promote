@@ -1,5 +1,5 @@
-import { platformIds, type Platform } from "../shared/catalog";
-import type { PostingWindow } from "../shared/evergreen";
+import { platformIds, type Platform } from "../shared/catalog.ts";
+import type { PostingWindow } from "../shared/evergreen.ts";
 
 const defaults: Record<Platform, number[]> = {
   x: [13, 17, 20], linkedin: [13, 15, 17], threads: [12, 17, 22], instagram: [11, 16, 20],

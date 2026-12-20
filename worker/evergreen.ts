@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { platformIds, platforms, type Platform } from "../shared/catalog";
-import { winnerMetrics, type EvergreenRule, type WinnerMetric } from "../shared/evergreen";
-import { alternate, type Post } from "./campaigns";
-import { charge, HttpError, int, json, now, summary, type App, type Ctx, type Env, type User } from "./core";
-import { deskCompletion, localDeskFixtures } from "./desk-ai";
-import { nextPostingWindow, postingWindows } from "./repost-windows";
-import { publishingAccount } from "./social";
+import { platformIds, platforms, type Platform } from "../shared/catalog.ts";
+import { winnerMetrics, type EvergreenRule, type WinnerMetric } from "../shared/evergreen.ts";
+import { alternate, type Post } from "./campaigns.ts";
+import { charge, HttpError, int, json, now, summary, type App, type Ctx, type Env, type User } from "./core.ts";
+import { deskCompletion, localDeskFixtures } from "./desk-ai.ts";
+import { nextPostingWindow, postingWindows } from "./repost-windows.ts";
+import { publishingAccount } from "./social.ts";
 
 type ActiveRule = EvergreenRule & { campaign_id: string; user_id: string; title: string; description: string };
 type Variant = "A" | "B";

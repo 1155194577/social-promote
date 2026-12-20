@@ -1,6 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { userColumns } from "./auth";
-import { hash, HttpError, json, str, token, type App, type User } from "./core";
+import { userColumns } from "./auth.ts";
+import { hash, HttpError, json, str, token, type App, type User } from "./core.ts";
 
 const prefix = "sp_live_";
 const maxKeys = 20;

@@ -1,5 +1,5 @@
-import { getBrandDNA } from "./brand-dna";
-import { HttpError, type Env } from "./core";
+import { getBrandDNA } from "./brand-dna.ts";
+import { HttpError, type Env } from "./core.ts";
 
 export function localDeskFixtures(env: Env) {
   return env.LOCAL_FIXTURES === "true" && new URL(env.SITE_URL).hostname === "localhost";

@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { platformIds, type Platform } from "../shared/catalog";
-import { categories, statuses, urgencies, type Faq, type Ticket, type Urgency } from "../shared/support";
-import { charge, HttpError, json, now, str, summary, usageFailure, type App, type Ctx } from "./core";
-import { draftSupportReply } from "./desk-ai";
-import { canReplyToX, replyToX } from "./social";
+import { platformIds, type Platform } from "../shared/catalog.ts";
+import { categories, statuses, urgencies, type Faq, type Ticket, type Urgency } from "../shared/support.ts";
+import { charge, HttpError, json, now, str, summary, usageFailure, type App, type Ctx } from "./core.ts";
+import { draftSupportReply } from "./desk-ai.ts";
+import { canReplyToX, replyToX } from "./social.ts";
 
 const sla: Record<Urgency, number> = { low: 72, normal: 24, high: 8, urgent: 2 };
 type StoredTicket = Omit<Ticket, "canSend" | "conversationUrl"> & { publication_id: string | null; remote_comment_id: string | null; oauth_account: string | null };
