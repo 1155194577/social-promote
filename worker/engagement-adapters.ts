@@ -94,7 +94,7 @@ export async function fetchEngagement(platform: SyncPlatform, externalId: string
       const search = await optional(`https://api.x.com/2/tweets/search/recent?query=conversation_id%3A${id}&max_results=15&tweet.fields=created_at,referenced_tweets,author_id&expansions=author_id`);
       if (search) {
         const users = new Map(list(field(search, "includes"), "users").map((item) => [item.id, item.username]));
-        thread = list(search).map((item) => {
+        thread = list(search).filter((item) => item.id !== post.id).map((item) => {
           const parent = rows(item.referenced_tweets).find(({ type }) => type === "replied_to")?.id;
           return comment(item.id, users.get(item.author_id) ?? item.author_id, item.text, item.created_at, parent === externalId ? null : parent);
         });
