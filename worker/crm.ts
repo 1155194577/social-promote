@@ -65,7 +65,13 @@ async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campai
   const input = (key: string) => data[key] ?? c.req.query(key);
   const country = manual ? countryCode(data.country) : countryCode(c.req.raw.cf?.country);
   const content = hint(input("utm_content"), 160);
-  const token = [input("sp_click"), input("clickToken"), input("clickId")]
+  const manualInput = manual ? input("clickToken") : undefined;
+  const manualToken = typeof manualInput === "string" ? manualInput.trim() : "";
+  if ((manualInput !== undefined && typeof manualInput !== "string") || (manualToken && !/^[\w-]{43}$/.test(manualToken))) {
+    throw new HttpError(400, "Enter a valid tracked click token, or leave it blank.");
+  }
+  if (manualToken && !campaign) throw new HttpError(400, "Select the campaign for this tracked click token.");
+  const token = manualToken || [input("sp_click"), input("clickToken"), input("clickId")]
     .find((value): value is string => typeof value === "string" && /^[\w-]{43}$/.test(value));
   const id = input("clickId");
   const numericId = typeof id === "number" || typeof id === "string" && /^\d+$/.test(id) ? Number(id) : null;
@@ -75,10 +81,12 @@ async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campai
       a.variant, COALESCE(a.link_code, p.code) AS utm_content, COALESCE(a.country, ?) AS country,
       c.id AS campaign_id, c.title AS campaign_title
       FROM clicks a JOIN posts p ON p.id = a.post_id JOIN campaigns c ON c.id = p.campaign_id
-      WHERE c.user_id = ? AND ${token ? "a.event_token" : "a.id"} = ?`)
-      .bind(country, campaign.user_id, token ?? lookupId)
+      WHERE c.user_id = ? AND ${token ? "a.event_token" : "a.id"} = ?
+      ${manualToken ? "AND c.id = ? AND a.device IS NOT 'Bot'" : ""}`)
+      .bind(country, campaign.user_id, token ?? lookupId, ...(manualToken ? [campaign.id] : []))
       .first<Attribution & Pick<PipelineItem, "campaign_id" | "campaign_title">>();
     if (click) return click;
+    if (manualToken) throw new HttpError(400, "Tracked click token not found for the selected campaign. Check the token or leave it blank.");
   }
   const platform = (hint(input("utm_source"), 80) ?? hint(input("platform"), 80))?.toLowerCase() ?? null;
   if (campaign && content) {
