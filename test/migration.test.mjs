@@ -52,3 +52,14 @@ test("discarded generations refund the credit and free monthly quota", () => {
   assert.equal(credit(), 0);
   db.close();
 });
+
+test("a campaign persistence failure rolls back its generation charge", () => {
+  const { db, ledger, credit } = setup(1);
+  db.exec("BEGIN");
+  ledger.run("failed", "generation", "2025-12", 1, -1);
+  assert.throws(() => db.exec("INSERT INTO campaigns (id, user_id, title, url, description) VALUES ('failed', 'missing-user', 'Title', 'https://example.com', '')"), /FOREIGN KEY/);
+  db.exec("ROLLBACK");
+  assert.equal(credit(), 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM usage").get().count, 0);
+  db.close();
+});

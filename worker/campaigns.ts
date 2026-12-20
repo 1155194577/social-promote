@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { platformIds, platforms, type Campaign, type Draft, type Platform } from "../shared/catalog";
-import { charge, HttpError, json, site, str, token, usageFailure, type App, type Env } from "./core";
+import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Env } from "./core";
 
 export interface Post {
   id: string;
@@ -100,23 +100,20 @@ campaigns.post("/", async (c) => {
   const id = crypto.randomUUID();
   const user = c.get("user");
   const db = c.env.DB;
-  await charge(db, user.id, "generation", id).run().catch(usageFailure);
+  const account = await summary(db, user);
+  if (account.usage.generation.used >= account.usage.generation.limit) throw new HttpError(429, "You reached your monthly plan quota.");
+  if (account.plan === "beta" && account.credits === 0) throw new HttpError(402, "You are out of beta credits.");
   let generated: Generated[];
   try {
     generated = await generate(c.env, title, url.href, description);
   } catch {
-    await db.prepare("DELETE FROM usage WHERE id = ?").bind(id).run();
     throw new HttpError(502, "The AI could not produce a complete campaign. No credit was used. Try again.");
   }
   const posts = generated.map((post) => ({ ...post, campaign_id: id, id: crypto.randomUUID(), code: token(9), hashtags: JSON.stringify(post.hashtags) }));
-  try {
-    await db.batch([
-      db.prepare("INSERT INTO campaigns (id, user_id, title, url, description) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, title, url.href, description),
-      ...posts.map((p) => db.prepare("INSERT INTO posts (id, campaign_id, platform, hook, body, hashtags, code) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(p.id, id, p.platform, p.hook, p.body, p.hashtags, p.code)),
-    ]);
-  } catch (error) {
-    await db.prepare("DELETE FROM usage WHERE id = ?").bind(id).run();
-    throw error;
-  }
+  await db.batch([
+    charge(db, user.id, "generation", id),
+    db.prepare("INSERT INTO campaigns (id, user_id, title, url, description) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, title, url.href, description),
+    ...posts.map((p) => db.prepare("INSERT INTO posts (id, campaign_id, platform, hook, body, hashtags, code) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(p.id, id, p.platform, p.hook, p.body, p.hashtags, p.code)),
+  ]).catch(usageFailure);
   return c.json({ campaign: { id, title, url: url.href, posts: posts.map((p) => draft(p, site(c))) } }, 201);
 });
