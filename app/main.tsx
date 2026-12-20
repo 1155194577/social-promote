@@ -135,6 +135,8 @@ function App() {
   const [error, setError] = useState("");
   const [menu, setMenu] = useState(false);
   const [authVersion, setAuthVersion] = useState(0);
+  const overview = path === "/" || path === "/signup" || path === "/login";
+  const userId = user?.id;
   async function refresh() {
     const result = await api<{ user: Profile }>("/auth/me");
     setUser(result.user);
@@ -151,6 +153,19 @@ function App() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [authVersion]);
+  useEffect(() => {
+    if (!overview || !userId) return;
+    let request = 0;
+    const refreshUsage = () => {
+      const current = ++request;
+      api<{ user: Profile }>("/auth/me").then(({ user: fresh }) => {
+        if (current === request) setUser((previous) => previous?.id === fresh.id ? fresh : previous);
+      }).catch(() => {});
+    };
+    refreshUsage();
+    window.addEventListener("focus", refreshUsage);
+    return () => { request++; window.removeEventListener("focus", refreshUsage); };
+  }, [overview, userId]);
   async function logout() {
     try { await api("/auth/logout", "POST"); setUser(null); navigate("/"); }
     catch (error) { setError(message(error)); }
@@ -186,7 +201,7 @@ function App() {
       </header>
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
-        {path === "/" || path === "/signup" || path === "/login" ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+        {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
           path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} /> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
