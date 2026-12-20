@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { platforms, type Platform } from "../shared/catalog";
-import { frequencies, goals, tones, type OnboardingState, type Preferences } from "../shared/onboarding";
-import { HttpError, json, str, type App } from "./core";
+import { platforms, type Platform } from "../shared/catalog.ts";
+import { frequencies, goals, tones, type OnboardingState, type Preferences } from "../shared/onboarding.ts";
+import { HttpError, json, str, type App } from "./core.ts";
 
 type Row = { status: OnboardingState["status"]; preferences: string | null };
 export async function getOnboarding(db: D1Database, userId: string): Promise<OnboardingState> {

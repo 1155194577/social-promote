@@ -1,4 +1,4 @@
-import { brandPaletteSize } from "../shared/brand-dna";
+import { brandPaletteSize } from "../shared/brand-dna.ts";
 
 export const cleanBrandText = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, " ").trim();
 

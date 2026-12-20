@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { HttpError, json, str, type App, type Ctx } from "./core";
-import { readRequestText } from "./request-body";
+import { HttpError, json, str, type App, type Ctx } from "./core.ts";
+import { readRequestText } from "./request-body.ts";
 
 const stages = ["new", "contacted", "qualified", "won", "lost"] as const;
 type Stage = typeof stages[number];
@@ -276,7 +276,7 @@ crm.patch("/deals/:id", async (c) => {
   const stage = data.stage === undefined ? null : data.stage as Stage;
   if (data.stage !== undefined && !stages.includes(stage as Stage)) throw new HttpError(400, "Select a valid deal stage.");
   const deal = await c.env.DB.prepare(`UPDATE deals SET
-    closed_at = CASE WHEN ?1 IS NULL OR ?1 = stage THEN closed_at
+    closed_at = CASE WHEN CAST(?1 AS TEXT) IS NULL OR ?1 = stage THEN closed_at
       WHEN ?1 IN ('won', 'lost') THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE NULL END,
     stage = COALESCE(?1, stage), value_cents = COALESCE(?2, value_cents), currency = COALESCE(?3, currency),
     title = COALESCE(?4, title), notes = COALESCE(?5, notes), updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')

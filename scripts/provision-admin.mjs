@@ -9,24 +9,59 @@ if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || password
 }
 const salt = randomBytes(16);
 const encoded = salt.toString("base64url") + "." + pbkdf2Sync(password, salt, 100000, 32, "sha256").toString("base64url");
-const q = (value) => "'" + value.replaceAll("'", "''") + "'";
 const id = randomUUID();
-const sql = `INSERT INTO users (id, email, password, credits) VALUES (${q(id)}, ${q(email)}, ${q(encoded)}, 0)
+if (process.argv.includes("--postgres")) await provisionPostgres();
+else provisionD1();
+
+async function provisionPostgres() {
+  const { createPostgresD1FromPool, createPostgresPool, postgresConnectionString } = await import("../vercel/postgres-d1.ts");
+  const { ensurePostgresSchema } = await import("../vercel/schema.ts");
+  const connectionString = postgresConnectionString(process.env);
+  if (!connectionString) {
+    console.error("Set a Postgres connection URI before using --postgres.");
+    process.exitCode = 1;
+    return;
+  }
+  let pool;
+  try {
+    pool = createPostgresPool(connectionString);
+    await ensurePostgresSchema(pool);
+    const db = createPostgresD1FromPool(pool);
+    await db.batch([
+      db.prepare(`INSERT INTO users (id, email, password, credits, admin_provisioned) VALUES (?, ?, ?, 0, 1)
+        ON CONFLICT(email) DO UPDATE SET password = excluded.password, admin_provisioned = 1`).bind(id, email, encoded),
+      db.prepare(`INSERT INTO usage (id, user_id, kind, month, credit_delta)
+        SELECT ?, u.id, 'grant', ?, s.value FROM users u CROSS JOIN settings s WHERE u.id = ? AND s.key = 'beta_credits'`)
+        .bind(randomUUID(), new Date().toISOString().slice(0, 7), id),
+      db.prepare("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ?)").bind(email),
+    ]);
+    console.log("Admin account provisioned with a new password; previous sessions revoked.");
+  } catch {
+    console.error("Admin provisioning failed. Check Postgres access and schema ownership.");
+    process.exitCode = 1;
+  } finally {
+    await pool?.end();
+  }
+}
+
+function provisionD1() {
+  const q = (value) => "'" + value.replaceAll("'", "''") + "'";
+  const sql = `INSERT INTO users (id, email, password, credits) VALUES (${q(id)}, ${q(email)}, ${q(encoded)}, 0)
 ON CONFLICT(email) DO UPDATE SET password = excluded.password;
 INSERT INTO usage (id, user_id, kind, month, credit_delta)
 SELECT ${q(randomUUID())}, u.id, 'grant', strftime('%Y-%m','now'), s.value FROM users u CROSS JOIN settings s WHERE u.id = ${q(id)} AND s.key = 'beta_credits';
 DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ${q(email)});
 UPDATE users SET admin_provisioned = 1 WHERE email = ${q(email)};`;
-const target = process.argv.includes("--remote") ? "--remote" : "--local";
-const config = process.env.WRANGLER_CONFIG ? ["--config", process.env.WRANGLER_CONFIG] : [];
-const env = { ...process.env };
-delete env.ADMIN_PASSWORD;
-const result = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", target, ...config, "--json", "--command", sql], { env, encoding: "utf8" });
-try {
-  const [insert] = JSON.parse(result.stdout);
-  if (result.status !== 0 || !insert.success) throw new Error();
-  console.log("Admin account provisioned with a new password; previous sessions revoked.");
-} catch {
-  console.error("Admin provisioning failed. Check D1 access and apply migrations first.");
-  process.exitCode = 1;
+  const target = process.argv.includes("--remote") ? "--remote" : "--local";
+  const config = process.env.WRANGLER_CONFIG ? ["--config", process.env.WRANGLER_CONFIG] : [];
+  const env = { ...process.env };
+  delete env.ADMIN_PASSWORD;
+  const result = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", target, ...config, "--json", "--command", sql], { env, encoding: "utf8" });
+  try {
+    const [insert] = JSON.parse(result.stdout);
+    if (result.status !== 0 || !insert.success) throw new Error();
+    console.log("Admin account provisioned with a new password; previous sessions revoked.");
+  } catch {
+    console.error("Admin provisioning failed. Check D1 access and apply migrations first.");
+    process.exitCode = 1;
 }

@@ -1,7 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core";
-import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth";
+import { derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core.ts";
+import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth.ts";
 
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;

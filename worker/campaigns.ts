@@ -1,13 +1,13 @@
 import { Hono } from "hono";
-import type { BrandDNA } from "../shared/brand-dna";
-import { platformIds, platforms, type Campaign, type Draft, type Platform } from "../shared/catalog";
-import { frequencies, goals, tones, type Preferences } from "../shared/onboarding";
-import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Ctx, type Env } from "./core";
-import { fitXCopy } from "./x-copy";
-import { getOnboarding } from "./onboarding";
-import { chineseDraftPenalty, chineseGrounding, chineseGuidance, formatChineseBody, isChinesePlatform } from "./chinese-drafts";
-import { readDraftResponse, repairDrafts } from "./draft-repair";
-import { getBrandDNA } from "./brand-dna";
+import type { BrandDNA } from "../shared/brand-dna.ts";
+import { platformIds, platforms, type Campaign, type Draft, type Platform } from "../shared/catalog.ts";
+import { frequencies, goals, tones, type Preferences } from "../shared/onboarding.ts";
+import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Ctx, type Env } from "./core.ts";
+import { fitXCopy } from "./x-copy.ts";
+import { getOnboarding } from "./onboarding.ts";
+import { chineseDraftPenalty, chineseGrounding, chineseGuidance, formatChineseBody, isChinesePlatform } from "./chinese-drafts.ts";
+import { readDraftResponse, repairDrafts } from "./draft-repair.ts";
+import { getBrandDNA } from "./brand-dna.ts";
 
 export interface Post {
   id: string;
@@ -88,7 +88,7 @@ async function requestDrafts(env: Env, channels: Platform[], instruction: string
 }
 
 async function generate(env: Env, title: string, url: string, description: string, preferences: Preferences | null, productName: string, brandDNA: BrandDNA | null): Promise<Generated[]> {
-  if (env.LOCAL_FIXTURES === "true" && new URL(env.SITE_URL).hostname === "localhost") {
+  if (env.LOCAL_FIXTURES === "true" && (env.DRAFT_PROVIDER === "fixtures" || new URL(env.SITE_URL).hostname === "localhost")) {
     return platformIds.map((platform) => ({
       platform, hook: `${title} on ${platforms[platform].name}`,
       body: description || "Explore this product and tell us what you think.", hashtags: ["#NewProduct"],

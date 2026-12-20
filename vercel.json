@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api", "destination": "/api/index?__sp_route=/api" },
+    { "source": "/api/:path*", "destination": "/api/index?__sp_route=/api/:path*" },
+    { "source": "/r/:path*", "destination": "/api/index?__sp_route=/r/:path*" },
+    { "source": "/mcp", "destination": "/api/index?__sp_route=/mcp" },
+    { "source": "/openapi.json", "destination": "/api/index?__sp_route=/openapi.json" },
+    { "source": "/:path*", "destination": "/index.html" }
+  ]
+}

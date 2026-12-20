@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { platformIds, type Platform } from "../shared/catalog";
-import { hash, HttpError, json, token, type App } from "./core";
-import { readRequestText } from "./request-body";
+import { platformIds, type Platform } from "../shared/catalog.ts";
+import { hash, HttpError, json, token, type App } from "./core.ts";
+import { readRequestText } from "./request-body.ts";
 
 export async function traction(db: D1Database, owner?: string) {
   const filter = owner ? " WHERE c.user_id = ?" : "";
@@ -13,7 +13,7 @@ export async function traction(db: D1Database, owner?: string) {
     bind("SELECT a.referrer, COUNT(*) AS clicks" + base + filter + " GROUP BY a.referrer ORDER BY clicks DESC, a.referrer LIMIT 12"),
     bind(`SELECT p.id, p.platform, a.variant, COALESCE(e.hook, p.hook) AS hook, c.title, COALESCE(e.code, p.code) AS code,
       COUNT(*) AS clicks${base} LEFT JOIN experiments e ON e.post_id = p.id AND a.variant = 'B'${filter}
-      GROUP BY p.id, a.variant ORDER BY clicks DESC, p.id, a.variant LIMIT 12`),
+      GROUP BY p.id, a.variant, e.hook, c.title, e.code ORDER BY clicks DESC, p.id, a.variant LIMIT 12`),
     bind("SELECT date(a.created_at) AS date, COUNT(*) AS clicks" + base + filter + (owner ? " AND" : " WHERE") + " a.created_at >= date('now', '-13 days') GROUP BY date ORDER BY date"),
     bind("SELECT COUNT(*) AS campaigns FROM campaigns c" + filter),
     ...["country", "device", "os", "browser"].map((column) => bind(`SELECT COALESCE(a.${column}, 'Unknown') AS label, COUNT(*) AS clicks` + base + filter + " GROUP BY 1 ORDER BY clicks DESC, 1 LIMIT 20")),

@@ -1,6 +1,9 @@
 <h1 align="center">SocialPromote</h1>
 <p align="center"><strong><a href="https://promote.johnny-co.tech">Live site: promote.johnny-co.tech</a></strong></p>
-<p align="center"><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a></p>
+<p align="center">
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a>
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2F1155194577%2Fsocial-promote&amp;project-name=social-promote&amp;repository-name=social-promote&amp;stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%7D%5D"><img alt="Deploy it on my Vercel" src="https://vercel.com/button"></a>
+</p>
 <p align="center">Turn one product into 12 native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
@@ -134,6 +137,16 @@ unset ADMIN_PASSWORD
 ```
 
 Omit `WRANGLER_CONFIG=wrangler.production.jsonc` for a self-hosted deployment. For local D1, omit both the config override and `--remote`, and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
+
+#### Deploy to Vercel + Supabase
+
+Use **Deploy it on my Vercel** above to copy this repository into your Git account and provision or connect Supabase through the Vercel Marketplace. Vercel serves both the app and API; Supabase supplies Postgres, not the web hosting.
+
+- To connect an existing database manually, set `POSTGRES_URL` or `DATABASE_URL` to its server-side Postgres connection URI (use the Supabase pooler for serverless connections). The adapter also recognizes `POSTGRES_PRISMA_URL` and `SUPABASE_DB_URL`. Use a separate database per deployment environment: the app creates its schema on the first database-backed request using the database owner role. Never expose the URI to the browser.
+- `SITE_URL` defaults to your Vercel production domain. Set it to the canonical HTTPS origin if using a custom domain, and set it separately for previews that need same-origin sign-in. Put optional Stripe and OAuth credentials in Vercel environment variables using the same names above.
+- Without Workers AI, Vercel generates sample drafts by default. Brand DNA uses pasted bios or posts on Vercel; automatic page scanning requires the Cloudflare runtime's HTML parser and outbound IP protections. Public deployments should set up Vercel Firewall rate limits for authentication and public lead capture; the Cloudflare rate-limit binding is not available on Vercel.
+- For administrator access, set `ADMIN_EMAILS` in Vercel. From a checkout with dependencies installed, follow the provisioning command above with your server-side Postgres URI in the local environment and use `--postgres` in place of `--remote`.
+- Scheduled publishing and engagement refresh need a scheduler. Set `CRON_SECRET` and configure a Vercel Cron job for `/api/cron` at a frequency your plan supports, or send authenticated GET requests there from a scheduler using `Authorization: Bearer <CRON_SECRET>`. Vercel's Hobby plan limits cron to once per day.
 
 ## Contributing
 
