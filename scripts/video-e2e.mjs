@@ -83,6 +83,17 @@ try {
   await page.getByLabel("Scene copy").fill("Shop the new collection");
   await preview.getByText("Shop the new collection", { exact: true }).waitFor();
   assert.equal(await preview.locator("#scene-3 a").count(), 0);
+  for (const copy of ["Shop.", "Visit example.com.invalid.", "https://example.invalid/path"]) {
+    await page.getByLabel("Scene copy").fill(copy);
+    await preview.getByText(copy, { exact: true }).waitFor();
+    assert.equal(await preview.locator("#scene-3 a").count(), 0, `Unexpected CTA link for ${copy}`);
+  }
+  await page.getByLabel("Scene copy").fill("Visit example.com.");
+  assert.equal(await preview.getByRole("link", { name: "example.com", exact: true }).getAttribute("href"), "https://example.com/");
+  assert.equal(await preview.locator("#scene-3 .copy").textContent(), "Visit example.com.");
+  const fullUrl = "https://shop.example.com/new?item=7#details";
+  await page.getByLabel("Scene copy").fill(fullUrl);
+  assert.equal(await preview.getByRole("link", { name: fullUrl, exact: true }).getAttribute("href"), fullUrl);
   await page.getByLabel("Scene copy").fill(editedDestination);
   await editedCta.waitFor();
   await page.getByRole("button", { name: "Pitch", exact: true }).click();
@@ -95,6 +106,11 @@ try {
   await preview.getByRole("heading", { name: edited }).waitFor();
   assert.match(await preview.locator("#promo").evaluate((element) => getComputedStyle(element).backgroundColor), /rgb\(7, 30, 26\)/);
   if (process.env.VIDEO_E2E_SCREENSHOT) await page.screenshot({ path: process.env.VIDEO_E2E_SCREENSHOT, fullPage: true });
+
+  await page.getByRole("button", { name: "Call to action", exact: true }).click();
+  const exportedCtaCopy = `Visit ${editedDestination}.`;
+  await page.getByLabel("Scene copy").fill(exportedCtaCopy);
+  await editedCta.waitFor();
 
   const longTitle = "新機能のご紹介".repeat(titleLimit).slice(0, titleLimit);
   const longCopy = "チームの意思決定をひとつの場所にまとめます。".repeat(copyLimit).slice(0, copyLimit);
@@ -122,11 +138,13 @@ try {
   const exportedCta = exported.locator("#scene-3 a");
   assert.equal(await exportedCta.textContent(), editedDestination);
   assert.equal(await exportedCta.getAttribute("href"), editedUrl);
+  assert.equal(await exported.locator("#scene-3 .copy").textContent(), exportedCtaCopy);
   await exported.getByText(longCopy, { exact: true }).waitFor();
   await assertSceneTextFits(exported.getByRole("heading", { name: longTitle }));
   await exported.close();
   console.log("✓ Full-length Japanese scene title and copy fit in the preview and downloaded composition");
   console.log("✓ Localized CTA displays the decoded URL, and preview and export link to the full encoded target after editing");
+  console.log("✓ CTA edits distinguish sentence punctuation from valid bare and full HTTPS links");
   const after = await profile();
   assert.equal(after.credits, before.credits - 1);
   assert.equal(after.usage.generation.used, before.usage.generation.used + 1);

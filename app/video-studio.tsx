@@ -3,19 +3,26 @@ import { Alert, Button, Chip, MenuItem, Slider, Stack, TextField, ToggleButton, 
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
 import { strToU8, zipSync } from "fflate";
+import { find as findLinks, test as isLink } from "linkifyjs";
 import { copyLimit, sceneLabels, sceneSeconds, titleLimit, videoPresets, videoThemes, type VideoPreset, type VideoProject, type VideoScene, type VideoTheme } from "../shared/video";
 import { api, message, type Profile } from "./api";
 import { Heading } from "./pages";
 import { composition, renderCommand } from "./video-composition";
 
-function ctaHref(copy: string) {
-  const value = copy.trim();
-  try {
-    const url = new URL(/^[a-z][\w+.-]*:\/\//i.test(value) ? value : `https://${value}`);
-    if (url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".")) return url.href;
-  } catch {
-    return undefined;
+function ctaLink(copy: string): Pick<VideoScene, "href" | "linkRange"> {
+  for (const match of findLinks(copy, "url", { defaultProtocol: "https" })) {
+    const { start } = match;
+    const href = match.href.replace(/[…。！？、]+$/u, "");
+    const end = match.end - (match.href.length - href.length);
+    if (start > 0 && !/[\s([{"“‘]/u.test(copy[start - 1])) continue;
+    if (!/^[.,!?;:…。、！？)\]}"”’']*(?:\s|$)/u.test(copy.slice(end))) continue;
+    if (href.includes("\\")) continue;
+    const url = URL.parse(href);
+    if (url?.protocol !== "https:" || url.username || url.password) continue;
+    const host = href.match(/^https:\/\/([^/:?#]+)/i)?.[1];
+    if (host && isLink(host, "url")) return { href: url.href, linkRange: [start, end] };
   }
+  return { href: undefined, linkRange: undefined };
 }
 
 function downloadProject(project: VideoProject) {
@@ -128,8 +135,9 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
       ...current, scenes: current.scenes.map((item, index) => {
         if (index !== scene) return item;
         const edited = { ...item, ...update };
-        if (index === current.scenes.length - 1 && edited.copy !== item.copy) edited.href = ctaHref(edited.copy);
-        return edited;
+        return index === current.scenes.length - 1 && edited.copy !== item.copy
+          ? { ...edited, ...ctaLink(edited.copy) }
+          : edited;
       }),
     });
   }
