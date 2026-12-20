@@ -92,6 +92,22 @@ test("Vercel rate limiter allows 12 requests per key per minute and expires wind
   assert.deepEqual(await limiter.limit({ key: "client" }), { success: true });
 });
 
+test("lead limiter capacity neither blocks nor evicts sign-in clients", async () => {
+  const limiter = createRateLimiter(() => 0);
+  const first = { key: "203.0.113.1" };
+  const oldestLead = { key: "lead:oldest:203.0.113.2" };
+  for (let i = 0; i < 12; i++) {
+    assert.equal((await limiter.limit(first)).success, true);
+    assert.equal((await limiter.limit(oldestLead)).success, true);
+  }
+  for (let i = 0; i < 10_000; i++) {
+    assert.equal((await limiter.limit({ key: `lead:campaign-${i}:203.0.113.2` })).success, true);
+  }
+  assert.equal((await limiter.limit({ key: "203.0.113.3" })).success, true);
+  assert.equal((await limiter.limit(first)).success, false);
+  assert.equal((await limiter.limit(oldestLead)).success, true);
+});
+
 test("Postgres bootstrap covers the D1 tables, indexes and triggers", async () => {
   const dir = new URL("../migrations/", import.meta.url);
   const migrations = (await Promise.all((await readdir(dir)).map((name) => readFile(new URL(name, dir), "utf8")))).join("\n");

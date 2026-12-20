@@ -20,20 +20,23 @@ const noAi: Env["AI"] = {
   async run(): Promise<never> { throw new Error("Workers AI is unavailable on Vercel."); },
 };
 
-export function createRateLimiter(now = Date.now): RateLimit {
-  const windows = new Map<string, { expires: number; count: number }>();
+export function createRateLimiter(now = () => performance.now()): RateLimit {
+  type Window = { expires: number; count: number };
+  const leadWindows = new Map<string, Window>();
+  const authWindows = new Map<string, Window>();
   const period = 60_000;
-  let nextSweep = 0;
   return {
     async limit({ key }) {
+      const windows = key.startsWith("lead:") ? leadWindows : authWindows;
       const time = now();
-      if (time >= nextSweep) {
-        for (const [id, window] of windows) if (window.expires <= time) windows.delete(id);
-        nextSweep = time + period;
+      for (const [id, window] of windows) {
+        if (window.expires > time) break;
+        windows.delete(id);
       }
       const window = windows.get(key);
-      if (!window || window.expires <= time) {
-        if (!window && windows.size >= 10_000) return { success: false };
+      if (!window) {
+        const oldest = windows.keys().next().value;
+        if (windows.size >= 10_000 && oldest !== undefined) windows.delete(oldest);
         windows.set(key, { expires: time + period, count: 1 });
         return { success: true };
       }
