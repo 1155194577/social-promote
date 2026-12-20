@@ -99,7 +99,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
               <Stack direction="row" gap={1} flexWrap="wrap">
                 <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(post.copy, "Copy pack copied.")}>Copy pack</Button>
                 <Button variant="outlined" startIcon={<LinkOutlined />} onClick={() => copy(post.trackedUrl, "Tracked link copied.")}>Copy link</Button>
-                {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => { setError(""); setPublish(post); }}>Publish / schedule</Button>}
+                {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => { setError(""); setDate(""); setPublish(post); }}>Publish / schedule</Button>}
               </Stack>
               {(!account?.supported || !account.connected) && <div className="form-note">{account?.supported ? "Connect your account to publish or schedule from this workspace." : "Copy pack available · publish manually on this channel."}</div>}
             </div>}
