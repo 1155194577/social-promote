@@ -246,6 +246,19 @@ export async function generateVideoDraft(c: Ctx, data: Record<string, unknown>) 
 }
 
 campaigns.get("/", async (c) => c.json(await listCampaigns(c)));
+campaigns.get("/options", async (c) => {
+  const owner = c.get("user").id;
+  const after = c.req.query("after");
+  if (after && !/^[a-f0-9-]{36}$/.test(after)) throw new HttpError(400, "Invalid campaign page.");
+  const db = c.env.DB;
+  const options = await (after
+    ? db.prepare(`SELECT id, title FROM campaigns WHERE user_id = ? AND (created_at, id) <
+        (SELECT created_at, id FROM campaigns WHERE id = ? AND user_id = ?) ORDER BY created_at DESC, id DESC LIMIT 41`).bind(owner, after, owner)
+    : db.prepare("SELECT id, title FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 41").bind(owner))
+    .all<{ id: string; title: string }>();
+  const page = options.results.slice(0, 40);
+  return c.json({ campaigns: page, next: options.results.length > page.length ? page.at(-1)?.id : null });
+});
 campaigns.post("/", async (c) => {
   const details = await campaignDetails(c, await json(c));
   const id = crypto.randomUUID();

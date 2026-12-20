@@ -17,7 +17,7 @@ const scheduledPath = liveState ? "/cdn-cgi/handler/scheduled" : "/__scheduled";
 if (liveState && new URL(base).hostname !== "localhost") throw new Error("Use an isolated localhost Worker for this test.");
 
 test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergreen cron", { timeout: 45000 }, async (t) => {
-  const { request, seed, publishFixture } = liveState ? {
+  const { request, seed, publishFixture, seedCampaigns } = liveState ? {
     request: fetch,
     async seed(user, post) {
       assert.match(user, /^[a-f0-9-]{36}$/);
@@ -53,6 +53,16 @@ test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergree
   })).json()).campaign;
   await verifyDesk(call, campaign, cookie, other);
   await verifyRepost(call, seed, publishFixture, campaign, user, cookie, other);
+  if (seedCampaigns) {
+    await seedCampaigns(user.id);
+    const first = (await (await call("/api/campaigns/options", { cookie })).json());
+    assert.equal(first.campaigns.length, 40);
+    assert.ok(!first.campaigns.some((item) => item.id === campaign.id));
+    const second = (await (await call(`/api/campaigns/options?after=${first.next}`, { cookie })).json());
+    assert.deepEqual(second.campaigns, [{ id: campaign.id, title: campaign.title }]);
+    assert.equal(second.next, null);
+    assert.deepEqual((await (await call(`/api/campaigns/options?after=${first.next}`, { cookie: other })).json()).campaigns, []);
+  }
 });
 
 async function localWorker(t) {
@@ -81,6 +91,10 @@ async function localWorker(t) {
   }
   return {
     request: mf.dispatchFetch.bind(mf),
+    async seedCampaigns(user) {
+      await db.batch(Array.from({ length: 40 }, (_, i) => db.prepare(`INSERT INTO campaigns (id, user_id, title, url, description, created_at)
+        VALUES (?, ?, ?, 'https://example.com', '', datetime('now', '+1 day'))`).bind(crypto.randomUUID(), user, `New product ${i}`)));
+    },
     async seed(user, post) {
       await db.prepare("INSERT INTO connections VALUES (?, 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4)").bind(user).run();
       await db.prepare("INSERT INTO clicks (post_id, referrer, created_at) VALUES (?, '', date('now', '-1 day') || ' 03:10:00')").bind(post).run();
