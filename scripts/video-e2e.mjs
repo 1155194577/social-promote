@@ -254,6 +254,28 @@ try {
   const [mp4] = await Promise.all([page.waitForEvent("download"), section.getByRole("link", { name: "Download MP4" }).click()]);
   assert.equal(mp4.suggestedFilename(), "processed.mp4");
   console.log("✓ Video Processing handles backend states, a probe result, empty captions and WebVTT download, an export error, and MP4 preview wiring and download");
+
+  const addVoice = page.getByRole("button", { name: "Add Voice" });
+  const voiceover = page.getByRole("region", { name: "Voiceover" });
+  await addVoice.click();
+  await voiceover.getByLabel("Or upload an audio file").setInputFiles({
+    name: "voice.wav", mimeType: "audio/wav", buffer: Buffer.from("sample audio"),
+  });
+  await voiceover.getByRole("button", { name: "Transcribe (ASR)" }).click();
+  const transcript = voiceover.getByRole("textbox", { name: "Transcript" });
+  await transcript.fill("Edited transcript.");
+  await voiceover.getByRole("button", { name: "AI Script & TTS" }).click();
+  const script = voiceover.getByRole("textbox", { name: "Script", exact: true });
+  await script.fill("Unsaved promo script.");
+  await addVoice.click();
+  await voiceover.waitFor({ state: "hidden" });
+  assert.equal(await addVoice.getAttribute("aria-expanded"), "false");
+  await addVoice.click();
+  assert.equal(await script.inputValue(), "Unsaved promo script.");
+  await voiceover.getByRole("button", { name: "Record & ASR" }).click();
+  assert.equal(await transcript.inputValue(), "Edited transcript.");
+  assert.equal(await voiceover.getByRole("link", { name: "Download .wav" }).getAttribute("download"), "voice.wav");
+  console.log("✓ Collapsing Add Voice preserves the selected mode, unsaved script and transcript, and uploaded audio");
 } finally {
   await browser.close();
 }

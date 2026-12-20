@@ -132,9 +132,9 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
   return <>
     <Heading label={t("video.label")} title={t("nav.video")} actions={
       <Button variant="contained" startIcon={<MicNoneOutlined />} aria-expanded={voiceOpen}
-        aria-controls={voiceOpen ? "video-voiceover" : undefined} onClick={() => setVoiceOpen((open) => !open)}>Add Voice</Button>
+        aria-controls="video-voiceover" onClick={() => setVoiceOpen((open) => !open)}>Add Voice</Button>
     }>{t("video.description")}</Heading>
-    {voiceOpen && <VideoVoiceover project={project} />}
+    <div hidden={!voiceOpen}><VideoVoiceover project={project} /></div>
     {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
     <div className="layout-2 studio">
       <div className="rail">
