@@ -30,7 +30,7 @@ export type LeadSignals = {
   platform: string | null;
   platformEvidence: number | null;
   repeatVisits: number;
-  dealValue: number;
+  dealValue: number | null;
   lastVisitAt: number | null;
 };
 

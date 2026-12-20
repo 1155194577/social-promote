@@ -74,13 +74,12 @@ The workspace tab and `/api/decisions/*` use the same signed-in workspace data. 
 | --- | --- |
 | `GET /api/decisions/bandits?campaignId=<id>` | Thompson-sampled win estimates and allocation weights for A/B variants, referring platforms, and six-hour UTC posting windows. Defaults to the newest campaign. |
 | `GET /api/decisions/lead-scores` | CRM leads ordered by next-action priority and score, with a reason and points for every factor. |
-| `POST /api/decisions/lead-scores` | Add a lead with `name`, `email`, and optional `clickToken`, `targetCountry` (two-letter code), and `dealValue` (whole USD). |
 | `GET /api/decisions/triage` | Read the confidence gate and the 50 most recent tickets. |
 | `POST /api/decisions/triage` | Classify and queue an inquiry with `subject`, `message`, and optional `dealValue` (whole USD). |
 | `PATCH /api/decisions/triage` | Set the workspace’s FAQ match `threshold` (0.50–1, default 0.90) for new tickets. |
 
 - Bandits use one Bernoulli observation per non-bot click with at most one tracked conversion, a Beta(1, 9) prior, and a 5% uniform exploration share. Variant observations start when the A/B test starts. A click is attributed to the most recent known posting time of its variant, so reruns sharing a link cannot be distinguished exactly. Set the original UTC publication time when logging manually published posts. Estimated regret is the difference between the expected best posterior and the observed mix per 1,000 clicks; lift compares the recommendation with that mix. The recommendations do not reroute traffic or establish causality.
-- CRM leads can optionally include the `sp_click` token from a customer’s visit. Only link it with permission. The score uses distinct tracked links, a match to the lead’s target country, the latest platform’s smoothed campaign conversion rate (with at least ten clicks), visits separated by at least 30 minutes, deal value, and time since the last visit. Browser activity is scoped to the linked campaign.
+- Open **Next best actions** in **Leads & CRM** to score the same leads you manage in the pipeline. When adding a lead there (or via `POST /api/crm/leads`), you can set a two-letter `targetCountry` and link the customer’s `sp_click` token with permission. The score uses distinct tracked links, a match to the lead’s target country, the latest platform’s smoothed campaign conversion rate (with at least ten clicks), visits separated by at least 30 minutes, the largest open USD deal, and time since the last visit. Browser activity is scoped to the linked campaign; non-USD deals are not compared without exchange rates.
 - Support triage matches built-in FAQs in English. The queue stores approved FAQ reply text but does not send it. Low-confidence, negative or frustrated, high-urgency, and high-value (US$5,000+) inquiries are flagged for human follow-up.
 
 ### Engagement sync

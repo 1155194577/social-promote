@@ -199,15 +199,19 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
     const initialToken = new URL(initial.headers.get("location")).searchParams.get("sp_click");
     await db.prepare("UPDATE clicks SET created_at = datetime('now', '-2 hours') WHERE event_token = ?").bind(initialToken).run();
     const recent = await check(new URL(alternate.trackedUrl).pathname, { cf: geo, cookie: cookieOf(initial), headers: { "user-agent": ua } }, 302);
-    const hot = { name: "Hot lead", email: "hot@example.com", targetCountry: "JP", dealValue: 6000, clickToken: new URL(recent.headers.get("location")).searchParams.get("sp_click") };
-    await check(`${prefix}/lead-scores`, { cookie: other, data: hot }, 404);
-    await check(`${prefix}/lead-scores`, { cookie: owner, data: { name: "Cold lead", email: "cold@example.com" } }, 201);
-    await check(`${prefix}/lead-scores`, { cookie: owner, data: hot }, 201);
+    const hot = { name: "Hot lead", email: "hot@example.com", campaignId: trial.id, targetCountry: "JP", value: 6000, clickToken: new URL(recent.headers.get("location")).searchParams.get("sp_click") };
+    await check("/api/crm/leads", { cookie: other, data: hot }, 404);
+    await check("/api/crm/leads", { cookie: owner, data: { name: "Cold lead", email: "cold@example.com", value: 10000, currency: "JPY" } }, 201);
+    const { deal: hotDeal } = await json("/api/crm/leads", { cookie: owner, data: hot }, 201);
     const { leads } = await json(`${prefix}/lead-scores`, { cookie: owner }, 200);
     assert.deepEqual(leads.map((lead) => lead.name), ["Hot lead", "Cold lead"]);
     assert.deepEqual([leads[0].signals.clickDepth, leads[0].signals.repeatVisits, leads[0].signals.country], [2, 1, "JP"]);
     assert.equal(leads[0].nextAction, "Follow up today");
     assert.equal(leads[0].reasons.length, 6);
+    assert.equal(leads[1].signals.dealValue, null);
+    await check(`/api/crm/deals/${hotDeal.id}`, { cookie: owner, method: "PATCH", data: { value: 200 } }, 200);
+    const updated = await json(`${prefix}/lead-scores`, { cookie: owner }, 200);
+    assert.equal(updated.leads[0].score, leads[0].score - 20);
     assert.deepEqual((await json(`${prefix}/lead-scores`, { cookie: other }, 200)).leads, []);
 
     const triage = `${prefix}/triage`;

@@ -8,16 +8,7 @@ UPDATE publications SET published_at = (
 CREATE INDEX publications_posting_window ON publications(post_id, variant, published_at) WHERE published_at IS NOT NULL;
 CREATE INDEX clicks_visitor_time ON clicks(visitor, created_at) WHERE visitor IS NOT NULL;
 
-CREATE TABLE decision_leads (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  email TEXT NOT NULL,
-  click_id INTEGER REFERENCES clicks(id) ON DELETE SET NULL,
-  target_country TEXT,
-  deal_value INTEGER NOT NULL,
-  UNIQUE (user_id, email)
-);
+ALTER TABLE leads ADD COLUMN target_country TEXT;
 
 CREATE TABLE decision_settings (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

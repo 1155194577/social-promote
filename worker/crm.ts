@@ -20,7 +20,7 @@ type PipelineItem = Attribution & {
 type Money = { currency: string; openPipelineCents: number; wonRevenueCents: number };
 type Bucket = { key: string; label: string; leads: Set<string>; money: Map<string, Money> };
 
-const leadFields = "id, campaign_id, post_id, click_id, name, email, company, platform, variant, utm_content, country, source, notes, created_at, updated_at";
+const leadFields = "id, campaign_id, post_id, click_id, name, email, company, platform, variant, utm_content, country, target_country, source, notes, created_at, updated_at";
 const dealFields = "id, lead_id, title, stage, value_cents, currency, notes, closed_at, created_at, updated_at";
 const optionalText = (value: unknown, max: number, field: string) =>
   str(typeof value === "string" ? value.trim() : value, max, field, true);
@@ -53,6 +53,11 @@ function valueCents(data: Record<string, unknown>) {
 const hint = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) || null : null;
 const countryCode = (value: unknown) =>
   typeof value === "string" && /^(?:[A-Z]{2}|T1)$/i.test(value.trim()) ? value.trim().toUpperCase() : null;
+function targetCountry(value: unknown) {
+  const code = optionalText(value, 2, "target country").toUpperCase();
+  if (code && !/^[A-Z]{2}$/.test(code)) throw new HttpError(400, "Use a two-letter target country code.");
+  return code || null;
+}
 
 async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campaign | null, manual: boolean):
   Promise<Attribution & Pick<PipelineItem, "campaign_id" | "campaign_title">> {
@@ -109,9 +114,10 @@ async function createLead(c: Ctx, data: Record<string, unknown>, campaign: Campa
   const db = c.env.DB;
   const [lead, deal] = await db.batch([
     db.prepare(`INSERT INTO leads
-      (id, user_id, campaign_id, post_id, click_id, name, email, company, platform, variant, utm_content, country, source, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${leadFields}`)
-      .bind(leadId, ownerId, a.campaign_id, a.post_id, a.click_id, name, email, company, a.platform, a.variant, a.utm_content, a.country, source, notes),
+      (id, user_id, campaign_id, post_id, click_id, name, email, company, platform, variant, utm_content, country, target_country, source, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${leadFields}`)
+      .bind(leadId, ownerId, a.campaign_id, a.post_id, a.click_id, name, email, company, a.platform, a.variant, a.utm_content, a.country,
+        manual ? targetCountry(data.targetCountry) : null, source, notes),
     db.prepare(`INSERT INTO deals (id, lead_id, user_id, title, value_cents, currency, notes)
       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${dealFields}`)
       .bind(crypto.randomUUID(), leadId, ownerId, title, cents, currency, dealNotes),

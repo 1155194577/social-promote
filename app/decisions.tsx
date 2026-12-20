@@ -64,39 +64,15 @@ function Bandits() {
   </Stack>;
 }
 
-function CRM() {
+export function LeadScores({ showCrmLink = false }: { showCrmLink?: boolean }) {
   const { data, error, refresh } = useLoad<{ leads: ScoredLead[] }>("/decisions/lead-scores");
-  const [busy, setBusy] = useState(false);
-  const [writeError, setWriteError] = useState("");
-  async function create(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const values = new FormData(form);
-    setBusy(true); setWriteError("");
-    try {
-      await api("/decisions/lead-scores", "POST", { ...Object.fromEntries(values), dealValue: Number(values.get("dealValue")) });
-      form.reset();
-      refresh();
-    } catch (error) { setWriteError(message(error)); }
-    finally { setBusy(false); }
-  }
-  return <Stack spacing={2}>
-    <section className="panel"><h2>Add a lead</h2>
-      <p>Link the customer’s <code>sp_click</code> token to pull first-party attribution from that campaign. Only link a browser’s activity when you have permission to do so.</p>
-      <Stack component="form" spacing={2} onSubmit={create}>
-        <Box className="layout-2">
-          <TextField name="name" label="Name" required slotProps={{ htmlInput: { maxLength: 120 } }} />
-          <TextField name="email" label="Email" type="email" required slotProps={{ htmlInput: { maxLength: 254 } }} />
-          <TextField name="dealValue" label="Deal value (USD)" type="number" slotProps={{ htmlInput: { min: 0, max: 100000000, step: 1 } }} />
-          <TextField name="targetCountry" label="Target country" placeholder="e.g. US" slotProps={{ htmlInput: { maxLength: 2, pattern: "[A-Za-z]{2}" } }} />
-        </Box>
-        <TextField name="clickToken" label="Tracked click token (optional)" slotProps={{ htmlInput: { maxLength: 43 } }} />
-        {writeError && <Alert severity="error">{writeError}</Alert>}
-        <Button type="submit" variant="contained" disabled={busy} sx={{ alignSelf: "flex-start" }}>Add lead</Button>
-      </Stack>
-    </section>
-    <section className="panel">
-      <div className="section-head"><div><h2>Next best actions</h2><p>Leads are sorted by next action priority, then score.</p></div><Button onClick={refresh}>Refresh</Button></div>
+  return <section className="panel">
+      <div className="section-head"><div><h2>Next best actions</h2><p>Leads are sorted by next action priority, then score.</p></div>
+        <Stack direction="row" flexWrap="wrap" justifyContent="flex-end">
+          {showCrmLink && <Button href="/crm">Open Leads &amp; CRM</Button>}
+          <Button onClick={refresh}>Refresh</Button>
+        </Stack>
+      </div>
       {error && <Alert severity="error">{error}</Alert>}
       {!data ? !error && loading : !data.leads.length ? <p>No leads yet.</p> :
         <Stack divider={<Box sx={{ borderBottom: 1, borderColor: "divider" }} />} spacing={2}>
@@ -112,8 +88,7 @@ function CRM() {
             </Stack>
           </Stack>)}
         </Stack>}
-    </section>
-  </Stack>;
+    </section>;
 }
 
 function Support() {
@@ -188,6 +163,6 @@ export function DecisionEngine() {
     <Tabs aria-label="Decision Engine views" value={tab} onChange={(_, value: number) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
       {["Bandits", "Lead scoring CRM", "Support triage"].map((label, i) => <Tab key={label} id={`decision-tab-${i}`} aria-controls={`decision-view-${i}`} label={label} />)}
     </Tabs>
-    {[<Bandits />, <CRM />, <Support />].map((view, i) => <Box key={i} role="tabpanel" hidden={tab !== i} id={`decision-view-${i}`} aria-labelledby={`decision-tab-${i}`}>{tab === i && view}</Box>)}
+    {[<Bandits />, <LeadScores showCrmLink />, <Support />].map((view, i) => <Box key={i} role="tabpanel" hidden={tab !== i} id={`decision-view-${i}`} aria-labelledby={`decision-tab-${i}`}>{tab === i && view}</Box>)}
   </>;
 }

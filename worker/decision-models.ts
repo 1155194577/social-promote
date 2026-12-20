@@ -65,12 +65,13 @@ export function scoreLead(signals: LeadSignals, now: number): LeadScore {
   const { clickDepth, country, targetCountry, platform, platformEvidence, repeatVisits, dealValue, lastVisitAt } = signals;
   const days = lastVisitAt === null ? Infinity : Math.max(0, now - lastVisitAt) / 86400;
   const marketMatch = Boolean(country && country === targetCountry);
+  const value = dealValue ?? 0;
   const reasons = [
     { factor: "depth", label: `${clickDepth} distinct tracked links`, points: Math.min(25, 5 * clickDepth) },
     { factor: "country", label: country && targetCountry ? `${country} · ${marketMatch ? "target market" : "outside target market"}` : country ?? "Country unknown", points: marketMatch ? 10 : 0 },
     { factor: "platform", label: platform ? `${platform} · ${platformEvidence === null ? "limited conversion data" : "conversion history"}` : "Platform unknown", points: platformEvidence === null ? 0 : Math.round(10 * platformEvidence) },
     { factor: "repeats", label: `${repeatVisits} return ${repeatVisits === 1 ? "visit" : "visits"}`, points: Math.min(15, 5 * repeatVisits) },
-    { factor: "value", label: `US$${dealValue.toLocaleString("en-US")} deal`, points: dealValue >= HIGH_VALUE ? 25 : dealValue >= 1000 ? 15 : dealValue > 0 ? 5 : 0 },
+    { factor: "value", label: dealValue === null ? "No open USD deal" : `US$${value.toLocaleString("en-US")} deal`, points: value >= HIGH_VALUE ? 25 : value >= 1000 ? 15 : value > 0 ? 5 : 0 },
     { factor: "recency", label: days < 1 ? "Visited today" : days <= 30 ? `Visited ${Math.floor(days)}d ago` : Number.isFinite(days) ? "Visited over 30d ago" : "No tracked visit", points: days < 1 ? 15 : days <= 7 ? 10 : days <= 30 ? 5 : 0 },
   ];
   const score = reasons.reduce((sum, reason) => sum + reason.points, 0);

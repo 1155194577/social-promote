@@ -56,21 +56,25 @@ decisions.get("/bandits", async (c) => {
 
 decisions.get("/lead-scores", async (c) => {
   const owner = c.get("user").id;
-  const { results } = await c.env.DB.prepare(`WITH leads AS (
-    SELECT l.id, l.name, l.email, l.target_country AS targetCountry, l.deal_value AS dealValue,
-      a.id AS clickId, a.visitor, p.campaign_id AS campaignId, cp.title AS campaign
-    FROM decision_leads l LEFT JOIN clicks a ON a.id = l.click_id
-    LEFT JOIN posts p ON p.id = a.post_id LEFT JOIN campaigns cp ON cp.id = p.campaign_id
+  const { results } = await c.env.DB.prepare(`WITH owned_leads AS (
+    SELECT l.id, l.name, l.email, l.target_country AS targetCountry, l.country, l.platform,
+      (SELECT MAX(d.value_cents) / 100.0 FROM deals d WHERE d.lead_id = l.id AND d.user_id = l.user_id
+        AND d.currency = 'USD' AND d.stage IN ('new', 'contacted', 'qualified')) AS dealValue,
+      a.id AS clickId, a.visitor, cp.id AS campaignId, cp.title AS campaign
+    FROM leads l
+    LEFT JOIN campaigns cp ON cp.id = l.campaign_id AND cp.user_id = l.user_id
+    LEFT JOIN posts p ON p.id = l.post_id AND p.campaign_id = cp.id
+    LEFT JOIN clicks a ON a.id = l.click_id AND a.post_id = p.id AND a.device IS NOT 'Bot'
     WHERE l.user_id = ?
   ), sessions AS (
-    SELECT l.id, a.link_code, a.country, COALESCE(a.platform, p.platform) AS platform, unixepoch(a.created_at) AS visit,
+    SELECT l.id, COALESCE(a.link_code, p.code) AS link_code, a.country, COALESCE(a.platform, p.platform) AS platform, unixepoch(a.created_at) AS visit,
       LAG(unixepoch(a.created_at)) OVER (PARTITION BY l.id ORDER BY a.created_at, a.id) AS previous,
       ROW_NUMBER() OVER (PARTITION BY l.id ORDER BY a.created_at DESC, a.id DESC) AS reversed
-    FROM leads l JOIN clicks a ON l.visitor = a.visitor JOIN posts p ON p.id = a.post_id AND p.campaign_id = l.campaignId
+    FROM owned_leads l JOIN clicks a ON l.visitor = a.visitor JOIN posts p ON p.id = a.post_id AND p.campaign_id = l.campaignId
     WHERE a.device IS NOT 'Bot'
     UNION ALL
-    SELECT l.id, a.link_code, a.country, COALESCE(a.platform, p.platform), unixepoch(a.created_at), NULL, 1
-    FROM leads l JOIN clicks a ON a.id = l.clickId JOIN posts p ON p.id = a.post_id WHERE l.visitor IS NULL AND a.device IS NOT 'Bot'
+    SELECT l.id, COALESCE(a.link_code, p.code), a.country, COALESCE(a.platform, p.platform), unixepoch(a.created_at), NULL, 1
+    FROM owned_leads l JOIN clicks a ON a.id = l.clickId JOIN posts p ON p.id = a.post_id WHERE l.visitor IS NULL
   ), attribution AS (
     SELECT id, COUNT(DISTINCT link_code) AS clickDepth, SUM(visit - previous >= 1800) AS repeatVisits,
       MAX(CASE WHEN reversed = 1 THEN country END) AS country, MAX(CASE WHEN reversed = 1 THEN platform END) AS platform,
@@ -78,16 +82,18 @@ decisions.get("/lead-scores", async (c) => {
   ), evidence AS (
     SELECT p.campaign_id AS campaignId, COALESCE(a.platform, p.platform) AS platform,
       MIN(1.0, 5.0 * (COUNT(v.click_id) + 1) / (COUNT(*) + 10)) AS platformEvidence
-    FROM (SELECT DISTINCT l.campaignId, b.platform FROM leads l JOIN attribution b ON b.id = l.id) eligible
+    FROM (SELECT DISTINCT l.campaignId, COALESCE(b.platform, l.platform) AS platform
+      FROM owned_leads l LEFT JOIN attribution b ON b.id = l.id) eligible
     JOIN posts p ON p.campaign_id = eligible.campaignId JOIN clicks a ON a.post_id = p.id
     LEFT JOIN conversions v ON v.click_id = a.id WHERE a.device IS NOT 'Bot'
       AND COALESCE(a.platform, p.platform) = eligible.platform
     GROUP BY p.campaign_id, COALESCE(a.platform, p.platform) HAVING COUNT(*) >= 10
   )
-  SELECT l.id, l.name, l.email, l.campaign, l.dealValue, l.targetCountry, b.country, b.platform, e.platformEvidence,
+  SELECT l.id, l.name, l.email, l.campaign, l.dealValue, l.targetCountry,
+    COALESCE(b.country, l.country) AS country, COALESCE(b.platform, l.platform) AS platform, e.platformEvidence,
     COALESCE(b.clickDepth, 0) AS clickDepth, COALESCE(b.repeatVisits, 0) AS repeatVisits, b.lastVisitAt
-  FROM leads l LEFT JOIN attribution b ON b.id = l.id
-    LEFT JOIN evidence e ON e.campaignId = l.campaignId AND e.platform = b.platform`).bind(owner)
+  FROM owned_leads l LEFT JOIN attribution b ON b.id = l.id
+    LEFT JOIN evidence e ON e.campaignId = l.campaignId AND e.platform = COALESCE(b.platform, l.platform)`).bind(owner)
     .all<LeadSignals & { id: string; name: string; email: string; campaign: string | null }>();
   const time = now();
   const leads = results.map(({ id, name, email, campaign, ...signals }) => ({ id, name, email, campaign, signals, ...scoreLead(signals, time) }));
@@ -96,36 +102,6 @@ decisions.get("/lead-scores", async (c) => {
 });
 
 const deal = (value: unknown) => value === undefined ? 0 : int(value, 0, 100_000_000, "Deal value (USD)");
-const country = (value: unknown) => {
-  const code = str(value, 2, "target country", true).toUpperCase();
-  if (code && !/^[A-Z]{2}$/.test(code)) throw new HttpError(400, "Use a two-letter country code.");
-  return code || null;
-};
-
-decisions.post("/lead-scores", async (c) => {
-  const owner = c.get("user").id;
-  const db = c.env.DB;
-  const data = await json(c);
-  const name = str(data.name, 120, "name");
-  const email = str(data.email, 254, "email").toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email.");
-  const value = deal(data.dealValue);
-  const targetCountry = country(data.targetCountry);
-  const token = str(data.clickToken, 43, "click token", true);
-  let clickId: number | null = null;
-  if (token) {
-    if (!/^[\w-]{43}$/.test(token)) throw new HttpError(400, "Enter a valid sp_click token.");
-    clickId = await db.prepare(`SELECT a.id FROM clicks a JOIN posts p ON p.id = a.post_id
-      JOIN campaigns cp ON cp.id = p.campaign_id WHERE a.event_token = ? AND cp.user_id = ? AND a.device IS NOT 'Bot'`)
-      .bind(token, owner).first<number>("id");
-    if (clickId === null) throw new HttpError(404, "Tracked click not found.");
-  }
-  const id = crypto.randomUUID();
-  const result = await db.prepare(`INSERT INTO decision_leads (id, user_id, name, email, click_id, target_country, deal_value)
-    VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, email) DO NOTHING`).bind(id, owner, name, email, clickId, targetCountry, value).run();
-  if (!result.meta.changes) throw new HttpError(409, "A lead with that email already exists.");
-  return c.json({ id }, 201);
-});
 
 const getThreshold = async (db: D1Database, owner: string) =>
   await db.prepare("SELECT threshold FROM decision_settings WHERE user_id = ?").bind(owner).first<number>("threshold") ?? DEFAULT_THRESHOLD;
