@@ -1,0 +1,165 @@
+import asyncio
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+import app
+
+
+class VideoProcessorTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.path = Path(cls.directory.name) / "sample.mp4"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=12",
+            "-f", "lavfi", "-i", r"aevalsrc=if(lt(t\,1.25)\,0.4*sin(2*PI*440*t)\,0):s=48000",
+            "-t", "3", "-c:v", "libx264", "-c:a", "aac", str(cls.path),
+        ], check=True)
+        cls.media = cls.path.read_bytes()
+
+    def setUp(self):
+        environment = patch.dict(os.environ, {"VIDEO_BACKEND_TOKEN": "test-only", "MAX_UPLOAD_MB": "50"})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.client = TestClient(app.app)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+        self.headers = {"Authorization": "Bearer test-only"}
+
+    def upload(self, endpoint, fields=None, media=None):
+        return self.client.post(
+            f"/v1/{endpoint}", data=fields, headers=self.headers,
+            files={"file": ("sample.mp4", self.media if media is None else media, "video/mp4")},
+        )
+
+    def test_health_and_fail_closed_authentication(self):
+        health = self.client.get("/health").json()
+        self.assertEqual((health["ok"], health["busy"]), (True, False))
+        self.assertEqual(set(health["tools"]), {"ffmpeg", "ffprobe", "faster_whisper", "auto_editor"})
+        for route in ("probe", "captions", "process"):
+            self.assertEqual(self.client.post(f"/v1/{route}").status_code, 401)
+            self.assertEqual(self.client.post(f"/v1/{route}", headers={"Authorization": "Bearer wrong"}).status_code, 401)
+        with patch.dict(os.environ, {"VIDEO_BACKEND_TOKEN": ""}):
+            self.assertEqual(self.upload("probe").status_code, 503)
+            self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_lock_reports_busy_and_rejects_jobs_before_reading_upload(self):
+        async def busy():
+            async with app.job():
+                health = (await asyncio.to_thread(self.client.get, "/health")).json()
+                self.assertTrue(health["busy"])
+                response = await asyncio.to_thread(self.client.post, "/v1/process", headers=self.headers)
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.headers["Retry-After"], "5")
+
+        self.client.portal.call(busy)
+        self.assertFalse(self.client.get("/health").json()["busy"])
+
+    def test_probe_reports_streams_and_unreadable_media(self):
+        response = self.upload("probe")
+        self.assertEqual(response.status_code, 200, response.text)
+        observed = response.json()
+        self.assertEqual(observed, {
+            "valid": True, "width": 320, "height": 180, "fps": 12, "duration": 3,
+            "audioCodec": "aac", "videoCodec": "h264", "hasVideo": True, "hasAudio": True,
+            "sizeBytes": len(self.media), "formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+        })
+        self.assertFalse(self.upload("probe", media=b"not media").json()["valid"])
+
+    def test_empty_oversized_and_unsupported_uploads(self):
+        self.assertEqual(self.upload("probe", media=b"").status_code, 400)
+        self.assertEqual(self.client.post("/v1/probe", headers=self.headers, json={}).status_code, 415)
+        with patch.dict(os.environ, {"MAX_UPLOAD_MB": "1"}):
+            self.assertEqual(self.upload("probe", media=b"x" * (1024 * 1024 + 1)).status_code, 413)
+            prefix = b'--test\r\nContent-Disposition: form-data; name="file"; filename="x"\r\n\r\n'
+            response = self.client.post(
+                "/v1/probe", content=iter((prefix, b"x" * (1100 * 1024), b"\r\n--test--")),
+                headers={**self.headers, "Content-Type": "multipart/form-data; boundary=test"},
+            )
+            self.assertEqual(response.status_code, 413)
+
+    def test_captions_generate_srt_vtt_and_handle_no_speech(self):
+        info = SimpleNamespace(language="en", duration=3)
+        segments = [SimpleNamespace(start=0.25, end=1.5, text=" Hello! ")]
+        with patch("faster_whisper.WhisperModel") as model:
+            model.return_value.transcribe.side_effect = [(iter(segments), info), (iter(()), info)]
+            response = self.upload("captions", {"language": "en", "model": "tiny.en"})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json(), {
+                "language": "en", "duration": 3, "text": "Hello!",
+                "srt": "1\n00:00:00,250 --> 00:00:01,500\nHello!\n\n",
+                "vtt": "WEBVTT\n\n00:00:00.250 --> 00:00:01.500\nHello!\n\n",
+                "segments": [{"start": 0.25, "end": 1.5, "text": "Hello!"}],
+            })
+            model.assert_called_once_with("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
+            self.assertEqual(model.return_value.transcribe.call_args.kwargs, {"language": "en"})
+            empty = self.upload("captions").json()
+            self.assertEqual((empty["text"], empty["srt"], empty["vtt"], empty["segments"]), ("", "", "WEBVTT\n\n", []))
+            self.assertEqual(model.return_value.transcribe.call_args.kwargs, {"language": None})
+
+    def test_caption_rejects_bad_media_model_and_failed_inference(self):
+        self.assertEqual(self.upload("captions", {"model": "../arbitrary"}).status_code, 422)
+        self.assertEqual(self.upload("captions", media=b"invalid").status_code, 422)
+        with patch.object(app, "transcribe", side_effect=RuntimeError("private error")):
+            response = self.upload("captions")
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("private error", response.text)
+
+    def test_process_trims_reframes_burns_and_verifies_mp4(self):
+        transcript = {"srt": "1\n00:00:00,000 --> 00:00:01,000\nHello!\n\n"}
+        with patch.object(app, "captions_for", AsyncMock(return_value=transcript)) as generate:
+            response = self.upload("process", {
+                "startSec": "0.5", "endSec": "1.5", "reframe916": "true", "burnCaptions": "true",
+            })
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        generate.assert_awaited_once()
+        output_source = generate.call_args.args[0]
+        self.assertFalse(output_source.parent.exists())
+        self.assertEqual(response.headers["Content-Type"], "video/mp4")
+        self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="processed.mp4"')
+        metadata = json.loads(response.headers["X-Video-Probe"])
+        self.assertEqual((metadata["width"], metadata["height"]), (1080, 1920))
+        self.assertEqual((metadata["videoCodec"], metadata["audioCodec"]), ("h264", "aac"))
+        self.assertAlmostEqual(metadata["duration"], 1, delta=0.15)
+        self.assertEqual(metadata["sizeBytes"], len(response.content))
+        self.assertEqual(self.upload("probe", media=response.content).json(), metadata)
+
+    def test_process_default_and_bad_arguments(self):
+        response = self.upload("process")
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        metadata = json.loads(response.headers["X-Video-Probe"])
+        self.assertEqual((metadata["width"], metadata["height"]), (320, 180))
+        self.assertAlmostEqual(metadata["duration"], 3, delta=0.05)
+        self.assertEqual(self.upload("process", {"startSec": "nan"}).status_code, 422)
+        self.assertEqual(self.upload("process", {"startSec": "1", "endSec": "0.5"}).status_code, 422)
+        self.assertEqual(self.upload("process", {"removeSilence": "maybe"}).status_code, 422)
+        self.assertEqual(self.upload("process", media=b"invalid").status_code, 422)
+
+    def test_failed_silence_removal_reports_error_and_cleans_up(self):
+        original = app.run_tool
+        job_paths = []
+
+        async def media_tool(tool, *args, **kwargs):
+            if tool == "auto-editor":
+                source, output, edited, no_open = args
+                job_paths.append(source.parent)
+                self.assertEqual(source.suffix, ".mp4")
+                self.assertEqual((output, edited.name, no_open), ("--output", "edited.mp4", "--no-open"))
+                raise app.MediaCommandFailed(tool)
+            return await original(tool, *args, **kwargs)
+
+        with patch.object(app, "run_tool", media_tool):
+            response = self.upload("process", {"removeSilence": "true"})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json(), {"detail": "Silence removal failed."})
+        self.assertEqual(len(job_paths), 1)
+        self.assertFalse(job_paths[0].exists())

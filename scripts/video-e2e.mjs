@@ -203,6 +203,57 @@ try {
   assert.equal(final.credits, before.credits - 3);
   assert.equal(final.usage.generation.used, before.usage.generation.used + 3);
   console.log(`✓ URL-only portrait and pitch-only square generation, invalid requests, and sign-in enforcement on ${baseURL}`);
+
+  const section = page.getByRole("region", { name: "Video Processing" });
+  const verify = section.getByRole("button", { name: "Verify (ffprobe)" });
+  const exportMp4 = section.getByRole("button", { name: "Process & Export MP4" });
+  const video = { name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("sample video") };
+  let status = { configured: false, healthy: false };
+  await page.route("**/api/videos/backend", (route) => route.fulfill({ json: status }));
+  await page.reload();
+  await section.getByText("Backend not configured", { exact: true }).waitFor();
+  await section.getByLabel("Video file").setInputFiles(video);
+  assert.ok(await verify.isDisabled());
+  assert.ok(await exportMp4.isDisabled());
+
+  status = { configured: true, healthy: false };
+  await page.reload();
+  await section.getByText("Backend offline", { exact: true }).waitFor();
+  assert.ok(await verify.isDisabled());
+
+  status = { configured: true, healthy: true, tools: { auto_editor: true, ffprobe: true } };
+  const metadata = { valid: true, width: 320, height: 180, duration: 3, fps: 12, videoCodec: "h264", audioCodec: "aac", hasVideo: true, hasAudio: true };
+  await page.route("**/api/videos/probe", (route) => route.fulfill({ json: metadata }));
+  await page.route("**/api/videos/captions", (route) => route.fulfill({ json: { text: "", srt: "", vtt: "WEBVTT\n\n" } }));
+  let failed = true;
+  await page.route("**/api/videos/process", (route) => failed
+    ? route.fulfill({ status: 422, json: { error: "Silence removal failed." } })
+    : route.fulfill({
+      body: video.buffer,
+      headers: { "Content-Type": "video/mp4", "X-Video-Probe": JSON.stringify({ ...metadata, width: 1080, height: 1920 }) },
+    }));
+  await page.reload();
+  await section.getByText("Backend connected", { exact: true }).waitFor();
+  await section.getByText("auto-editor", { exact: true }).waitFor();
+  assert.ok(await verify.isDisabled());
+  await section.getByLabel("Video file").setInputFiles(video);
+  await verify.click();
+  await section.getByText("Resolution: 320 × 180").waitFor();
+  await section.getByRole("button", { name: "Generate Captions (faster-whisper)" }).click();
+  await section.getByText("No speech was detected.").waitFor();
+  const [vtt] = await Promise.all([page.waitForEvent("download"), section.getByRole("button", { name: "Download .vtt" }).click()]);
+  assert.equal(vtt.suggestedFilename(), "captions.vtt");
+  await section.getByRole("checkbox", { name: "Reframe to 9:16 vertical" }).check();
+  await section.getByLabel("Start (s)").fill("0.5");
+  await exportMp4.click();
+  await section.getByText("Silence removal failed.").waitFor();
+  failed = false;
+  await exportMp4.click();
+  await section.getByText("Resolution: 1080 × 1920").waitFor();
+  await section.getByLabel("Processed video preview").waitFor();
+  const [mp4] = await Promise.all([page.waitForEvent("download"), section.getByRole("link", { name: "Download MP4" }).click()]);
+  assert.equal(mp4.suggestedFilename(), "processed.mp4");
+  console.log("✓ Video Processing handles backend states, a probe result, empty captions and WebVTT download, an export error, and MP4 preview wiring and download");
 } finally {
   await browser.close();
 }
