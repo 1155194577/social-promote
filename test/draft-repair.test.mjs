@@ -6,6 +6,7 @@ test("draft responses accept both model envelopes and reject malformed JSON", ()
   const payload = { wechat: { hook: "标题", body: "正文" } };
   assert.deepEqual(readDraftResponse({ response: payload }), payload);
   assert.deepEqual(readDraftResponse({ choices: [{ message: { content: "\x60\x60\x60json\n" + JSON.stringify(payload) + "\n\x60\x60\x60" } }] }), payload);
+  assert.deepEqual(readDraftResponse({ choices: [{ message: { content: "<think>\n\n</think>\n" + JSON.stringify(payload) } }] }), payload);
   assert.equal(readDraftResponse({ response: "{\"wechat\":" }), null);
   assert.equal(readDraftResponse({ choices: [] }), null);
 });

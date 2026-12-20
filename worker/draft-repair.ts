@@ -6,7 +6,7 @@ export function readDraftResponse(response: unknown) {
   }
   if (typeof raw === "string") {
     try {
-      raw = JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ""));
+      raw = JSON.parse(raw.trim().replace(/^<think>[\s\S]*?<\/think>\s*/i, "").replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ""));
     } catch {
       return null;
     }
