@@ -1,8 +1,27 @@
 {
-  "name": "social-promote",
+  "name": "@1155194577/social-promote",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/1155194577/social-promote.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "files": [
+    "app/",
+    "docs/",
+    "index.html",
+    "migrations/",
+    "scripts/",
+    "shared/",
+    "test/",
+    "tsconfig.json",
+    "vite.config.ts",
+    "worker/",
+    "wrangler.jsonc"
+  ],
   "engines": {
     "node": ">=22.12"
   },
