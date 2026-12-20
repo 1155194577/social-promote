@@ -3,6 +3,7 @@ import { platformIds, type Platform } from "../shared/catalog";
 import { draft, type Post } from "./campaigns";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Env } from "./core";
 import { pendingPage, recentActivity } from "./queue-list";
+import { needsRefresh } from "./credential-window";
 
 type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
@@ -181,8 +182,12 @@ social.post("/queue", async (c) => {
   const post = await db.prepare("SELECT p.* FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE p.id = ? AND c.user_id = ?").bind(typeof data.postId === "string" ? data.postId : "", user.id).first<Post>();
   if (!post) throw new HttpError(404, "Post not found.");
   if (!configuration(c.env, post.platform)) throw new HttpError(409, "Use the copy pack to publish this channel.");
-  const connection = await db.prepare("SELECT account_id FROM connections WHERE user_id = ? AND platform = ?").bind(user.id, post.platform).first<{ account_id: string }>();
+  const connection = await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ?").bind(user.id, post.platform).first<Connection>();
   if (!connection) throw new HttpError(409, "Connect this account before publishing.");
+  if (needsRefresh(connection.expires_at, timestamp, now())) {
+    const refresh = connection.platform === "x" && (await open(c.env, connection).catch(() => null))?.refresh;
+    if (!refresh) throw new HttpError(409, "This connection expires before publishing. Reconnect or choose an earlier time.");
+  }
   const id = crypto.randomUUID();
   try {
     await db.batch([
