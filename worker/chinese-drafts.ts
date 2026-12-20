@@ -2,17 +2,18 @@ type ChinesePlatform = "xiaohongshu" | "wechat";
 type ChineseDraft = { hook: string; body: string; hashtags: string[] };
 
 export const chineseGuidance = {
-  xiaohongshu: "写一篇小红书笔记。标题要像读者会主动搜索的话，例如「讨论了半天，怎么把修改意见留在图上？」（仅示例，不要套用）。正文分成两个短段，先给一个生活或工作场景，再说这个产品的具体用法。加 1–3 个贴切的 emoji 和相关中文话题标签。不要写「最近发现一款很实用的软件」或假装亲测。",
+  xiaohongshu: "写一篇小红书笔记。标题用读者日常会搜索的短句。正文分成两个短段，先给一个生活或工作场景，再说这个产品的具体用法。加 1–3 个贴切的 emoji 和相关中文话题标签。不要写测评或假装亲测。",
   wechat: "写一段适合微信朋友圈分享或公众号短文开头的文案。用普通朋友的口吻说明什么情况下用得上、它具体能做什么。先场景后功能，句子短而完整。不要堆 emoji、营销词或公众号套话。话题标签单独输出，不要插进正文。",
 } satisfies Record<ChinesePlatform, string>;
 
-export const chineseGrounding = "先读懂资料，再用自然的简体中文重新表达，不要逐词翻译。比如，不要写「一个浏览器基于的工具」，要写「在浏览器里就能用」；不要写「在笔记之间建立链接，非常方便」，要结合资料说清怎么关联、什么时候用得上。正文保留至少一项资料中的具体产品功能和产品名称的原始拼写。不要编造功能、价格、体验或数据；描述为空时只写审慎的通用内容。不要重复短句，也不要放占位符或网址。";
+export const chineseGrounding = "先读懂资料，再用中国读者日常使用的简体中文重新表达，不要逐词翻译。正文保留至少一项资料中的具体产品功能，并保留产品名称原始拼写。描述里没有提到的功能、使用方式、平台、价格或数据，一律不要添加。描述为空时只写审慎的通用内容。不要重复短句，也不要放占位符或网址。";
 
 export function isChinesePlatform(platform: string): platform is ChinesePlatform {
   return platform === "xiaohongshu" || platform === "wechat";
 }
 
 export function formatChineseBody(platform: ChinesePlatform, body: string) {
+  body = body.replace(/浏览器\s*基于的/gu, "可在浏览器中使用的");
   if (platform !== "xiaohongshu" || body.includes("\n")) return body;
   return body.replace(/([。！？])\s*(?=\S)/u, "$1\n\n");
 }

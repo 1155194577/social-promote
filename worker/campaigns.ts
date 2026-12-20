@@ -82,12 +82,9 @@ async function generate(env: Env, title: string, url: string, description: strin
   } });
   const nativeInstruction = `你是为中国读者写产品介绍的中文编辑。标题和正文合计至少 45 个汉字，小红书正文两个短段之间必须用换行隔开。根据目标受众、目标和语气调整用词，不要把投放频率写进正文。 ${chineseGrounding}`;
   const localChannels = platformIds.filter(isChinesePlatform);
-  const [others, chinese] = await Promise.all([
-    requestDrafts(env, platformIds.filter((platform) => !isChinesePlatform(platform)), "Write original product launch copy for every platform listed, tuned to the audience, goal and tone if provided. Keep X hook and body under 185 characters and Threads under 360.", context, 3800, title),
-    requestDrafts(env, localChannels, nativeInstruction, context, 1600, title).catch(() => [] as Generated[]),
-  ]);
+  const drafts = await requestDrafts(env, platformIds, `Write original product launch copy for every platform listed, tuned to the audience, goal and tone if provided. Keep X hook and body under 185 characters and Threads under 360. For Xiaohongshu and WeChat only, apply these additional instructions: ${nativeInstruction}`, context, 4500, title);
   const failing = (draft: Generated) => isChinesePlatform(draft.platform) && !isQualityChineseDraft(draft.platform, draft, productName);
-  const needsRetry = localChannels.filter((platform) => !chinese.some((draft) => draft.platform === platform && !failing(draft)));
+  const needsRetry = localChannels.filter((platform) => drafts.some((draft) => draft.platform === platform && failing(draft)));
   const retry = needsRetry.length
     ? await requestDrafts(env, needsRetry, `请从实际使用场景重新起草，不要用译文式句子、空泛的营销形容词或重复的话。 ${nativeInstruction}`, context, 1600, title)
     : [];
@@ -95,7 +92,7 @@ async function generate(env: Env, title: string, url: string, description: strin
     console.warn("Chinese draft quality check failed", retry.filter(failing).map((draft) => draft.platform));
     throw new Error("Chinese draft quality check failed");
   }
-  const all = new Map([...others, ...chinese, ...retry].map((draft) => [draft.platform, draft]));
+  const all = new Map([...drafts, ...retry].map((draft) => [draft.platform, draft]));
   return platformIds.map((platform) => all.get(platform)!);
 }
 
