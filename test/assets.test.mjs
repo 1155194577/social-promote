@@ -202,6 +202,8 @@ test("Worker E2E: upload, isolation, ranged download and publishing with attache
   const { asset: html } = await (await check("/api/assets", 201, { cookie: owner, body: form(new Uint8Array([1]), "file.html", "text/html") })).json();
   const htmlResponse = await check(new URL(html.url).pathname, 200);
   assert.equal(htmlResponse.headers.get("content-type"), "application/octet-stream");
+  assert.equal(htmlResponse.headers.get("content-security-policy"), "sandbox; default-src 'none'");
+  assert.match(htmlResponse.headers.get("content-disposition"), /^attachment;/);
   assert.deepEqual([...new Uint8Array(await htmlResponse.arrayBuffer())], [1]);
   assert.deepEqual((await (await check("/api/assets?category=video&campaignId=own", 200, { cookie: owner })).json()).assets, [asset]);
   await check("/api/assets?category=invalid", 400, { cookie: owner });
@@ -212,10 +214,20 @@ test("Worker E2E: upload, isolation, ranged download and publishing with attache
   assert.match(ownDownload.headers.get("content-disposition"), /^attachment;/);
   assert.deepEqual(Buffer.from(await ownDownload.arrayBuffer()), clip);
   const publicPath = new URL(asset.url).pathname;
+  for (const [url, mime, bytes] of [[publicPath, "video/mp4", clip], [new URL(image.url).pathname, "image/png", photo]]) {
+    const inline = await check(url, 200);
+    assert.equal(inline.headers.get("content-type"), mime);
+    assert.equal(inline.headers.get("content-security-policy"), null);
+    assert.equal(inline.headers.get("content-disposition"), null);
+    assert.equal(inline.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(inline.headers.get("cache-control"), "no-store");
+    assert.deepEqual(Buffer.from(await inline.arrayBuffer()), bytes);
+  }
   const ranged = await check(publicPath, 206, { headers: { Range: "bytes=262142-262145" } });
   assert.equal(ranged.headers.get("content-range"), `bytes 262142-262145/${clip.length}`);
   assert.equal(ranged.headers.get("content-length"), "4");
   assert.equal(ranged.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(ranged.headers.get("content-security-policy"), null);
   assert.deepEqual([...new Uint8Array(await ranged.arrayBuffer())], [1, 2, 3, 4]);
   assert.equal((await check(publicPath, 416, { headers: { Range: "bytes=-0" } })).headers.get("content-range"), `bytes */${clip.length}`);
   const patch = (post, assetId, cookie = owner, status = 200) =>

@@ -99,13 +99,14 @@ function serveAsset(c: Ctx, asset: AssetRow) {
   const end = match?.[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
   const headers = new Headers({
     "Accept-Ranges": "bytes", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "sandbox; default-src 'none'",
   });
+  const media = asset.category === "video" || asset.category === "image";
+  if (!media) headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
   if (range && (!match || start > end)) {
     headers.set("Content-Range", `bytes */${size}`);
     return new Response(null, { status: 416, headers });
   }
-  const inline = canPreviewAsset(asset.mime_type) && c.req.query("download") !== "1";
+  const inline = media && canPreviewAsset(asset.mime_type) && c.req.query("download") !== "1";
   headers.set("Content-Type", inline ? asset.mime_type : "application/octet-stream");
   if (!inline) {
     const filename = asset.file_ext && !asset.name.toLowerCase().endsWith(`.${asset.file_ext}`) ? `${asset.name}.${asset.file_ext}` : asset.name;
