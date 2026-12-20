@@ -15,7 +15,13 @@ export function googleConfig(env: Env) {
   return clientId && secret ? { clientId, secret } : null;
 }
 type Config = NonNullable<ReturnType<typeof googleConfig>>;
-type Flow = { state: string; verifier: string; nonce: string; expires: number; plan: string; screen: string; linkSession: string };
+type Flow = { state: string; verifier: string; nonce: string; expires: number; plan: string; screen: string; linkSession: string; returnTo?: string };
+
+function returnPath(origin: string, value?: string) {
+  if (!value || value.length > 1024 || !/^\/(?![/\\])/.test(value) || /[\t\r\n]/.test(value)) return;
+  const url = new URL(value, origin);
+  if (url.origin === origin && !url.pathname.startsWith("//")) return url.pathname + url.search + url.hash;
+}
 
 export async function startGoogle(c: Ctx, config: Config, linkSession: string) {
   const requestedPlan = c.req.query("plan");
@@ -24,6 +30,7 @@ export async function startGoogle(c: Ctx, config: Config, linkSession: string) {
     plan: requestedPlan && requestedPlan !== "beta" && Object.hasOwn(plans, requestedPlan) ? `?plan=${requestedPlan}` : "",
     screen: linkSession ? "/settings" : c.req.query("screen") === "signup" ? "/signup" : "/login",
     linkSession,
+    returnTo: linkSession ? undefined : returnPath(site(c), c.req.query("returnTo")),
   };
   await setSignedCookie(c, stateCookie(c), JSON.stringify(flow), stateKey(config.secret), { ...cookieOptions(c), maxAge: lifetime });
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");

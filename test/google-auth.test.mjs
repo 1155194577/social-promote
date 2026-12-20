@@ -192,6 +192,25 @@ test("only a verified email and matching ID token nonce can create an account", 
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
 });
 
+test("returning Google users resume their workspace link and unsafe destinations are ignored", async (t) => {
+  const { db, request, start } = setup(t);
+  db.exec("INSERT INTO users (id, email, password, credits, google_sub) VALUES ('existing', 'user@example.com', '', 20, 'google-sub')");
+  for (const [returnTo, expected] of [
+    ["/campaigns?view=drafts#latest", "/campaigns?view=drafts#latest"],
+    ["https://example.net/campaigns", "/billing?plan=pro"],
+    ["//example.net/campaigns", "/billing?plan=pro"],
+    ["/\\example.net/campaigns", "/billing?plan=pro"],
+    ["/../..//example.net/campaigns", "/billing?plan=pro"],
+  ]) {
+    const flow = await start(`?plan=pro&returnTo=${encodeURIComponent(returnTo)}`);
+    const fetch = exchange(t, flow);
+    const response = await request(flow.callback, flow.cookie);
+    assert.equal(response.headers.get("Location"), expected);
+    session(response);
+    fetch.restore();
+  }
+});
+
 test("an existing user proves control of their password account before linking Google, without a second grant", async (t) => {
   const { db, request, start } = setup(t);
   const credentials = { email: "user@example.com", password: "long-test-password" };

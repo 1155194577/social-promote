@@ -102,7 +102,7 @@ auth.get("/google/callback", async (c) => {
   if (!user) return finish("link_required");
   if (user.admin_provisioned || isAdminEmail(c.env, user.email)) return finish("failed");
   await session(c, user.id, { googleSub: sub });
-  return c.redirect(user.id === id ? `/onboarding${flow.plan}` : flow.plan ? `/billing${flow.plan}` : "/");
+  return c.redirect(user.id === id ? `/onboarding${flow.plan}` : flow.returnTo ?? (flow.plan ? `/billing${flow.plan}` : "/"));
 });
 
 auth.post("/signup", async (c) => {

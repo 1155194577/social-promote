@@ -95,6 +95,9 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
   const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(location.search).get("google"));
   const googleEnabled = useGoogleEnabled();
   const googleQuery = new URLSearchParams({ screen: signingUp ? "signup" : "login" });
+  if (location.pathname !== "/login" && location.pathname !== "/signup") {
+    googleQuery.set("returnTo", location.pathname + location.search + location.hash);
+  }
   const plan = new URLSearchParams(location.search).get("plan");
   if (plan) googleQuery.set("plan", plan);
   async function submit(e: FormEvent<HTMLFormElement>) {
