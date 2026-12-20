@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright";
-import { copyLimit, titleLimit } from "../shared/video.ts";
+import { copyLimit, titleLimit, videoUrlLimit } from "../shared/video.ts";
 
 async function assertSceneTextFits(heading) {
   const bounds = await heading.evaluate((element) => {
@@ -87,6 +87,13 @@ try {
     assert.equal(await linkField.getAttribute("aria-invalid"), "true");
     assert.ok(await downloadButton.isDisabled());
   }
+  const oversizedLink = `https://example.com/${"x".repeat(videoUrlLimit)}`;
+  await linkField.selectText();
+  await page.keyboard.insertText(oversizedLink);
+  assert.equal(await linkField.inputValue(), oversizedLink);
+  assert.equal(await linkField.getAttribute("aria-invalid"), "true");
+  await page.getByText(`Use a link of at most ${videoUrlLimit.toLocaleString("en-US")} characters.`, { exact: true }).waitFor();
+  assert.ok(await downloadButton.isDisabled());
   await linkField.fill("");
   assert.equal(await linkField.getAttribute("aria-invalid"), "false");
   await cta.waitFor({ state: "detached" });

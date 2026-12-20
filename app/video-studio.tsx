@@ -95,6 +95,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const linkTooLong = link.trim().length > videoUrlLimit;
   const invalidLink = Boolean(link.trim() && !project?.scenes.at(-1)?.href);
 
   async function generate(event: FormEvent<HTMLFormElement>) {
@@ -154,8 +155,8 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
             <TextField label="Scene copy" multiline minRows={2} value={project.scenes[scene].copy} onChange={(event) => editScene({ copy: event.target.value })}
               slotProps={{ htmlInput: { maxLength: copyLimit } }} />
             {scene === project.scenes.length - 1 && <TextField label="Link" type="url" value={link} error={invalidLink}
-              helperText={invalidLink ? "Enter a public HTTPS URL." : "Optional. Leave blank to remove the link."}
-              slotProps={{ htmlInput: { maxLength: videoUrlLimit } }}
+              helperText={linkTooLong ? `Use a link of at most ${videoUrlLimit.toLocaleString("en-US")} characters.` :
+                invalidLink ? "Enter a public HTTPS URL." : "Optional. Leave blank to remove the link."}
               onChange={(event) => {
                 const value = event.target.value;
                 setLink(value);
