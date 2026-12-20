@@ -173,7 +173,7 @@ export async function loadStudioObject(files: File[]): Promise<{ object: THREE.O
         .quadraticCurveTo(0, height + .12, 0, height + .08).lineTo(0, .04).quadraticCurveTo(0, 0, .04, 0);
       const backing = new THREE.ExtrudeGeometry(frame, { depth: .095, bevelSize: .035, bevelThickness: .035, bevelSegments: 3 });
       mesh(group, backing, pbr("#53647e", .72), -width / 2 - .06, -.06, -.095);
-      mesh(group, new THREE.PlaneGeometry(width, height), new THREE.MeshStandardMaterial({ map: texture, roughness: .66, emissiveMap: texture, emissive: "#323232" }), 0, height / 2, .037);
+      mesh(group, new THREE.PlaneGeometry(width, height), new THREE.MeshStandardMaterial({ map: texture, transparent: true, roughness: .66, emissiveMap: texture, emissive: "#323232" }), 0, height / 2, .037);
       object = group;
       kind = "image";
     }
