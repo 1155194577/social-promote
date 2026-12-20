@@ -12,12 +12,17 @@ export function isChinesePlatform(platform: string): platform is ChinesePlatform
   return platform === "xiaohongshu" || platform === "wechat";
 }
 
+export function formatChineseBody(platform: ChinesePlatform, body: string) {
+  if (platform !== "xiaohongshu" || body.includes("\n")) return body;
+  return body.replace(/([。！？])\s*(?=\S)/u, "$1\n\n");
+}
+
 export function isQualityChineseDraft(platform: ChinesePlatform, draft: ChineseDraft, productName: string) {
   const text = `${draft.hook}。\n${draft.body}`;
   const han = text.match(/\p{Script=Han}/gu) ?? [];
   if (han.length < 34 || new Set(han).size < 16 || /\[(?:产品|品牌|链接)|\b(?:lorem ipsum|placeholder)\b/i.test(text)) return false;
-  if (/浏览器\s*基于|基于的设计|最近发现.{0,8}(?:很实用|非常实用)|非常(?:方便|适合团队合作)/u.test(text)) return false;
-  if (platform === "xiaohongshu" && (!/\p{Extended_Pictographic}/u.test(text) || !draft.body.includes("\n"))) return false;
+  if (/浏览器\s*基于|基于的设计|最近发现.{0,8}(?:很实用|非常实用)/u.test(text)) return false;
+  if (platform === "xiaohongshu" && !/\p{Extended_Pictographic}/u.test(text)) return false;
   if (!draft.hashtags.length) return false;
 
   const normalized = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

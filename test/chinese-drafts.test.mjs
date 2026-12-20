@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isQualityChineseDraft } from "../worker/chinese-drafts.ts";
+import { formatChineseBody, isQualityChineseDraft } from "../worker/chinese-drafts.ts";
 
 const draft = {
   hook: "把零碎想法连起来的笔记方法",
@@ -15,4 +15,9 @@ test("Chinese draft check accepts a concrete native draft and flags repetitive, 
   assert.equal(isQualityChineseDraft("wechat", { ...draft, body: draft.body.repeat(3) }, "Obsidian"), false);
   assert.equal(isQualityChineseDraft("wechat", { ...draft, body: draft.body + " 浏览器基于的" }, "Obsidian"), false);
   assert.equal(isQualityChineseDraft("wechat", draft, "Figma"), false);
+});
+
+test("Xiaohongshu divides a plain paragraph at a sentence boundary without rewriting facts", () => {
+  assert.equal(formatChineseBody("xiaohongshu", "用 Obsidian 写笔记。内容保存在本地。"), "用 Obsidian 写笔记。\n\n内容保存在本地。");
+  assert.equal(formatChineseBody("wechat", "用 Obsidian 写笔记。内容保存在本地。"), "用 Obsidian 写笔记。内容保存在本地。");
 });

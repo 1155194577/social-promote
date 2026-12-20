@@ -157,7 +157,7 @@ export async function run({ afterChecks } = {}) {
       { title: "Obsidian", url: "https://obsidian.md", description: "Obsidian stores notes as local Markdown files and lets users make links between their notes.", facts: /Markdown|双向链接|笔记.{0,8}(?:链接|关联)/i },
       { title: "Figma", url: "https://www.figma.com", description: "Figma is a browser-based design tool where teams edit the same design together in real time and leave comments on the canvas.", facts: /实时.{0,10}(?:协作|编辑)|(?:评论|留言)|浏览器/ },
     ];
-    await Promise.all(products.map(async ({ facts, ...product }) => {
+    for (const { facts, ...product } of products) {
       const { campaign } = await another.write("/api/campaigns", product, 201);
       for (const platform of ["xiaohongshu", "wechat"]) {
         const draft = campaign.posts.find((post) => post.platform === platform);
@@ -165,7 +165,7 @@ export async function run({ afterChecks } = {}) {
         assert.match(draft.body, facts, `${product.title} ${platform} grounds at least one product feature`);
         console.log(`✓ ${product.title} / ${platform} — ${draft.hook}\n  ${draft.body.replaceAll("\n", " ")}`);
       }
-    }));
+    }
   }
   console.log(`All live checks passed on ${base}`);
   if (afterChecks) await afterChecks({ base, member, admin });

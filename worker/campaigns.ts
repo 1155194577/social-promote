@@ -4,7 +4,7 @@ import { frequencies, goals, tones, type Preferences } from "../shared/onboardin
 import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Env } from "./core";
 import { fitXCopy } from "./x-copy";
 import { getOnboarding } from "./onboarding";
-import { chineseGrounding, chineseGuidance, isChinesePlatform, isQualityChineseDraft } from "./chinese-drafts";
+import { chineseGrounding, chineseGuidance, formatChineseBody, isChinesePlatform, isQualityChineseDraft } from "./chinese-drafts";
 
 export interface Post {
   id: string;
@@ -64,7 +64,8 @@ async function requestDrafts(env: Env, channels: Platform[], instruction: string
       ? [...new Set(row.hashtags.flatMap((tag) => typeof tag === "string" ? tag.match(/[\p{L}\p{N}_]+/gu)?.[0]?.slice(0, 24) || [] : []).map((tag) => "#" + tag))].slice(0, platform === "x" ? 2 : 3)
       : [];
     const productTag = title.replace(/[^\p{L}\p{N}_]+/gu, "").slice(0, 24);
-    return { platform, hook: row.hook.trim().slice(0, 120), body: row.body.trim().slice(0, platforms[platform].max), hashtags: hashtags.length ? hashtags : [productTag ? `#${productTag}` : "#ProductLaunch"] };
+    const body = row.body.trim().slice(0, platforms[platform].max);
+    return { platform, hook: row.hook.trim().slice(0, 120), body: isChinesePlatform(platform) ? formatChineseBody(platform, body) : body, hashtags: hashtags.length ? hashtags : [productTag ? `#${productTag}` : "#ProductLaunch"] };
   });
 }
 
@@ -80,17 +81,22 @@ async function generate(env: Env, title: string, url: string, description: strin
     frequency: frequencies[preferences.frequency], priorityChannels: preferences.platforms,
   } });
   const nativeInstruction = `你是为中国读者写产品介绍的中文编辑。标题和正文合计至少 45 个汉字，小红书正文两个短段之间必须用换行隔开。根据目标受众、目标和语气调整用词，不要把投放频率写进正文。 ${chineseGrounding}`;
+  const localChannels = platformIds.filter(isChinesePlatform);
   const [others, chinese] = await Promise.all([
     requestDrafts(env, platformIds.filter((platform) => !isChinesePlatform(platform)), "Write original product launch copy for every platform listed, tuned to the audience, goal and tone if provided. Keep X hook and body under 185 characters and Threads under 360.", context, 3800, title),
-    requestDrafts(env, platformIds.filter(isChinesePlatform), nativeInstruction, context, 1600, title),
+    requestDrafts(env, localChannels, nativeInstruction, context, 1600, title).catch(() => [] as Generated[]),
   ]);
   const failing = (draft: Generated) => isChinesePlatform(draft.platform) && !isQualityChineseDraft(draft.platform, draft, productName);
-  const needsRetry = chinese.filter(failing).map((draft) => draft.platform);
+  const needsRetry = localChannels.filter((platform) => !chinese.some((draft) => draft.platform === platform && !failing(draft)));
   const retry = needsRetry.length
     ? await requestDrafts(env, needsRetry, `请从实际使用场景重新起草，不要用译文式句子、空泛的营销形容词或重复的话。 ${nativeInstruction}`, context, 1600, title)
     : [];
-  if (retry.some(failing)) throw new Error("Chinese draft quality check failed");
-  return platformIds.map((platform) => retry.find((d) => d.platform === platform) ?? [...others, ...chinese].find((d) => d.platform === platform)!);
+  if (retry.some(failing)) {
+    console.warn("Chinese draft quality check failed", retry.filter(failing).map((draft) => draft.platform));
+    throw new Error("Chinese draft quality check failed");
+  }
+  const all = new Map([...others, ...chinese, ...retry].map((draft) => [draft.platform, draft]));
+  return platformIds.map((platform) => all.get(platform)!);
 }
 
 export const campaigns = new Hono<App>();
