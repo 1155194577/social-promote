@@ -66,4 +66,5 @@ UPDATE users SET admin_provisioned = 1 WHERE email = ${q(email)};`;
   } catch {
     console.error("Admin provisioning failed. Check D1 access and apply migrations first.");
     process.exitCode = 1;
+  }
 }

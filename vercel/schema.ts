@@ -397,6 +397,37 @@ ALTER TABLE brand_dna ENABLE ROW LEVEL SECURITY;
 `;
 
 const bootstraps = new WeakMap<Pool, Promise<void>>();
+const decisionSchema = `
+ALTER TABLE publications ADD COLUMN published_at BIGINT;
+UPDATE publications SET published_at = (
+  SELECT CASE WHEN q.started_at IS NOT NULL THEN LEAST(publications.created_at, q.started_at) END
+  FROM queue q WHERE q.id = publications.id AND q.status = 'published'
+) WHERE oauth_account IS NOT NULL;
+
+CREATE INDEX publications_posting_window ON publications(post_id, variant, published_at) WHERE published_at IS NOT NULL;
+CREATE INDEX clicks_visitor_time ON clicks(visitor, created_at) WHERE visitor IS NOT NULL;
+
+ALTER TABLE leads ADD COLUMN target_country TEXT;
+
+CREATE TABLE decision_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  threshold DOUBLE PRECISION NOT NULL CHECK (threshold BETWEEN 0.5 AND 1)
+);
+CREATE TABLE decision_tickets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  deal_value INTEGER NOT NULL,
+  result TEXT NOT NULL,
+  disposition TEXT NOT NULL CHECK (disposition IN ('auto_queued', 'human_escalation')),
+  created_at BIGINT NOT NULL DEFAULT (floor(extract(epoch FROM NOW())))
+);
+CREATE INDEX decision_tickets_inbox ON decision_tickets(user_id, created_at DESC, id DESC);
+
+ALTER TABLE decision_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE decision_tickets ENABLE ROW LEVEL SECURITY;
+`;
 
 export function ensurePostgresSchema(pool: Pool): Promise<void> {
   const previous = bootstraps.get(pool);
@@ -410,18 +441,21 @@ export function ensurePostgresSchema(pool: Pool): Promise<void> {
     `);
     const { rows } = await client.query<{ version: number }>("SELECT version FROM social_promote_migrations");
     const applied = new Set(rows.map(({ version }) => version));
-    if (applied.has(2)) return;
-    if (applied.has(1)) {
+    if (!applied.has(1)) {
+      await client.query(initialSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (1), (2)");
+    } else if (!applied.has(2)) {
       await client.query(`
         ALTER TABLE publications ALTER COLUMN likes TYPE BIGINT, ALTER COLUMN comments TYPE BIGINT,
           ALTER COLUMN shares TYPE BIGINT, ALTER COLUMN views TYPE BIGINT;
         ALTER TABLE deals ALTER COLUMN value_cents TYPE BIGINT;
       `);
-    } else {
-      await client.query(initialSchema);
-      await client.query("INSERT INTO social_promote_migrations (version) VALUES (1)");
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (2)");
     }
-    await client.query("INSERT INTO social_promote_migrations (version) VALUES (2)");
+    if (!applied.has(3)) {
+      await client.query(decisionSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (3)");
+    }
   }, "READ COMMITTED").catch((error) => {
     bootstraps.delete(pool);
     throw error;

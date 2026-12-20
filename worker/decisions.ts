@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { platforms, type Platform } from "../shared/catalog";
-import type { BanditsResponse, LeadSignals, Ticket, Triage, TriageResponse } from "../shared/decisions";
-import { HttpError, int, json, now, str, type App } from "./core";
-import { allocate, DEFAULT_THRESHOLD, HIGH_VALUE, scoreLead, triageTicket } from "./decision-models";
+import { platforms, type Platform } from "../shared/catalog.ts";
+import type { BanditsResponse, LeadSignals, Ticket, Triage, TriageResponse } from "../shared/decisions.ts";
+import { HttpError, int, json, now, str, type App } from "./core.ts";
+import { allocate, DEFAULT_THRESHOLD, HIGH_VALUE, scoreLead, triageTicket } from "./decision-models.ts";
 
 type Counts = { clicks: number; conversions: number };
 type Bucket = Counts & { id: string };
@@ -25,12 +25,12 @@ decisions.get("/bandits", async (c) => {
     return c.json({ campaigns, campaignId, experiments: [], platforms: allocate([]), windows: allocate([]), unattributedWindowClicks: 0 } satisfies BanditsResponse);
   }
   const counts = "COUNT(a.id) AS clicks, COUNT(v.click_id) AS conversions";
-  const filters = "p.campaign_id = ? AND a.device IS NOT 'Bot'";
+  const filters = "p.campaign_id = ? AND a.device IS DISTINCT FROM 'Bot'";
   const events = "FROM posts p JOIN clicks a ON a.post_id = p.id LEFT JOIN conversions v ON v.click_id = a.id";
   const [posts, tests, channels, times] = await db.batch<Bucket & { platform: string; postId: string; variant: string; experiment: number }>([
     db.prepare(`SELECT p.id, p.platform, e.post_id IS NOT NULL AS experiment FROM posts p
       LEFT JOIN experiments e ON e.post_id = p.id WHERE p.campaign_id = ? ORDER BY p.platform`).bind(campaignId),
-    db.prepare(`SELECT p.id AS postId, a.variant, ${counts} ${events} JOIN experiments e ON e.post_id = p.id
+    db.prepare(`SELECT p.id AS "postId", a.variant, ${counts} ${events} JOIN experiments e ON e.post_id = p.id
       WHERE ${filters} AND a.created_at >= e.created_at GROUP BY p.id, a.variant`).bind(campaignId),
     db.prepare(`SELECT COALESCE(a.platform, p.platform) AS id, ${counts} ${events} WHERE ${filters} GROUP BY 1`).bind(campaignId),
     db.prepare(`SELECT CAST(CAST(strftime('%H', (
@@ -57,43 +57,43 @@ decisions.get("/bandits", async (c) => {
 decisions.get("/lead-scores", async (c) => {
   const owner = c.get("user").id;
   const { results } = await c.env.DB.prepare(`WITH owned_leads AS (
-    SELECT l.id, l.name, l.email, l.target_country AS targetCountry, l.country, l.platform,
+    SELECT l.id, l.name, l.email, l.target_country AS "targetCountry", l.country, l.platform,
       (SELECT MAX(d.value_cents) / 100.0 FROM deals d WHERE d.lead_id = l.id AND d.user_id = l.user_id
-        AND d.currency = 'USD' AND d.stage IN ('new', 'contacted', 'qualified')) AS dealValue,
-      a.id AS clickId, a.visitor, cp.id AS campaignId, cp.title AS campaign
+        AND d.currency = 'USD' AND d.stage IN ('new', 'contacted', 'qualified')) AS "dealValue",
+      a.id AS "clickId", a.visitor, cp.id AS "campaignId", cp.title AS campaign
     FROM leads l
     LEFT JOIN campaigns cp ON cp.id = l.campaign_id AND cp.user_id = l.user_id
     LEFT JOIN posts p ON p.id = l.post_id AND p.campaign_id = cp.id
-    LEFT JOIN clicks a ON a.id = l.click_id AND a.post_id = p.id AND a.device IS NOT 'Bot'
+    LEFT JOIN clicks a ON a.id = l.click_id AND a.post_id = p.id AND a.device IS DISTINCT FROM 'Bot'
     WHERE l.user_id = ?
   ), sessions AS (
     SELECT l.id, COALESCE(a.link_code, p.code) AS link_code, a.country, COALESCE(a.platform, p.platform) AS platform, unixepoch(a.created_at) AS visit,
       LAG(unixepoch(a.created_at)) OVER (PARTITION BY l.id ORDER BY a.created_at, a.id) AS previous,
       ROW_NUMBER() OVER (PARTITION BY l.id ORDER BY a.created_at DESC, a.id DESC) AS reversed
-    FROM owned_leads l JOIN clicks a ON l.visitor = a.visitor JOIN posts p ON p.id = a.post_id AND p.campaign_id = l.campaignId
-    WHERE a.device IS NOT 'Bot'
+    FROM owned_leads l JOIN clicks a ON l.visitor = a.visitor JOIN posts p ON p.id = a.post_id AND p.campaign_id = l."campaignId"
+    WHERE a.device IS DISTINCT FROM 'Bot'
     UNION ALL
     SELECT l.id, COALESCE(a.link_code, p.code), a.country, COALESCE(a.platform, p.platform), unixepoch(a.created_at), NULL, 1
-    FROM owned_leads l JOIN clicks a ON a.id = l.clickId JOIN posts p ON p.id = a.post_id WHERE l.visitor IS NULL
+    FROM owned_leads l JOIN clicks a ON a.id = l."clickId" JOIN posts p ON p.id = a.post_id WHERE l.visitor IS NULL
   ), attribution AS (
-    SELECT id, COUNT(DISTINCT link_code) AS clickDepth, SUM(visit - previous >= 1800) AS repeatVisits,
+    SELECT id, COUNT(DISTINCT link_code) AS "clickDepth", SUM(CAST(visit - previous >= 1800 AS INTEGER)) AS "repeatVisits",
       MAX(CASE WHEN reversed = 1 THEN country END) AS country, MAX(CASE WHEN reversed = 1 THEN platform END) AS platform,
-      MAX(visit) AS lastVisitAt FROM sessions GROUP BY id
+      MAX(visit) AS "lastVisitAt" FROM sessions GROUP BY id
   ), evidence AS (
-    SELECT p.campaign_id AS campaignId, COALESCE(a.platform, p.platform) AS platform,
-      MIN(1.0, 5.0 * (COUNT(v.click_id) + 1) / (COUNT(*) + 10)) AS platformEvidence
-    FROM (SELECT DISTINCT l.campaignId, COALESCE(b.platform, l.platform) AS platform
+    SELECT p.campaign_id AS "campaignId", COALESCE(a.platform, p.platform) AS platform,
+      MIN(1.0, 5.0 * (COUNT(v.click_id) + 1) / (COUNT(*) + 10)) AS "platformEvidence"
+    FROM (SELECT DISTINCT l."campaignId", COALESCE(b.platform, l.platform) AS platform
       FROM owned_leads l LEFT JOIN attribution b ON b.id = l.id) eligible
-    JOIN posts p ON p.campaign_id = eligible.campaignId JOIN clicks a ON a.post_id = p.id
-    LEFT JOIN conversions v ON v.click_id = a.id WHERE a.device IS NOT 'Bot'
+    JOIN posts p ON p.campaign_id = eligible."campaignId" JOIN clicks a ON a.post_id = p.id
+    LEFT JOIN conversions v ON v.click_id = a.id WHERE a.device IS DISTINCT FROM 'Bot'
       AND COALESCE(a.platform, p.platform) = eligible.platform
     GROUP BY p.campaign_id, COALESCE(a.platform, p.platform) HAVING COUNT(*) >= 10
   )
-  SELECT l.id, l.name, l.email, l.campaign, l.dealValue, l.targetCountry,
-    COALESCE(b.country, l.country) AS country, COALESCE(b.platform, l.platform) AS platform, e.platformEvidence,
-    COALESCE(b.clickDepth, 0) AS clickDepth, COALESCE(b.repeatVisits, 0) AS repeatVisits, b.lastVisitAt
+  SELECT l.id, l.name, l.email, l.campaign, l."dealValue", l."targetCountry",
+    COALESCE(b.country, l.country) AS country, COALESCE(b.platform, l.platform) AS platform, e."platformEvidence",
+    COALESCE(b."clickDepth", 0) AS "clickDepth", COALESCE(b."repeatVisits", 0) AS "repeatVisits", b."lastVisitAt"
   FROM owned_leads l LEFT JOIN attribution b ON b.id = l.id
-    LEFT JOIN evidence e ON e.campaignId = l.campaignId AND e.platform = COALESCE(b.platform, l.platform)`).bind(owner)
+    LEFT JOIN evidence e ON e."campaignId" = l."campaignId" AND e.platform = COALESCE(b.platform, l.platform)`).bind(owner)
     .all<LeadSignals & { id: string; name: string; email: string; campaign: string | null }>();
   const time = now();
   const leads = results.map(({ id, name, email, campaign, ...signals }) => ({ id, name, email, campaign, signals, ...scoreLead(signals, time) }));
@@ -111,7 +111,7 @@ decisions.get("/triage", async (c) => {
   const owner = c.get("user").id;
   const [threshold, { results }] = await Promise.all([
     getThreshold(db, owner),
-    db.prepare(`SELECT id, subject, message, deal_value AS dealValue, created_at AS createdAt, result
+    db.prepare(`SELECT id, subject, message, deal_value AS "dealValue", created_at AS "createdAt", result
       FROM decision_tickets WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50`).bind(owner)
       .all<Omit<Ticket, keyof Triage> & { result: string }>(),
   ]);

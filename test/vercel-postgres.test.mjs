@@ -200,15 +200,19 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   assert.equal(traction.hourly[0].clicks, 1);
   assert.deepEqual(await db.prepare("SELECT country, region, city FROM clicks").first(), { country: "BR", region: "SP", city: "São Paulo" });
   const { deal } = await (await call("/api/crm/leads", 201, { data: {
-    campaignId: campaign.id, name: "Lead", email: "lead@example.com",
+    campaignId: campaign.id, name: "Lead", email: "lead@example.com", targetCountry: "BR", valueCents: 12345,
   } })).json();
+  const { leads } = await (await call("/api/decisions/lead-scores", 200)).json();
+  assert.equal(leads[0].signals.targetCountry, "BR");
+  assert.equal(leads[0].signals.dealValue, 123.45);
   const amount = 4_000_000_000;
   const patched = await (await call(`/api/crm/deals/${deal.id}`, 200, { method: "PATCH", data: { stage: "won", valueCents: amount } })).json();
   assert.match(patched.deal.closed_at, /\.\d{3}$/);
   assert.equal(patched.deal.value_cents, amount);
   const uid = await db.prepare("SELECT id FROM users WHERE email = ?").bind("pg@example.com").first("id");
   await db.batch([
-    db.prepare("INSERT INTO publications (id, post_id, variant, likes, comments, shares, views) VALUES ('review-publication', ?, 'A', ?, ?, ?, ?)")
+    db.prepare(`INSERT INTO publications (id, post_id, variant, likes, comments, shares, views, published_at)
+      VALUES ('review-publication', ?, 'A', ?, ?, ?, ?, 21600)`)
       .bind(post.id, amount, amount, amount, amount),
     db.prepare(`INSERT INTO engagement_comments (publication_id, id, author, body, source)
       VALUES ('review-publication', 'review-comment', 'Reader', 'Hello!', 'manual')`),
@@ -218,6 +222,13 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   ]);
   const { totals } = await (await call("/api/engagement", 200)).json();
   assert.deepEqual(totals, { likes: amount, comments: amount, shares: amount, views: amount });
+  const bandits = await (await call(`/api/decisions/bandits?campaignId=${campaign.id}`, 200)).json();
+  assert.equal(bandits.windows.arms.find(({ id }) => id === "1").clicks, 1);
+  const { ticket } = await (await call("/api/decisions/triage", 201, {
+    data: { subject: "Beta plan", message: "Do you have a free beta plan?", dealValue: 45 },
+  })).json();
+  const { tickets } = await (await call("/api/decisions/triage", 200)).json();
+  assert.deepEqual(tickets, [ticket]);
   const draft = { publicationId: "review-publication", commentId: "review-comment", source: "manual" };
   const reply = await (await call("/api/engagement/reply-draft", 200, { data: draft })).json();
   assert.match(reply.reply, /Thanks for reaching out/);

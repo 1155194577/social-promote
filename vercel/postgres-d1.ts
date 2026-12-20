@@ -28,6 +28,10 @@ export function translateSql(sql: string): string {
     .replace(/\bstrftime\(\s*'%Y-%m-%dT%H:00:00Z'\s*,\s*([^()]+?)\s*\)/gi, `to_char(CAST($1 AS TIMESTAMP), 'YYYY-MM-DD"T"HH24:00:00"Z"')`)
     .replace(/\bdate\(\s*'now'\s*,\s*'-13 days'\s*\)/gi, `to_char(${utc} - INTERVAL '13 days', 'YYYY-MM-DD')`)
     .replace(/\bdate\(\s*a\.created_at\s*\)/gi, "substring(a.created_at, 1, 10)")
+    .replace(/\bunixepoch\(\s*\)/gi, "floor(extract(epoch FROM NOW()))::BIGINT")
+    .replace(/\bunixepoch\(\s*a\.created_at\s*\)/gi, "floor(extract(epoch FROM CAST(a.created_at AS TIMESTAMP)))::BIGINT")
+    .replace(/\bstrftime\(\s*'%H'\s*,\s*(\([\s\S]*?\))\s*,\s*'unixepoch'\s*\)/gi, "to_char(to_timestamp($1) AT TIME ZONE 'UTC', 'HH24')")
+    .replace(/\bMIN\(\s*1\.0\s*,/gi, "LEAST(1.0,")
     .replace(/\binstr\(/gi, "strpos(");
 }
 
