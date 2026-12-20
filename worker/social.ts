@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import twitterText from "twitter-text";
 import { platformIds, type Platform } from "../shared/catalog";
 import { alternate, draft, findPost, type Post } from "./campaigns";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core";
@@ -10,7 +11,7 @@ type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
 type Config = { authorize: string; exchange: string; scope: string; pkce?: boolean; basic?: boolean };
 type Connection = { user_id: string; platform: Provider; account_id: string; token: string; expires_at: number };
-type Queued = { id: string; user_id: string; post_id: string; variant: "A" | "B"; account_id: string; status: string; scheduled_at: number; external_id: string | null; error: string | null };
+type Queued = { id: string; user_id: string; post_id: string; variant: "A" | "B"; account_id: string; status: string; scheduled_at: number; external_id: string | null; error: string | null; repost_hook: string | null };
 const providers: Record<Provider, Config> = {
   x: { authorize: "https://x.com/i/oauth2/authorize", exchange: "https://api.x.com/2/oauth2/token", scope: "tweet.read tweet.write users.read offline.access", pkce: true, basic: true },
   linkedin: { authorize: "https://www.linkedin.com/oauth/v2/authorization", exchange: "https://www.linkedin.com/oauth/v2/accessToken", scope: "openid profile w_member_social" },
@@ -27,6 +28,7 @@ function configuration(env: Env, platform: Platform) {
   return { ...providers[id], provider: id, client: credentials[0], secret: credentials[1] };
 }
 type Credentials = NonNullable<ReturnType<typeof configuration>>;
+export const canReplyToX = (env: Env) => Boolean(configuration(env, "x"));
 const callback = (origin: string, platform: Provider) => `${origin}/api/social/${platform}/callback`;
 
 async function key(env: Env) {
@@ -212,13 +214,7 @@ export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   if (!post) throw new HttpError(404, "Post not found.");
   const variant = data.variant ?? "A";
   if (variant !== "A" && (variant !== "B" || !await alternate(db, post))) throw new HttpError(400, "Variant not found.");
-  if (!configuration(c.env, post.platform)) throw new HttpError(409, "Use the copy pack to publish this channel.");
-  const connection = await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ?").bind(user.id, post.platform).first<Connection>();
-  if (!connection) throw new HttpError(409, "Connect this account before publishing.");
-  if (needsRefresh(connection.expires_at, timestamp, now())) {
-    const refresh = connection.platform === "x" && (await open(c.env, connection).catch(() => null))?.refresh;
-    if (!refresh) throw new HttpError(409, "This connection expires before publishing. Reconnect or choose an earlier time.");
-  }
+  const connection = await publishingAccount(c.env, user.id, post.platform, timestamp);
   const id = crypto.randomUUID();
   try {
     await db.batch([
@@ -233,6 +229,17 @@ export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   return { id, status: "queued", scheduledAt: timestamp };
 }
 
+export async function publishingAccount(env: Env, owner: string, platform: Platform, timestamp: number) {
+  if (!configuration(env, platform)) throw new HttpError(409, "Use the copy pack to publish this channel.");
+  const connection = await env.DB.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ?").bind(owner, platform).first<Connection>();
+  if (!connection) throw new HttpError(409, "Connect this account before publishing.");
+  if (needsRefresh(connection.expires_at, timestamp, now())) {
+    const refresh = connection.platform === "x" && (await open(env, connection).catch(() => null))?.refresh;
+    if (!refresh) throw new HttpError(409, "This connection expires before publishing. Reconnect or choose an earlier time.");
+  }
+  return connection;
+}
+
 social.post("/queue", async (c) => c.json(await schedulePost(c, await json(c)), 202));
 
 social.delete("/queue/:id", async (c) => {
@@ -242,10 +249,11 @@ social.delete("/queue/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-async function publish(platform: Provider, account: string, access: string, text: string) {
+async function publish(platform: Provider, account: string, access: string, text: string, replyTo?: string) {
   if (platform === "x") {
     const data = await (await request("https://api.x.com/2/tweets", {
-      method: "POST", headers: { ...bearer(access), "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+      method: "POST", headers: { ...bearer(access), "Content-Type": "application/json" },
+      body: JSON.stringify({ text, ...(replyTo ? { reply: { in_reply_to_tweet_id: replyTo } } : {}) }),
     })).json<{ data?: { id: string } }>();
     if (!data.data?.id) throw new Error("No published post ID");
     return data.data.id;
@@ -270,6 +278,22 @@ async function publish(platform: Provider, account: string, access: string, text
   return result.id;
 }
 
+export async function replyToX(env: Env, owner: string, account: string, comment: string, text: string, claim: () => Promise<void>) {
+  if (!twitterText.parseTweet(text).valid) throw new HttpError(400, "This reply exceeds X’s text limits.");
+  const config = configuration(env, "x");
+  const connection = config && await env.DB.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = 'x' AND account_id = ?")
+    .bind(owner, account).first<Connection>();
+  if (!config || !connection) throw new HttpError(409, "Reconnect the original X account or copy the reply.");
+  const access = await activeCredential(env, config, connection).catch(() => null);
+  if (!access) throw new HttpError(409, "Reconnect the original X account or copy the reply.");
+  await claim();
+  try {
+    await publish("x", account, access, text, comment);
+  } catch {
+    throw new HttpError(502, "Delivery was not confirmed. Check X before sending again.");
+  }
+}
+
 async function processJob(env: Env, id: string) {
   const db = env.DB;
   const job = await db.prepare("UPDATE queue SET status = 'processing', started_at = ? WHERE id = ? AND status = 'queued' AND scheduled_at <= ? RETURNING *")
@@ -289,7 +313,7 @@ async function processJob(env: Env, id: string) {
     if (connection.expires_at <= now() + 40) error = "Connection expired. Reconnect and try again.";
     const access = await activeCredential(env, config, connection);
     error = "Publish failed. Check the social account before retrying.";
-    externalId = await publish(config.provider, job.account_id, access, draft(post, env.SITE_URL).copy);
+    externalId = await publish(config.provider, job.account_id, access, draft(job.repost_hook ? { ...post, hook: job.repost_hook } : post, env.SITE_URL).copy);
   } catch {
     await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ? AND status = 'processing'").bind(error, id).run();
     return;

@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { readFile, readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import test from "node:test";
+import { promisify } from "node:util";
+import { unstable_splitSqlQuery } from "wrangler";
+
+const require = createRequire(import.meta.url);
+const wranglerRequire = createRequire(require.resolve("wrangler"));
+const { build } = wranglerRequire("esbuild");
+const { Miniflare, convertV4MiniflareOptions } = wranglerRequire("miniflare");
+const exec = promisify(execFile);
+const liveState = process.env.DESK_E2E_LOCAL_STATE;
+const base = liveState ? new URL(process.env.BASE_URL || "http://localhost:8787").origin : "http://localhost:8787";
+const scheduledPath = liveState ? "/cdn-cgi/handler/scheduled" : "/__scheduled";
+if (liveState && new URL(base).hostname !== "localhost") throw new Error("Use an isolated localhost Worker for this test.");
+
+test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergreen cron", { timeout: 45000 }, async (t) => {
+  const { request, seed } = liveState ? {
+    request: fetch,
+    async seed(user, post) {
+      assert.match(user, /^[a-f0-9-]{36}$/);
+      assert.match(post, /^[a-f0-9-]{36}$/);
+      await exec(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", "--persist-to", liveState, "--command",
+        `INSERT INTO connections VALUES ('${user}', 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4);
+         INSERT INTO clicks (post_id, referrer, created_at) VALUES ('${post}', '', date('now', '-1 day') || ' 03:10:00');`]);
+    },
+  } : await localWorker(t);
+  const call = async (path, { method = "GET", data, cookie, origin = base, status = 200 } = {}) => {
+    const response = await request(base + path, {
+      method, redirect: "manual", headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(data ? { "Content-Type": "application/json" } : {}) },
+      body: data && JSON.stringify(data),
+    });
+    assert.equal(response.status, status, `${method} ${path}: ${response.status === status ? "" : await response.clone().text()}`);
+    return response;
+  };
+  const nonce = crypto.randomUUID();
+  const signup = async (name) => {
+    const res = await call("/api/auth/signup", { method: "POST", data: { email: `${name}-${nonce}@example.com`, password: crypto.randomUUID() }, status: 201 });
+    return { cookie: res.headers.get("Set-Cookie").split(";", 1)[0], user: (await res.json()).user };
+  };
+  const { cookie, user } = await signup("owner");
+  const other = (await signup("other")).cookie;
+  const campaign = (await (await call("/api/campaigns", {
+    cookie, method: "POST", data: { title: "Atlas", url: "https://example.com/atlas", description: "A project planning tool." }, status: 201,
+  })).json()).campaign;
+  await verifyDesk(call, campaign, cookie, other);
+  await verifyRepost(call, seed, campaign, user, cookie, other);
+});
+
+async function localWorker(t) {
+  const bundle = await build({
+    stdin: { contents: `import worker from "./worker/index.ts";
+      export default { async fetch(req, env, ctx) {
+        if (new URL(req.url).pathname !== "/__scheduled") return worker.fetch(req, env, ctx);
+        const pending = [];
+        worker.scheduled(null, env, { waitUntil: (task) => pending.push(task) });
+        await Promise.all(pending);
+        return new Response("done");
+      } };`, resolveDir: process.cwd() },
+    bundle: true, platform: "browser", format: "esm", write: false,
+  });
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    script: bundle.outputFiles[0].text, modules: true, compatibilityDate: "2025-12-01", cf: false,
+    d1Databases: { DB: "desk-e2e" },
+    bindings: { SITE_URL: base, LOCAL_FIXTURES: "true", SOCIAL_TOKEN_KEY: "fixture", X_CLIENT_ID: "fixture", X_CLIENT_SECRET: "fixture" },
+  }));
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const name of (await readdir(dir)).sort()) {
+    const sql = await readFile(new URL(name, dir), "utf8");
+    await db.batch(unstable_splitSqlQuery(sql).map((statement) => db.prepare(statement)));
+  }
+  return {
+    request: mf.dispatchFetch.bind(mf),
+    async seed(user, post) {
+      await db.prepare("INSERT INTO connections VALUES (?, 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4)").bind(user).run();
+      await db.prepare("INSERT INTO clicks (post_id, referrer, created_at) VALUES (?, '', date('now', '-1 day') || ' 03:10:00')").bind(post).run();
+    },
+  };
+}
+
+const credits = async (call, cookie) => (await (await call("/api/auth/me", { cookie })).json()).user.credits;
+
+async function verifyDesk(call, campaign, cookie, other) {
+  const support = `/api/support/${campaign.id}`;
+  const publicUrl = `/api/public/support/${campaign.id}`;
+  const external = "https://product.example.com";
+  await call(publicUrl, { method: "OPTIONS", origin: external, status: 204 });
+  assert.deepEqual(await (await call(publicUrl, { origin: external })).json(), { title: "Atlas" });
+  await call(publicUrl, { method: "POST", origin: external, data: { name: "Pat", email: "bad", message: "Question" }, status: 400 });
+  const submission = await call(publicUrl, {
+    method: "POST", origin: external, data: { name: "Pat", email: "pat@example.com", category: "billing", message: "Can I get an invoice?" }, status: 201,
+  });
+  assert.equal(submission.headers.get("Access-Control-Allow-Origin"), "*");
+  const { id } = await submission.json();
+  await call(support, { status: 401 });
+  await call(support, { cookie: other, status: 404 });
+  await call(`${support}/faq`, { cookie, method: "POST", origin: external, data: { question: "Q", answer: "A" }, status: 403 });
+  await call(`${support}/faq`, { cookie, method: "POST", data: { question: "Does Atlas have an API?", answer: "Yes, on Pro." }, status: 201 });
+  const answer = "Invoices are available under Workspace → Billing history.";
+  await call(`${support}/faq`, { cookie, method: "POST", data: { question: "Where can I get an invoice?", answer }, status: 201 });
+  const beforeDraft = await credits(call, cookie);
+  assert.equal((await (await call(`${support}/tickets/${id}/draft`, { cookie, method: "POST" })).json()).draft, answer);
+  assert.equal(await credits(call, cookie), beforeDraft - 1);
+  await call(`${support}/tickets/${id}`, { cookie, method: "PATCH", data: { urgency: "urgent", status: "escalated", handoff: "Ask billing." } });
+  await call(`${support}/dm`, { cookie, method: "POST", data: { platform: "whatsapp", author: "Ari", message: "Hello!" }, status: 201 });
+  const x = campaign.posts.find((post) => post.platform === "x");
+  await call("/api/engagement", { cookie, method: "POST", data: { postId: x.id, likes: 5, comment: "Can I share this?", author: "Jo" }, status: 201 });
+  const inbox = (await (await call(support, { cookie })).json()).tickets;
+  assert.deepEqual(inbox.map((ticket) => ticket.source).sort(), ["comment", "dm", "form"]);
+  const ticket = inbox.find((ticket) => ticket.id === id);
+  assert.equal(ticket.draft, answer);
+  assert.equal(ticket.status, "escalated");
+  assert.equal(ticket.category, "billing");
+  assert.equal(ticket.handoff, "Ask billing.");
+  assert.equal(ticket.due_at - ticket.created_at, 2 * 3600);
+  await call(`${support}/tickets/${id}/send`, { cookie, method: "POST", data: { text: answer }, status: 409 });
+  await call(`${support}/tickets/${id}`, { cookie, method: "PATCH", data: { status: "resolved" } });
+  const resolved = (await (await call(`${support}?status=resolved`, { cookie })).json()).tickets;
+  assert.deepEqual(resolved.map((ticket) => ticket.id), [id]);
+  assert.ok(resolved[0].resolved_at);
+}
+
+async function verifyRepost(call, seed, campaign, user, cookie, other) {
+  const repost = `/api/evergreen/${campaign.id}`;
+  await seed(user.id, campaign.posts.find((post) => post.platform === "x").id);
+  const rule = { metric: "engagement", minimum: 5, intervalDays: 7, enabled: true };
+  await call(`${repost}/x`, { cookie: other, method: "PUT", data: rule, status: 404 });
+  await call(`${repost}/x`, { cookie, method: "PUT", data: rule });
+  const windows = (await (await call(repost, { cookie })).json()).windows;
+  assert.equal(Object.keys(windows).length, 12);
+  assert.deepEqual(windows.x[0], { hour: 3, basis: "history" });
+  const beforeRepost = await credits(call, cookie);
+  await Promise.all([call(scheduledPath), call(scheduledPath)]);
+  const queue = (await (await call("/api/social/queue", { cookie })).json()).queue;
+  assert.equal(queue.length, 1, JSON.stringify(await (await call(repost, { cookie })).json()));
+  assert.equal(queue[0].status, "queued");
+  assert.equal(queue[0].hook, "Another way to try Atlas");
+  assert.equal(new Date(queue[0].scheduled_at * 1000).getUTCHours(), 3);
+  assert.equal(await credits(call, cookie), beforeRepost - 1);
+  const { rules } = await (await call(repost, { cookie })).json();
+  assert.equal(rules[0].next_check - queue[0].scheduled_at, 7 * 86400);
+}
+
+test("Browser E2E: landing showcase and all 12 brand icons", { skip: !liveState, timeout: 25000 }, async () => {
+  const { stdout } = await exec(process.env.CHROME_BIN || "google-chrome", [
+    "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--dump-dom", "--virtual-time-budget=8000", base,
+  ], { maxBuffer: 4 * 1024 * 1024, timeout: 20000 });
+  for (const title of ["HyperFrames promo videos", "External AI agent MCP", "Country &amp; platform analytics", "Built-in Leads / CRM",
+    "Unified AI comment &amp; customer service desk", "Smart best-time auto-reposting"]) {
+    assert.ok(stdout.includes(title), `Missing landing feature: ${title}`);
+  }
+  const channels = stdout.match(/<ul class="hero-channels"[^>]*>(.*?)<\/ul>/s)?.[1] ?? "";
+  assert.equal([...channels.matchAll(/<svg\b/g)].length, 12);
+  for (const platform of ["X", "LinkedIn", "Threads", "Instagram", "Facebook", "YouTube", "TikTok", "Reddit", "Discord", "Xiaohongshu", "WeChat", "WhatsApp"]) {
+    assert.ok(channels.includes(`aria-label="${platform}"`), `Missing brand: ${platform}`);
+  }
+  assert.match(stdout, /published engagement and comments, and compare two drafts with A\/B testing/);
+  assert.match(stdout, /through a revenue pipeline/);
+});

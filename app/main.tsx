@@ -8,9 +8,11 @@ import BoltRounded from "@mui/icons-material/BoltRounded";
 import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
 import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
+import HeadsetMicOutlined from "@mui/icons-material/HeadsetMicOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import RepeatOutlined from "@mui/icons-material/RepeatOutlined";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
@@ -19,11 +21,13 @@ import ViewInArOutlined from "@mui/icons-material/ViewInArOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { ConnectAgent } from "./connect-agent";
+import { Evergreen } from "./evergreen";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
 import { PlatformLabel } from "./platform-icon";
 import { StudioShare } from "./studio-share";
+import { SupportDesk, SupportWidget } from "./support-desk";
 import "./style.css";
 
 const Studio = lazy(() => import("./studio").then(({ Studio }) => ({ default: Studio })));
@@ -51,6 +55,8 @@ const sections = [
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
   { path: "/studio", label: "3D Studio", icon: ViewInArOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
+  { path: "/support", label: "Support desk", icon: HeadsetMicOutlined },
+  { path: "/evergreen", label: "Auto-reposting", icon: RepeatOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
   { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
@@ -258,6 +264,7 @@ function App() {
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
+          path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
@@ -267,4 +274,7 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline /><App /></ThemeProvider></StrictMode>);
+const widgetCampaign = location.pathname.match(/^\/support-widget\/([0-9a-f-]{36})\/?$/)?.[1];
+createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline />
+  {widgetCampaign ? <SupportWidget campaign={widgetCampaign} /> : <App />}
+</ThemeProvider></StrictMode>);

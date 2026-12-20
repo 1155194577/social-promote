@@ -81,6 +81,7 @@ test("a campaign persistence failure rolls back its generation charge", () => {
 test("earliest queued posts are visible and later pending jobs remain pageable", () => {
   const { db } = setup();
   db.exec(readFileSync(new URL("../migrations/0005_traction.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../migrations/0009_evergreen_reposts.sql", import.meta.url), "utf8"));
   db.exec("INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('campaign','user','Product','https://example.com',''); INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code'); DROP INDEX queue_pending_post;");
   const insert = db.prepare("INSERT INTO queue (id,user_id,post_id,account_id,scheduled_at,status) VALUES (?,'user','post','account',?,?)");
   for (let i = 1; i <= 105; i++) insert.run(String(i).padStart(3, "0"), i, "queued");
@@ -90,5 +91,20 @@ test("earliest queued posts are visible and later pending jobs remain pageable",
   assert.equal(first.length, 101);
   assert.equal(db.prepare(pendingPage).all("user", 100, "100").length, 5);
   assert.equal(db.prepare(recentActivity).get("user").id, "published");
+  db.close();
+});
+
+test("resyncing a provider comment preserves the support ticket and its triage", () => {
+  const { db } = setup();
+  db.exec(readFileSync(new URL("../migrations/0005_traction.sql", import.meta.url), "utf8"));
+  db.exec(`INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('campaign','user','Product','https://example.com','');
+    INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code');
+    INSERT INTO publications (id, post_id, variant) VALUES ('p', 'post', 'A');
+    INSERT INTO engagement_comments (publication_id,id,author,body,source) VALUES ('p','comment','Pat','Hello','api');`);
+  db.exec(readFileSync(new URL("../migrations/0008_support_desk.sql", import.meta.url), "utf8"));
+  db.exec(`UPDATE support_tickets SET status = 'escalated', draft = 'A reply';
+    DELETE FROM engagement_comments WHERE publication_id = 'p';
+    INSERT OR REPLACE INTO engagement_comments (publication_id,id,author,body,source) VALUES ('p','comment','Pat','Hello','api');`);
+  assert.deepEqual(db.prepare("SELECT status, draft FROM support_tickets").all().map((row) => ({ ...row })), [{ status: "escalated", draft: "A reply" }]);
   db.close();
 });

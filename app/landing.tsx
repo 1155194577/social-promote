@@ -18,10 +18,19 @@ const steps = [
   [BarChartOutlined, "Track traction", "See the clicks a post brings in, where visitors came from, and which channels are working."],
 ] as const;
 
+const suite = [
+  ["HyperFrames promo videos", "Generate a timed 15-second HyperFrames storyboard with an AI agent, or export a shareable promo video from the 3D Turntable Studio."],
+  ["External AI agent MCP", "Connect Claude Code, Cursor, Codex, or OpenCode to create campaigns, draft content, schedule posts, or pull metrics."],
+  ["Country & platform analytics", "See where clicks and conversions come from, track published engagement and comments, and compare two drafts with A/B testing."],
+  ["Built-in Leads / CRM", "Coming soon: follow leads from campaign interest through a revenue pipeline without leaving the workspace."],
+  ["Unified AI comment & customer service desk", "Triage synced comments, logged DMs, and embeddable support tickets. Draft FAQ-grounded replies and hand off to a human."],
+  ["Smart best-time auto-reposting", "Give proven winners a fresh AI hook. Repost based on clicks, engagement, or conversions during recommended windows for connected accounts."],
+];
+
 const faq = [
-  ["What do I get in the free beta?", "You get starter credits when you sign up, with no card required. One beta credit pays for a campaign with all 12 drafts, a studio video export, or a post added to the publishing queue."],
+  ["What do I get in the free beta?", "You get starter credits when you sign up, with no card required. One beta credit pays for a campaign with all 12 drafts, a studio video export, a support reply draft, or a post added to the publishing queue."],
   ["Does it post automatically on every channel?", "No. Automatic text publishing works with connected X, LinkedIn, and Threads accounts when the portal operator has enabled those integrations. Every channel has a copy pack you can review and publish yourself."],
-  ["How does link tracking work?", "Each draft gets a unique short link. A visit to that link counts as a click and redirects to your product with UTM tags. Traction shows clicks, not impressions or conversions."],
+  ["How does link tracking work?", "Each draft gets a unique short link. A visit counts as a click and redirects to your product with UTM tags. Add conversion tracking on your product site to see what those clicks lead to."],
   ["How do paid plans work?", "Paid plans have higher monthly generation and publishing limits and are managed through Stripe when billing is enabled. If billing is in demo mode, checkout does not take a payment."],
 ] as const;
 
@@ -35,14 +44,14 @@ export function Landing({ brand }: { brand: ReactNode }) {
   const cta = credits === 0 ? "Join the free beta" : `Join the free beta — ${credits} credits`;
   return <div className="landing">
     <header className="landing-header"><div className="landing-wide">
-      {brand}<nav aria-label="Product"><a href="#how">How it works</a><a href="#studio">3D Studio</a><a href="#channels">Channels</a><a href="#pricing">Pricing</a></nav>
+      {brand}<nav aria-label="Product"><a href="#how">How it works</a><a href="#features">Features</a><a href="#studio">3D Studio</a><a href="#channels">Channels</a><a href="#pricing">Pricing</a></nav>
       <Stack direction="row" gap={1}><Button href="/login">Sign in</Button><Button href="/signup" variant="contained">Join the beta</Button></Stack>
     </div></header>
     <main>
       <section className="landing-hero landing-wide">
         <div><Chip color="primary" variant="outlined" icon={<AutoAwesomeOutlined />} label="OPEN BETA · 12 CHANNELS" />
           <h1>One product.<br /><em>Every social channel.</em></h1>
-          <p>Turn your product into posts written for each platform. Share them with tracked links and find out what actually drives traffic.</p>
+          <p>Launch across 12 social platforms, track what works, and turn campaign conversations into customer relationships.</p>
           <Stack direction="row" flexWrap="wrap" gap={1.25}><Button size="large" href="/signup" variant="contained" endIcon={<NorthEastRounded />}>{cta}</Button><Button size="large" href="#how">See how it works</Button></Stack>
           <span className="landing-note">No credit card required. Review every draft before you share it.</span>
         </div>
@@ -72,9 +81,9 @@ export function Landing({ brand }: { brand: ReactNode }) {
         <span className="eyebrow">SUPPORTED CHANNELS</span><h2>Write for the feed you’re in.</h2><p>X, LinkedIn, and Threads can publish through enabled integrations. Every listed channel includes a one-tap copy pack.</p>
         <div className="landing-platforms">{platformIds.map((id) => <div className="panel" key={id}><PlatformLabel platform={id} /></div>)}</div>
       </section>
-      <section className="landing-section landing-wide">
-        <span className="eyebrow">FEATURES</span><h2>Draft, publish, and measure in one workspace.</h2>
-        <div className="channel-grid">{[["Copy packs", "Copy the post, hashtags, and tracked link together."], ["Publishing queue", "Publish now or schedule posts for your connected accounts."], ["Traction dashboard", "See click trends, referrers, top posts, and results by platform."], ["3D Turntable Studio", "Light your product, frame it for your feed, and attach a promo video to a campaign."]].map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
+      <section id="features" className="landing-section landing-wide">
+        <span className="eyebrow">THE SOCIALPROMOTE SUITE</span><h2>Launch, measure, and follow up in one workspace.</h2>
+        <div className="channel-grid">{suite.map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
       </section>
       <section id="pricing" className="landing-section landing-wide">
         <span className="eyebrow">PLANS</span><h2>Start free. Upgrade when you need more.</h2><p>Pick a plan by how often you generate campaigns and publish posts.</p>
