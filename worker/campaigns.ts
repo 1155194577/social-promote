@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { platformIds, platforms, type Campaign, type Draft, type Platform } from "../shared/catalog";
 import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Env } from "./core";
+import { fitXCopy } from "./x-copy";
 
 export interface Post {
   id: string;
@@ -20,8 +21,7 @@ export function draft(post: Post, origin: string): Draft {
   const format = (value: string) => [value, hashtags.join(" "), trackedUrl].filter(Boolean).join("\n\n");
   let body = [post.hook, post.body].filter(Boolean).join("\n\n");
   if (post.platform === "x") {
-    const allowance = 280 - 23 - 4 - hashtags.join(" ").length;
-    if (Array.from(body).length > allowance) body = Array.from(body).slice(0, allowance - 1).join("").trimEnd() + "…";
+    body = fitXCopy(body, format);
   } else if (post.platform === "threads" && format(body).length > 500) {
     body = body.slice(0, 499 - format("").length - 2).trimEnd() + "…";
   }

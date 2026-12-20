@@ -23,12 +23,14 @@
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "simple-icons": "^16.41.0",
-    "stripe": "^20.0.0"
+    "stripe": "^20.0.0",
+    "twitter-text": "^3.1.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251202.0",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "@types/twitter-text": "^3.1.10",
     "typescript": "^5.9.3",
     "vite": "^7.2.6",
     "wrangler": "^4.52.0"
