@@ -1,4 +1,5 @@
 <h1 align="center">SocialPromote</h1>
+<p align="center"><strong><a href="https://promote.johnny-co.tech">Live site: promote.johnny-co.tech</a></strong></p>
 <p align="center">Turn one product into 12 native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
