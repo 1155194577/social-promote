@@ -3,6 +3,7 @@ import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, 
 import { platformIds, type Platform } from "../shared/catalog";
 import { frequencies, goals, tones, type OnboardingState, type Preferences } from "../shared/onboarding";
 import { api, message } from "./api";
+import { BrandDNACard } from "./brand-dna";
 import { Heading } from "./pages";
 import { PlatformLabel } from "./platform-icon";
 
@@ -89,5 +90,6 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
         </form>
       </>}
     </section>
+    <BrandDNACard productUrl={values.url} />
   </>;
 }

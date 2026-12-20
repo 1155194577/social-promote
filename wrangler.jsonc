@@ -3,6 +3,7 @@
   "name": "social-promote",
   "main": "worker/index.ts",
   "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "account_id": "9174824ca8823e7be0176079b0ea4221",
   "workers_dev": false,
   "preview_urls": false,
