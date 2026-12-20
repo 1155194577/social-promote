@@ -8,7 +8,7 @@ import { copyLimit, titleLimit, videoUrlLimit } from "../shared/video.ts";
 async function assertSceneTextFits(heading) {
   const bounds = await heading.evaluate((element) => {
     const clip = element.closest(".clip").getBoundingClientRect();
-    const copy = element.parentElement.querySelector(".copy").getBoundingClientRect();
+    const copy = element.parentElement.querySelector(".copy:last-child").getBoundingClientRect();
     const progress = document.querySelector(".progress").getBoundingClientRect();
     return { top: element.getBoundingClientRect().top - clip.top, bottom: progress.top - copy.bottom };
   });
@@ -81,8 +81,8 @@ try {
   await page.getByLabel("Scene copy").fill(`Visit ${destination}`);
   await preview.getByText(`Visit ${destination}`, { exact: true }).waitFor();
   assert.equal(await cta.getAttribute("href"), productUrl);
-  const editedUrl = "https://192.0.2.42/featured%20product!";
-  const editedLabel = "192.0.2.42/featured product!";
+  const editedUrl = "https://192.0.2.42/featured%20product?ref=launch%20day#details!";
+  const editedLabel = "192.0.2.42/featured product?ref=launch day#details!";
   for (const invalidUrl of ["http://example.com", "https://someone@example.com", "https://localhost"]) {
     await linkField.fill(invalidUrl);
     assert.equal(await linkField.getAttribute("aria-invalid"), "true");
@@ -123,12 +123,18 @@ try {
   const exportedCtaCopy = "Visit our featured product!";
   await page.getByLabel("Scene copy").fill(exportedCtaCopy);
   await preview.getByText(exportedCtaCopy, { exact: true }).waitFor();
-  const longLink = `https://example.com/${"product".repeat(20)}?ref=promo`;
+  const wrappedLabel = `example.com/${"product".repeat(20)}?ref=promo#details`;
+  await linkField.fill(`https://${wrappedLabel}`);
+  const wrappedCta = preview.getByRole("link", { name: wrappedLabel, exact: true });
+  await wrappedCta.waitFor();
+  assert.ok(await wrappedCta.evaluate((anchor) => anchor.getClientRects().length > 1));
+  const longLink = `https://example.com/${"W".repeat(1900)}?ref=promo#details`;
   await linkField.fill(longLink);
-  const shortenedCta = preview.getByRole("link", { name: /^example\.com\/product.*…$/ });
+  const shortenedCta = preview.getByRole("link", { name: /^example\.com\/W+…W+\?ref=promo#details$/ });
   await shortenedCta.waitFor();
   assert.equal(await shortenedCta.getAttribute("href"), longLink);
   assert.ok((await shortenedCta.textContent()).length < new URL(longLink).pathname.length);
+  await assertSceneTextFits(preview.getByRole("heading", { name: "Take a closer look" }));
   await linkField.fill(editedUrl);
   await preview.getByRole("link", { name: editedLabel, exact: true }).waitFor();
   assert.equal(await cta.getAttribute("href"), editedUrl);

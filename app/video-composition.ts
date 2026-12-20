@@ -2,15 +2,6 @@ import { displayUrlPart, sceneLabels, sceneSeconds, videoPresets, videoThemes, t
 
 const html = (text: string) => text.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
 
-const linkLabelLimit = 80;
-
-function linkLabel(href: string) {
-  const { host, pathname } = new URL(href);
-  const label = host + (pathname === "/" ? "" : displayUrlPart(pathname));
-  const characters = Array.from(label);
-  return characters.length > linkLabelLimit ? characters.slice(0, linkLabelLimit - 1).join("") + "…" : label;
-}
-
 export const renderCommand = "npx hyperframes render --output promo.mp4";
 
 export function composition(project: VideoProject, preview = false) {
@@ -54,7 +45,7 @@ ${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${i
       <p class="label">0${index + 1} / ${sceneLabels[index]}</p>
       <h1${title.length > 36 ? ' class="long"' : ""}>${html(title)}</h1>
       ${copy ? `<p class="copy">${html(copy)}</p>` : ""}
-      ${href ? `<p class="copy"><a href="${html(href)}" target="_blank" rel="noopener noreferrer">${html(linkLabel(href))}</a></p>` : ""}
+      ${href ? `<p class="copy"><a class="destination" href="${html(href)}" target="_blank" rel="noopener noreferrer">${html(displayUrlPart(href.slice("https://".length)))}</a></p>` : ""}
     </div>
   </section>`).join("\n")}
   <div class="progress" aria-hidden="true"><div></div></div>
@@ -65,11 +56,39 @@ ${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${i
   }));
   const progress = document.querySelector('.progress div');
   const entranceOffset = 36;
+  const minDestinationScale = 0.75;
   const fitted = new WeakSet();
+  function fitDestination(content, destination, available) {
+    content.style.setProperty('--text-scale', minDestinationScale);
+    if (content.offsetHeight > available) {
+      const characters = Array.from(destination.textContent);
+      function shorten(keep) {
+        return characters.slice(0, Math.ceil(keep / 2)).join('') + '…' +
+          characters.slice(characters.length - Math.floor(keep / 2)).join('');
+      }
+      destination.textContent = shorten(2);
+      if (content.offsetHeight <= available) {
+        let low = 2;
+        let high = characters.length;
+        while (low + 1 < high) {
+          const keep = Math.floor((low + high) / 2);
+          destination.textContent = shorten(keep);
+          if (content.offsetHeight <= available) low = keep;
+          else high = keep;
+        }
+        destination.textContent = shorten(low);
+      } else {
+        destination.textContent = characters.join('');
+      }
+    }
+    content.style.removeProperty('--text-scale');
+  }
   function fitText(clip, content) {
     const { paddingTop, paddingBottom } = getComputedStyle(clip);
     const available = clip.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) - 2 * entranceOffset;
     if (!(available > 0)) return;
+    const destination = content.querySelector('.destination');
+    if (destination && content.offsetHeight > available) fitDestination(content, destination, available);
     if (content.offsetHeight > available) {
       let low = 0;
       let high = 1;
