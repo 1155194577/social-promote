@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN checkout_attempt INTEGER NOT NULL DEFAULT 0;

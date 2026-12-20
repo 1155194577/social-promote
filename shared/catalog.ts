@@ -1,0 +1,41 @@
+export const platforms = {
+  x: { name: "X", strategy: "Conversational and direct, with a strong first line", max: 280 },
+  linkedin: { name: "LinkedIn", strategy: "Lead with a professional insight and invite discussion", max: 1800 },
+  threads: { name: "Threads", strategy: "A casual opening that starts a conversation", max: 500 },
+  instagram: { name: "Instagram", strategy: "A visual-first caption with a clear call to action", max: 1400 },
+  facebook: { name: "Facebook", strategy: "A friendly, community-oriented post", max: 1600 },
+  youtube: { name: "YouTube", strategy: "A searchable video title and a video description", max: 1800 },
+  tiktok: { name: "TikTok", strategy: "A short on-screen hook and a video caption", max: 1000 },
+  reddit: { name: "Reddit", strategy: "A descriptive title and a transparent, feedback-first post", max: 2000 },
+  discord: { name: "Discord", strategy: "A succinct community announcement", max: 1600 },
+  xiaohongshu: { name: "Xiaohongshu", strategy: "Write an idiomatic Simplified Chinese Xiaohongshu note", max: 1200 },
+  wechat: { name: "WeChat", strategy: "Write an idiomatic Simplified Chinese WeChat share", max: 1000 },
+  whatsapp: { name: "WhatsApp", strategy: "A short personal message for an opt-in audience", max: 700 },
+} as const;
+
+export type Platform = keyof typeof platforms;
+export const platformIds = Object.keys(platforms) as Platform[];
+
+export const plans = {
+  beta: { name: "Free Beta", generation: 50, publishing: 50 },
+  starter: { name: "Starter", generation: 100, publishing: 100 },
+  pro: { name: "Pro", generation: 400, publishing: 500 },
+  growth: { name: "Growth", generation: 1500, publishing: 2500 },
+} as const;
+
+export type Plan = keyof typeof plans;
+export interface Draft {
+  id: string;
+  platform: Platform;
+  hook: string;
+  body: string;
+  hashtags: string[];
+  trackedUrl: string;
+  copy: string;
+}
+export interface Campaign {
+  id: string;
+  title: string;
+  url: string;
+  posts: Draft[];
+}

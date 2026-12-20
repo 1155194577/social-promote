@@ -1,0 +1,81 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Accordion, AccordionDetails, AccordionSummary, Button, Chip, Stack } from "@mui/material";
+import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
+import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
+import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import LinkOutlined from "@mui/icons-material/LinkOutlined";
+import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
+import { platformIds, platforms } from "../shared/catalog";
+import { api } from "./api";
+import { PlanCards } from "./pages";
+import { PlatformIcon, PlatformLabel } from "./platform-icon";
+
+const steps = [
+  [LinkOutlined, "Paste your product", "Give us a product URL. Add a description to say what it does and who it’s for."],
+  [AutoAwesomeOutlined, "Generate native posts", "Get a channel-specific hook, draft, hashtags, and tracked link for each of 12 platforms."],
+  [CalendarMonthOutlined, "Publish or schedule", "Post from an enabled account, or copy a ready-to-share draft for manual publishing."],
+  [BarChartOutlined, "Track traction", "See the clicks a post brings in, where visitors came from, and which channels are working."],
+] as const;
+
+const faq = [
+  ["What do I get in the free beta?", "You get starter credits when you sign up, with no card required. One beta credit pays for a campaign with all 12 drafts or a post added to the publishing queue."],
+  ["Does it post automatically on every channel?", "No. Automatic text publishing works with connected X, LinkedIn, and Threads accounts when the portal operator has enabled those integrations. Every channel has a copy pack you can review and publish yourself."],
+  ["How does link tracking work?", "Each draft gets a unique short link. A visit to that link counts as a click and redirects to your product with UTM tags. Traction shows clicks, not impressions or conversions."],
+  ["How do paid plans work?", "Paid plans have higher monthly generation and publishing limits and are managed through Stripe when billing is enabled. If billing is in demo mode, checkout does not take a payment."],
+] as const;
+
+export function Landing({ brand }: { brand: ReactNode }) {
+  const [credits, setCredits] = useState(50);
+  useEffect(() => {
+    let active = true;
+    api<{ betaCredits: number }>("/beta").then((value) => { if (active) setCredits(value.betaCredits); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const cta = credits === 0 ? "Join the free beta" : `Join the free beta — ${credits} credits`;
+  return <div className="landing">
+    <header className="landing-header"><div className="landing-wide">
+      {brand}<nav aria-label="Product"><a href="#how">How it works</a><a href="#channels">Channels</a><a href="#pricing">Pricing</a></nav>
+      <Stack direction="row" gap={1}><Button href="/login">Sign in</Button><Button href="/signup" variant="contained">Join the beta</Button></Stack>
+    </div></header>
+    <main>
+      <section className="landing-hero landing-wide">
+        <div><Chip color="primary" variant="outlined" icon={<AutoAwesomeOutlined />} label="OPEN BETA · 12 CHANNELS" />
+          <h1>One product.<br /><em>Every social channel.</em></h1>
+          <p>Turn your product into posts written for each platform. Share them with tracked links and find out what actually drives traffic.</p>
+          <Stack direction="row" flexWrap="wrap" gap={1.25}><Button size="large" href="/signup" variant="contained" endIcon={<NorthEastRounded />}>{cta}</Button><Button size="large" href="#how">See how it works</Button></Stack>
+          <span className="landing-note">No credit card required. Review every draft before you share it.</span>
+        </div>
+        <div className="landing-viz" aria-label="Example campaign preview">
+          <div className="landing-preview panel">
+            <div className="section-head"><div><span className="eyebrow">EXAMPLE CAMPAIGN</span><h2>Northstar Notes</h2></div><Chip size="small" label="12 drafts" color="primary" /></div>
+            <div className="landing-draft"><span className="eyebrow draft-channel"><PlatformLabel platform="linkedin" /> · Native draft</span><h3>Good ideas deserve a place to land.</h3><p>Northstar Notes gives small teams one spot to turn quick thoughts into actual next steps.</p><small>#TeamWork &nbsp; #Productivity</small></div>
+            <div className="landing-link"><LinkOutlined /> A unique short link in every draft <BarChartOutlined /></div>
+            <ul className="hero-channels" aria-label="Supported channels">{platformIds.map((id) => <li key={id} title={platforms[id].name} aria-label={platforms[id].name}><PlatformIcon platform={id} /></li>)}</ul>
+          </div>
+        </div>
+      </section>
+      <section id="how" className="landing-section landing-wide">
+        <span className="eyebrow">HOW IT WORKS</span><h2>From product to post in four steps.</h2>
+        <div className="landing-steps">{steps.map(([Icon, title, note], i) => <article className="panel" key={title}><div className="landing-step"><Icon /><small>0{i + 1}</small></div><h3>{title}</h3><p>{note}</p></article>)}</div>
+      </section>
+      <section id="channels" className="landing-section landing-wide">
+        <span className="eyebrow">SUPPORTED CHANNELS</span><h2>Write for the feed you’re in.</h2><p>X, LinkedIn, and Threads can publish through enabled integrations. Every listed channel includes a one-tap copy pack.</p>
+        <div className="landing-platforms">{platformIds.map((id) => <div className="panel" key={id}><PlatformLabel platform={id} /></div>)}</div>
+      </section>
+      <section className="landing-section landing-wide">
+        <span className="eyebrow">FEATURES</span><h2>Draft, publish, and measure in one workspace.</h2>
+        <div className="channel-grid">{[["Copy packs", "Copy the post, hashtags, and tracked link together."], ["Publishing queue", "Publish now or schedule posts for your connected accounts."], ["Traction dashboard", "See click trends, referrers, top posts, and results by platform."]].map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
+      </section>
+      <section id="pricing" className="landing-section landing-wide">
+        <span className="eyebrow">PLANS</span><h2>Start free. Upgrade when you need more.</h2><p>Pick a plan by how often you generate campaigns and publish posts.</p>
+        <PlanCards cta={(id) => <Button href={id === "beta" ? "/signup" : `/signup?plan=${id}`} variant={id === "beta" ? "contained" : "outlined"}>{id === "beta" ? "Join free" : "Choose plan"}</Button>} />
+      </section>
+      <section className="landing-section landing-wide landing-faq">
+        <span className="eyebrow">FAQ</span><h2>Questions, answered.</h2>
+        {faq.map(([question, answer]) => <Accordion key={question} elevation={0} disableGutters><AccordionSummary expandIcon={<ExpandMoreRounded />}><strong>{question}</strong></AccordionSummary><AccordionDetails>{answer}</AccordionDetails></Accordion>)}
+      </section>
+    </main>
+    <footer className="landing-footer"><div className="landing-wide">{brand}<span>Built for product launches.</span><a href="https://github.com/1155194577/social-promote">View on GitHub</a></div></footer>
+  </div>;
+}
