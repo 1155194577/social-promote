@@ -2,11 +2,11 @@ type ChinesePlatform = "xiaohongshu" | "wechat";
 type ChineseDraft = { hook: string; body: string; hashtags: string[] };
 
 export const chineseGuidance = {
-  xiaohongshu: "用地道、自然的简体中文写小红书笔记。hook 写一句有实际信息的短标题，不用夸张营销套话。body 先说具体场景，再用短段落讲清产品的实际功能/用途；适量使用 1–3 个有意义的 emoji。给出与产品功能或目标人群相关的中文话题标签，不要自称使用过产品。",
-  wechat: "用地道、自然的简体中文写一段适合微信朋友圈或公众号短文开头的分享。hook 写明核心主题，body 用连贯的简短段落说明是什么、解决什么问题与如何使用；不要套用小红书口吻，不堆 emoji 或销售话术。标签作为单独字段给出。",
+  xiaohongshu: "写一篇小红书笔记。标题要像读者会主动搜索的话，例如「讨论了半天，怎么把修改意见留在图上？」（仅示例，不要套用）。正文分成两个短段，先给一个生活或工作场景，再说这个产品的具体用法。加 1–3 个贴切的 emoji 和相关中文话题标签。不要写「最近发现一款很实用的软件」或假装亲测。",
+  wechat: "写一段适合微信朋友圈分享或公众号短文开头的文案。用普通朋友的口吻说明什么情况下用得上、它具体能做什么。先场景后功能，句子短而完整。不要堆 emoji、营销词或公众号套话。话题标签单独输出，不要插进正文。",
 } satisfies Record<ChinesePlatform, string>;
 
-export const chineseGrounding = "只使用给定的产品事实，不要编造功能、价格、使用体验或数据。正文要保留至少一项具体的产品功能或用途（如果描述提供了这些信息），并保留产品名称的原始拼写；描述为空时只写审慎的通用内容。使用简体中文，不用重复的句式、直译套话、占位符或 URL。";
+export const chineseGrounding = "先读懂资料，再用自然的简体中文重新表达，不要逐词翻译。比如，不要写「一个浏览器基于的工具」，要写「在浏览器里就能用」；不要写「在笔记之间建立链接，非常方便」，要结合资料说清怎么关联、什么时候用得上。正文保留至少一项资料中的具体产品功能和产品名称的原始拼写。不要编造功能、价格、体验或数据；描述为空时只写审慎的通用内容。不要重复短句，也不要放占位符或网址。";
 
 export function isChinesePlatform(platform: string): platform is ChinesePlatform {
   return platform === "xiaohongshu" || platform === "wechat";
@@ -16,7 +16,8 @@ export function isQualityChineseDraft(platform: ChinesePlatform, draft: ChineseD
   const text = `${draft.hook}。\n${draft.body}`;
   const han = text.match(/\p{Script=Han}/gu) ?? [];
   if (han.length < 34 || new Set(han).size < 16 || /\[(?:产品|品牌|链接)|\b(?:lorem ipsum|placeholder)\b/i.test(text)) return false;
-  if (platform === "xiaohongshu" && !/\p{Extended_Pictographic}/u.test(text)) return false;
+  if (/浏览器\s*基于|基于的设计|最近发现.{0,8}(?:很实用|非常实用)|非常(?:方便|适合团队合作)/u.test(text)) return false;
+  if (platform === "xiaohongshu" && (!/\p{Extended_Pictographic}/u.test(text) || !draft.body.includes("\n"))) return false;
   if (!draft.hashtags.length) return false;
 
   const normalized = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

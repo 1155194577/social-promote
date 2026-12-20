@@ -79,12 +79,18 @@ async function generate(env: Env, title: string, url: string, description: strin
     goal: goals[preferences.goal], audience: preferences.audience, regions: preferences.regions, tone: tones[preferences.tone],
     frequency: frequencies[preferences.frequency], priorityChannels: preferences.platforms,
   } });
-  const drafts = await requestDrafts(env, platformIds, `Write original product launch copy for every platform listed, tuned to the audience, goal and tone if provided. Keep X hook and body under 185 characters and Threads under 360. For Xiaohongshu and WeChat only, use at least 45 Chinese characters across the hook and body and apply these rules: ${chineseGrounding}`, context, 4500, title);
-  const needsRetry = drafts.filter((draft) => isChinesePlatform(draft.platform) && !isQualityChineseDraft(draft.platform, draft, productName)).map((draft) => draft.platform);
-  if (!needsRetry.length) return drafts;
-  const retry = await requestDrafts(env, needsRetry, `只写下面列出的中文平台，重新写出两种不同风格的营销文案。每个平台的标题和正文合计至少 45 个汉字，保留产品名称原始拼写；不能重复相同的短句或段落。 ${chineseGrounding}`, context, 1600, title);
-  if (retry.some((draft) => isChinesePlatform(draft.platform) && !isQualityChineseDraft(draft.platform, draft, productName))) throw new Error("Chinese draft quality check failed");
-  return drafts.map((original) => retry.find((replacement) => replacement.platform === original.platform) ?? original);
+  const nativeInstruction = `你是为中国读者写产品介绍的中文编辑。标题和正文合计至少 45 个汉字，小红书正文两个短段之间必须用换行隔开。根据目标受众、目标和语气调整用词，不要把投放频率写进正文。 ${chineseGrounding}`;
+  const [others, chinese] = await Promise.all([
+    requestDrafts(env, platformIds.filter((platform) => !isChinesePlatform(platform)), "Write original product launch copy for every platform listed, tuned to the audience, goal and tone if provided. Keep X hook and body under 185 characters and Threads under 360.", context, 3800, title),
+    requestDrafts(env, platformIds.filter(isChinesePlatform), nativeInstruction, context, 1600, title),
+  ]);
+  const failing = (draft: Generated) => isChinesePlatform(draft.platform) && !isQualityChineseDraft(draft.platform, draft, productName);
+  const needsRetry = chinese.filter(failing).map((draft) => draft.platform);
+  const retry = needsRetry.length
+    ? await requestDrafts(env, needsRetry, `请从实际使用场景重新起草，不要用译文式句子、空泛的营销形容词或重复的话。 ${nativeInstruction}`, context, 1600, title)
+    : [];
+  if (retry.some(failing)) throw new Error("Chinese draft quality check failed");
+  return platformIds.map((platform) => retry.find((d) => d.platform === platform) ?? [...others, ...chinese].find((d) => d.platform === platform)!);
 }
 
 export const campaigns = new Hono<App>();
