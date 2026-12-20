@@ -30,8 +30,6 @@ billing.post("/checkout", async (c) => {
   const api = stripe(c.env);
   const customer = user.stripe_customer || (await api.customers.create({ email: user.email, metadata: { user_id: user.id } }, { idempotencyKey: `customer-${user.id}` })).id;
   await c.env.DB.prepare("UPDATE users SET stripe_customer = ? WHERE id = ?").bind(customer, user.id).run();
-  const subscriptions = await api.subscriptions.list({ customer, status: "all", limit: 20 });
-  if (subscriptions.data.some((s) => active(s) || s.status === "unpaid" || s.status === "paused")) throw new HttpError(409, "Manage your existing subscription in the billing portal.");
   try {
     const session = await startCheckout(api.checkout.sessions, customer, plan as Paid, {
       mode: "subscription",
@@ -41,6 +39,11 @@ billing.post("/checkout", async (c) => {
       metadata: { plan: plan as Paid },
       success_url: `${site(c)}/billing?checkout=complete`,
       cancel_url: `${site(c)}/billing`,
+    }, async () => {
+      const subscriptions = await api.subscriptions.list({ customer, status: "all", limit: 20 });
+      if (subscriptions.data.some((s) => active(s) || s.status === "unpaid" || s.status === "paused")) {
+        throw new HttpError(409, "Manage your existing subscription in the billing portal.");
+      }
     });
     return c.json({ mode: "stripe", url: session.url });
   } catch (error) {
