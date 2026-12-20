@@ -50,6 +50,9 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
         if (url.pathname === "/redirect") return Response.redirect("https://mixed.example.com/hidden");
         if (url.pathname === "/private-redirect") return Response.redirect("http://[::1]/");
         if (url.pathname === "/unavailable") return new Response(null, { status: 503 });
+        if (url.pathname === "/charset-header") return new Response(Buffer.from("<meta charset=utf-8><h1>Café</h1>", "latin1"), { headers: { "Content-Type": 'text/html; Charset="windows-1252"' } });
+        if (url.pathname === "/charset-meta") return html(Buffer.from("<meta charset='windows-1252'><h1>Café</h1>", "latin1"));
+        if (url.pathname === "/charset-unknown") return new Response("<meta charset=windows-1252><h1>Café</h1>", { headers: { "Content-Type": "text/html; charset=unknown-label" } });
         if (url.pathname === "/oversized") {
           return html(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(384 * 1024 + 1)); controller.close(); } }));
         }
@@ -128,6 +131,11 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.match(prompts[0].instruction, /untrusted evidence/);
   assert.deepEqual((await send("/brand-dna", 200, { cookie })).payload.brand, brand);
   assert.equal((await send("/brand-dna", 200, { cookie: other })).payload.brand, null);
+
+  for (const path of ["/charset-header", "/charset-meta", "/charset-unknown"]) {
+    await scan(200, { website: site + path, consent: true });
+    assert.deepEqual(prompts.at(-1).data.website.headings, ["Café"], path);
+  }
 
   await scan(400, { website: site + "/unavailable", consent: true });
   const { payload: { brand: fallback } } = await scan(200, { website: site + "/unavailable", consent: true, samples: "Make room for better ideas." });

@@ -41,21 +41,41 @@ export function scanUrl(value: string) {
   return url;
 }
 
-async function readText(response: Response, maxBytes: number) {
+function charset(contentType: string | null) {
+  const match = contentType?.match(/(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]+))/i);
+  return match?.slice(1).find((value) => value !== undefined);
+}
+
+async function htmlCharset(bytes: Uint8Array) {
+  let encoding: string | undefined;
+  const rewriter = new HTMLRewriter().on("meta", { element(element) {
+    encoding ??= element.getAttribute("charset") ??
+      (element.getAttribute("http-equiv")?.toLowerCase() === "content-type" ? charset(element.getAttribute("content")) : undefined);
+  } });
+  const prefix = new TextDecoder().decode(bytes.subarray(0, 1024));
+  await rewriter.transform(new Response(prefix)).arrayBuffer();
+  return encoding;
+}
+
+async function readText(response: Response, maxBytes: number, sniffHtml = false) {
   if (!response.body) return "";
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
   try {
     if (Number(response.headers.get("content-length")) > maxBytes) throw new Error("Response too large");
+    const bytes = new Uint8Array(maxBytes);
+    let size = 0;
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return text + decoder.decode();
+      if (done) break;
+      if (size + value.byteLength > maxBytes) throw new Error("Response too large");
+      bytes.set(value, size);
       size += value.byteLength;
-      if (size > maxBytes) throw new Error("Response too large");
-      text += decoder.decode(value, { stream: true });
     }
+    const data = bytes.subarray(0, size);
+    const encoding = charset(response.headers.get("content-type")) ?? (sniffHtml ? await htmlCharset(data) : undefined);
+    let decoder: TextDecoder;
+    try { decoder = new TextDecoder(encoding); } catch { decoder = new TextDecoder(); }
+    return decoder.decode(data);
   } finally {
     void reader.cancel().catch(() => {});
     reader.releaseLock();
@@ -100,7 +120,7 @@ export async function readPublicPage(initial: URL, deadline: AbortSignal, accept
     const location = redirects.has(response.status) && response.headers.get("location");
     const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (response.ok && (accept === "html" ? ["text/html", "application/xhtml+xml"].includes(contentType ?? "") : contentType === "text/css")) {
-      return { url, body: await readText(response, maxBody) };
+      return { url, body: await readText(response, maxBody, accept === "html") };
     }
     void response.body?.cancel().catch(() => {});
     if (!location) break;
