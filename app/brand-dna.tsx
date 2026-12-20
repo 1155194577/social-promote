@@ -6,6 +6,7 @@ import {
   type BrandDNA, type BrandState,
 } from "../shared/brand-dna";
 import { api, message } from "./api";
+import { parsePalette } from "./brand-palette";
 import { useLanguage } from "./i18n";
 
 const textFields = { tone: "brand.tone", soul: "brand.soul", audience: "onboarding.audience" } as const;
@@ -18,7 +19,7 @@ function BrandEditor({ profile, pending, save }: { profile: BrandDNA; pending: b
   const [lists, setLists] = useState({ themes: profile.themes.join("\n"), phrases: profile.phrases.join("\n"),
     dos: profile.dos.join("\n"), donts: profile.donts.join("\n") });
   const [palette, setPalette] = useState(profile.palette.join(", "));
-  const colors = palette.split(/[\s,]+/).filter(Boolean);
+  const colors = parsePalette(palette);
   const invalidPalette = colors.length > brandPaletteSize || colors.some((color) => !brandHex.test(color));
   const invalidList = (key: keyof typeof lists) => {
     const values = lines(lists[key]);

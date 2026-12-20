@@ -199,7 +199,7 @@
   "brand.donts": "应避免的做法",
   "brand.profile": "你的品牌 DNA 档案",
   "brand.palette": "配色",
-  "brand.paletteHelp": "最多 {count} 个 #RRGGBB 色值，以逗号或空格分隔。",
+  "brand.paletteHelp": "最多 {count} 个 #RRGGBB 色值，以逗号、顿号或空格分隔。",
   "brand.swatches": "品牌色卡",
   "brand.listLimits": "最多 {lines} 行，每行最多 {chars} 个字符。",
   "brand.listHelp": "每行一项。",
