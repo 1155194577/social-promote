@@ -104,7 +104,7 @@ export async function fetchEngagement(platform: SyncPlatform, externalId: string
     case "linkedin": {
       const url = `https://api.linkedin.com/rest/socialActions/${id}`;
       const stats = row(await read(url));
-      snapshot = counts(field(stats.likesSummary, "totalLikes"), field(stats.commentsSummary, "totalFirstLevelComments") ?? field(stats.commentsSummary, "aggregatedTotalComments"));
+      snapshot = counts(field(stats.likesSummary, "totalLikes"), num(field(stats.commentsSummary, "aggregatedTotalComments")) ?? field(stats.commentsSummary, "totalFirstLevelComments"));
       const entries = await optional(url + "/comments?count=15");
       if (entries) thread = list(entries, "elements").map((item) =>
         comment(item.id, item.actor, field(item.message, "text"), Number(field(item.created, "time")) / 1000, item.parentComment));

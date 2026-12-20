@@ -12,3 +12,11 @@ test("X conversation results omit the tracked post but retain replies", async ()
     } : { data: { id: "123", public_metrics: { reply_count: 1 } } }));
   assert.deepEqual(result.comments.map(({ id, parentId }) => ({ id, parentId })), [{ id: "456", parentId: null }]);
 });
+
+test("LinkedIn counts replies when an aggregate comment total is available", async () => {
+  for (const [summary, expected] of [[{ totalFirstLevelComments: 3, aggregatedTotalComments: 8 }, 8], [{ totalFirstLevelComments: 3 }, 3]]) {
+    const result = await fetchEngagement("linkedin", "urn:li:share:123", "fixture", async (url) =>
+      Response.json(url.includes("/comments?") ? { elements: [] } : { commentsSummary: summary }));
+    assert.equal(result.counts.comments, expected);
+  }
+});
