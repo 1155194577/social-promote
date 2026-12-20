@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core";
+import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth";
 
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;
@@ -25,21 +26,26 @@ export async function profile(c: Ctx, user: User) {
   return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user) };
 }
 
-async function session(c: Ctx, id: string, password: string) {
+async function session(c: Ctx, id: string, credential: { password: string } | { googleSub: string }) {
   const value = token();
   const previous = getCookie(c, cookie(c));
   const time = now();
+  const [condition, expected] = "password" in credential ? ["password = ?", credential.password] : ["google_sub = ? AND admin_provisioned = 0", credential.googleSub];
   const [, created] = await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ? OR token_hash = ?").bind(time, previous ? await hash(previous) : ""),
-    c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND password = ?").bind(await hash(value), time + lifetime, id, password),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND ${condition}`).bind(await hash(value), time + lifetime, id, expected),
   ]);
   if (!created.meta.changes) throw new HttpError(401, "Credentials changed. Sign in again.");
   setCookie(c, cookie(c), value, { ...cookieOptions(c), maxAge: lifetime });
 }
 
-async function credentials(c: Ctx) {
+async function limitAuth(c: Ctx) {
   const ip = c.req.header("CF-Connecting-IP") || "local";
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: ip })).success) throw new HttpError(429, "Too many sign-in attempts. Try again in a minute.");
+}
+
+async function credentials(c: Ctx) {
+  await limitAuth(c);
   const { email, password } = await json(c);
   const address = typeof email === "string" ? email.trim().toLowerCase() : "";
   if (address.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new HttpError(400, "Enter a valid email address.");
@@ -48,6 +54,57 @@ async function credentials(c: Ctx) {
 }
 
 export const auth = new Hono<App>();
+auth.get("/google/status", (c) => c.json({ enabled: Boolean(googleConfig(c.env)) }));
+
+auth.get("/google", async (c) => {
+  const config = googleConfig(c.env);
+  if (!config) throw new HttpError(503, "Google sign-in is not configured. Continue with email and password.");
+  await limitAuth(c);
+  const link = c.req.query("link") === "1";
+  const current = link && getCookie(c, cookie(c));
+  if (link && (!current || !/^[\w-]{43}$/.test(current))) throw new HttpError(401, "Sign in before linking a Google account.");
+  return startGoogle(c, config, current ? await hash(current) : "");
+});
+
+auth.get("/google/callback", async (c) => {
+  const config = googleConfig(c.env);
+  if (!config) throw new HttpError(503, "Google sign-in is not configured. Continue with email and password.");
+  const flow = await googleFlow(c, config);
+  c.header("Referrer-Policy", "no-referrer");
+  const finish = (status: string) => c.redirect(`${flow.screen}${flow.plan}${flow.plan ? "&" : "?"}google=${status}`);
+  const code = c.req.query("code");
+  if (!code || c.req.query("error")) return finish("failed");
+  const identity = await googleIdentity(c, config, flow, code).catch(() => null);
+  if (!identity || isAdminEmail(c.env, identity.email)) return finish("failed");
+  const { sub, email } = identity;
+  const db = c.env.DB;
+  if (flow.linkSession) {
+    const current = getCookie(c, cookie(c));
+    if (!current || !same(await hash(current), flow.linkSession)) return finish("failed");
+    const linked = await db.prepare(`UPDATE users SET google_sub = ? WHERE email = ? AND admin_provisioned = 0
+      AND (google_sub IS NULL OR google_sub = ?)
+      AND id = (SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?)
+      AND NOT EXISTS (SELECT 1 FROM users AS other WHERE other.google_sub = ? AND other.id <> users.id)
+      RETURNING id`).bind(sub, email, sub, flow.linkSession, now(), sub).first<{ id: string }>();
+    return finish(linked ? "linked" : "failed");
+  }
+
+  const id = crypto.randomUUID();
+  await db.batch([
+    db.prepare(`INSERT INTO users (id, email, password, credits, google_sub)
+      VALUES (?, ?, '', 0, ?) ON CONFLICT DO NOTHING`).bind(id, email, sub),
+    db.prepare(`INSERT INTO usage (id, user_id, kind, month, credit_delta)
+      SELECT ?, u.id, 'grant', ?, s.value FROM users u CROSS JOIN settings s
+      WHERE u.id = ? AND s.key = 'beta_credits'`).bind(crypto.randomUUID(), month(), id),
+  ]);
+  const user = await db.prepare("SELECT id, email, admin_provisioned FROM users WHERE google_sub = ?")
+    .bind(sub).first<Pick<User, "id" | "email" | "admin_provisioned">>();
+  if (!user) return finish("link_required");
+  if (user.admin_provisioned || isAdminEmail(c.env, user.email)) return finish("failed");
+  await session(c, user.id, { googleSub: sub });
+  return c.redirect(user.id === id ? `/onboarding${flow.plan}` : flow.plan ? `/billing${flow.plan}` : "/");
+});
+
 auth.post("/signup", async (c) => {
   const { address, password } = await credentials(c);
   const db = c.env.DB;
@@ -64,16 +121,16 @@ auth.post("/signup", async (c) => {
     throw error;
   }
   const user = await db.prepare(`SELECT ${userColumns} FROM users u WHERE id = ?`).bind(id).first<User>();
-  await session(c, id, encoded);
+  await session(c, id, { password: encoded });
   return c.json({ user: await profile(c, user!) }, 201);
 });
 
 auth.post("/login", async (c) => {
   const { address, password } = await credentials(c);
   const user = await c.env.DB.prepare(`SELECT ${userColumns}, u.password FROM users u WHERE u.email = ?`).bind(address).first<User & { password: string }>();
-  const encoded = await derivePassword(password, user?.password.split(".")[0] ?? "AAAAAAAAAAAAAAAAAAAAAA");
+  const encoded = await derivePassword(password, user?.password.split(".")[0] || "AAAAAAAAAAAAAAAAAAAAAA");
   if (!user || !same(user.password, encoded)) throw new HttpError(401, "Email or password is incorrect.");
-  await session(c, user.id, user.password);
+  await session(c, user.id, { password: user.password });
   return c.json({ user: await profile(c, user) });
 });
 

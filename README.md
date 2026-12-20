@@ -53,6 +53,7 @@ Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrang
 | `SITE_URL` | Variable | Canonical portal origin used for session security, callbacks, and links. |
 | `ADMIN_EMAILS` | Variable | Comma-separated administrator addresses. The allowlist alone does not grant access; provision each account explicitly. |
 | `LOCAL_FIXTURES` | Local variable | Set to `true` with a `localhost` origin to use sample drafts instead of Workers AI. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Secrets | Google OAuth web application credentials for signing in to SocialPromote. |
 | `STRIPE_SECRET_KEY` | Secret | Stripe test or live secret API key. |
 | `STRIPE_WEBHOOK_SECRET` | Secret | Signing secret for `/api/webhooks/stripe`. |
 | `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_GROWTH` | Secrets | Stripe recurring monthly Price IDs for the three paid plans. |
@@ -62,6 +63,8 @@ Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrang
 | `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET` | Secrets | Threads app with `threads_basic` and `threads_content_publish`. |
 
 Set a Worker secret interactively with `npx wrangler secret put KEY`. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
+
+For **Continue with Google**, create a **Web application** OAuth client in Google Auth Platform, register `https://promote.johnny-co.tech/api/auth/google/callback` as an authorized redirect URI (or `<SITE_URL>/api/auth/google/callback` on another deployment), and add both Google credentials as Wrangler secrets. Until both are set, the app hides the Google button and email/password sign-in still works. Existing users sign in with their password first, then use **Link Google account** in **Preferences** with a Google account matching their verified workspace email. Administrator access remains password-only.
 
 To provision an administrator, ensure the address is already in `ADMIN_EMAILS` and the target D1 migration has been applied. With Bash:
 
