@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Alert, Avatar, Box, Button, Chip, CircularProgress, CssBaseline, IconButton, Stack, TextField, ThemeProvider, createTheme } from "@mui/material";
+import { Alert, Avatar, Box, Button, Chip, CircularProgress, CssBaseline, Divider, IconButton, Stack, TextField, ThemeProvider, createTheme } from "@mui/material";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
@@ -75,15 +75,45 @@ function LinkButton({ href, children, variant = "outlined" }: { href: string; ch
   return <Button component="a" href={href} onClick={(e) => navigate(href, e)} variant={variant} endIcon={<NorthEastRounded />}>{children}</Button>;
 }
 
+function useGoogleEnabled() {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api<{ enabled: boolean }>("/auth/google/status").then((status) => { if (active) setEnabled(status.enabled); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return enabled;
+}
+
+function GoogleButton({ href, children, disabled }: { href: string; children: ReactNode; disabled?: boolean }) {
+  return <Button href={href} variant="outlined" color="inherit" disabled={disabled} startIcon={
+    <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 48 48">
+      <path fill="#4285F4" d="M43.61 24.46c0-1.36-.12-2.66-.34-3.92H24v7.42h11.02c-.48 2.47-1.88 4.57-4 5.98v4.86h6.64c3.88-3.58 5.95-8.85 5.95-14.34z" />
+      <path fill="#34A853" d="M24 44c5.51 0 10.13-1.82 13.66-5.2l-6.64-4.86c-1.84 1.23-4.2 1.95-7.02 1.95-5.33 0-9.85-3.61-11.47-8.46H5.68v5.02C9.18 39.31 16.04 44 24 44z" />
+      <path fill="#FBBC05" d="M12.53 27.43a12 12 0 0 1 0-6.86v-5.02H5.68a20 20 0 0 0 0 16.9l6.85-5.02z" />
+      <path fill="#EA4335" d="M24 12.11c3 0 5.69 1.03 7.81 3.05l5.86-5.86C34.12 5.99 29.5 4 24 4 16.04 4 9.18 8.69 5.68 15.55l6.85 5.02c1.62-4.85 6.14-8.46 11.47-8.46z" />
+    </svg>
+  }>{children}</Button>;
+}
+
 function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: boolean) => void; initialSignup: boolean }) {
   const [signingUp, setSigningUp] = useState(initialSignup);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(location.search).get("google"));
+  const googleEnabled = useGoogleEnabled();
+  const googleQuery = new URLSearchParams({ screen: signingUp ? "signup" : "login" });
+  if (location.pathname !== "/login" && location.pathname !== "/signup") {
+    googleQuery.set("returnTo", location.pathname + location.search + location.hash);
+  }
+  const plan = new URLSearchParams(location.search).get("plan");
+  if (plan) googleQuery.set("plan", plan);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     setBusy(true);
     setError("");
+    setGoogleResult(null);
     try {
       const { user } = await api<{ user: Profile }>(`/auth/${signingUp ? "signup" : "login"}`, "POST", Object.fromEntries(data));
       onLogin(user, signingUp);
@@ -107,15 +137,32 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
         <h2>{signingUp ? "Join the free beta" : "Sign in to your workspace"}</h2>
         <p>{signingUp ? "Start with free credits. No card required." : "Manage your campaigns and see how your posts perform."}</p>
         <Stack spacing={2}>
+          {googleResult === "link_required" && <Alert severity="info">You already have an account with this email. Sign in with your password, then link Google in Preferences.</Alert>}
+          {googleResult === "failed" && <Alert severity="error">Could not sign in with Google. Try again or continue with email and password.</Alert>}
+          {googleEnabled && <>
+            <GoogleButton href={`/api/auth/google?${googleQuery}`} disabled={busy}>Continue with Google</GoogleButton>
+            <Divider>or</Divider>
+          </>}
           <TextField label="Email" name="email" type="email" autoComplete="email" required />
           <TextField label="Password" name="password" type="password" autoComplete={signingUp ? "new-password" : "current-password"} helperText={signingUp ? "At least 12 characters" : undefined} slotProps={{ htmlInput: { minLength: 12, maxLength: 128 } }} required />
           {error && <Alert severity="error">{error}</Alert>}
           <Button disabled={busy} variant="contained" type="submit" endIcon={<NorthEastRounded />}>{busy ? "Please wait…" : signingUp ? "Create my account" : "Sign in"}</Button>
         </Stack>
-        <div className="auth-toggle">{signingUp ? "Already have an account?" : "New to SocialPromote?"} <Button size="small" onClick={() => { setSigningUp(!signingUp); setError(""); }}>{signingUp ? "Sign in" : "Join the beta"}</Button></div>
+        <div className="auth-toggle">{signingUp ? "Already have an account?" : "New to SocialPromote?"} <Button size="small" onClick={() => { setSigningUp(!signingUp); setError(""); setGoogleResult(null); }}>{signingUp ? "Sign in" : "Join the beta"}</Button></div>
       </form>
     </section>
   </main>;
+}
+
+function GoogleLink() {
+  const enabled = useGoogleEnabled();
+  const result = new URLSearchParams(location.search).get("google");
+  if (!enabled) return null;
+  return <Stack className="panel setup-panel" spacing={2} alignItems="flex-start" sx={{ mt: 2 }}>
+    {result === "linked" && <Alert severity="success">Google account linked.</Alert>}
+    {result === "failed" && <Alert severity="error">Could not link Google. Use a Google account with your workspace email that is not already linked elsewhere.</Alert>}
+    <GoogleButton href="/api/auth/google?link=1">Link Google account</GoogleButton>
+  </Stack>;
 }
 
 function Overview({ user }: { user: Profile }) {
@@ -212,7 +259,7 @@ function App() {
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
-          path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} /> :
+          path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}
       </Box>
