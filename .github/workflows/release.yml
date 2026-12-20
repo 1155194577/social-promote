@@ -66,7 +66,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              gh release edit "$TAG" --draft=false
+            fi
             exit 0
           fi
           args=()
