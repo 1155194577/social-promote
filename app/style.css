@@ -57,7 +57,8 @@ button, input { font: inherit; }
 [role=tabpanel] { min-width: 0; }
 [role=tabpanel] > .form-note { margin-top: 10px; }
 .setup-panel { max-width: 680px; }
-.setup-channels { border: 1px solid #e6e8f1; border-radius: 10px; padding: 6px 12px; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+.setup-channels { border: 1px solid #e6e8f1; border-radius: 10px; padding: 6px 12px; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.setup-channels .MuiFormControlLabel-root { margin: 0; }
 .setup-channels legend { padding-inline: 5px; font-weight: 650; }
 .studio .MuiTabs-root { min-width: 0; }
 .wrap-any { overflow-wrap: anywhere; }
