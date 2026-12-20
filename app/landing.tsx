@@ -19,7 +19,7 @@ const steps = [
 ] as const;
 
 const faq = [
-  ["What do I get in the free beta?", "You get starter credits when you sign up, with no card required. One beta credit pays for a campaign with all 12 drafts or a post added to the publishing queue."],
+  ["What do I get in the free beta?", "You get starter credits when you sign up, with no card required. One beta credit pays for a campaign with all 12 drafts, a studio video export, or a post added to the publishing queue."],
   ["Does it post automatically on every channel?", "No. Automatic text publishing works with connected X, LinkedIn, and Threads accounts when the portal operator has enabled those integrations. Every channel has a copy pack you can review and publish yourself."],
   ["How does link tracking work?", "Each draft gets a unique short link. A visit to that link counts as a click and redirects to your product with UTM tags. Traction shows clicks, not impressions or conversions."],
   ["How do paid plans work?", "Paid plans have higher monthly generation and publishing limits and are managed through Stripe when billing is enabled. If billing is in demo mode, checkout does not take a payment."],
@@ -35,7 +35,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
   const cta = credits === 0 ? "Join the free beta" : `Join the free beta — ${credits} credits`;
   return <div className="landing">
     <header className="landing-header"><div className="landing-wide">
-      {brand}<nav aria-label="Product"><a href="#how">How it works</a><a href="#channels">Channels</a><a href="#pricing">Pricing</a></nav>
+      {brand}<nav aria-label="Product"><a href="#how">How it works</a><a href="#studio">3D Studio</a><a href="#channels">Channels</a><a href="#pricing">Pricing</a></nav>
       <Stack direction="row" gap={1}><Button href="/login">Sign in</Button><Button href="/signup" variant="contained">Join the beta</Button></Stack>
     </div></header>
     <main>
@@ -55,6 +55,15 @@ export function Landing({ brand }: { brand: ReactNode }) {
           </div>
         </div>
       </section>
+      <section id="studio" className="landing-section landing-wide">
+        <div className="landing-studio panel">
+          <div><span className="eyebrow">PRODUCT CREATIVE · LIVE LIGHTING</span><h2>3D Product Turntable Studio</h2>
+            <p>Upload a GLB, GLTF, STL, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
+            <Button variant="contained" href="/studio" endIcon={<NorthEastRounded />}>Open 3D Studio</Button>
+          </div>
+          <div className="landing-studio-art" aria-hidden="true"><div /><span /><small>360° / STUDIO LIGHTING</small></div>
+        </div>
+      </section>
       <section id="how" className="landing-section landing-wide">
         <span className="eyebrow">HOW IT WORKS</span><h2>From product to post in four steps.</h2>
         <div className="landing-steps">{steps.map(([Icon, title, note], i) => <article className="panel" key={title}><div className="landing-step"><Icon /><small>0{i + 1}</small></div><h3>{title}</h3><p>{note}</p></article>)}</div>
@@ -65,7 +74,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       </section>
       <section className="landing-section landing-wide">
         <span className="eyebrow">FEATURES</span><h2>Draft, publish, and measure in one workspace.</h2>
-        <div className="channel-grid">{[["Copy packs", "Copy the post, hashtags, and tracked link together."], ["Publishing queue", "Publish now or schedule posts for your connected accounts."], ["Traction dashboard", "See click trends, referrers, top posts, and results by platform."]].map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
+        <div className="channel-grid">{[["Copy packs", "Copy the post, hashtags, and tracked link together."], ["Publishing queue", "Publish now or schedule posts for your connected accounts."], ["Traction dashboard", "See click trends, referrers, top posts, and results by platform."], ["3D Turntable Studio", "Light your product, frame it for your feed, and attach a promo video to a campaign."]].map(([title, note]) => <article className="panel" key={title}><h3>{title}</h3><p>{note}</p></article>)}</div>
       </section>
       <section id="pricing" className="landing-section landing-wide">
         <span className="eyebrow">PLANS</span><h2>Start free. Upgrade when you need more.</h2><p>Pick a plan by how often you generate campaigns and publish posts.</p>

@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { lazy, StrictMode, Suspense, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Alert, Avatar, Box, Button, Chip, CircularProgress, CssBaseline, Divider, IconButton, Stack, TextField, ThemeProvider, createTheme } from "@mui/material";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
@@ -15,6 +15,7 @@ import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
+import ViewInArOutlined from "@mui/icons-material/ViewInArOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { ConnectAgent } from "./connect-agent";
@@ -22,7 +23,10 @@ import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
 import { PlatformLabel } from "./platform-icon";
+import { StudioShare } from "./studio-share";
 import "./style.css";
+
+const Studio = lazy(() => import("./studio").then(({ Studio }) => ({ default: Studio })));
 
 const theme = createTheme({
   palette: {
@@ -45,6 +49,7 @@ const theme = createTheme({
 const sections = [
   { path: "/", label: "Overview", icon: SpaceDashboardOutlined },
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
+  { path: "/studio", label: "3D Studio", icon: ViewInArOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
   { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
@@ -167,9 +172,10 @@ function Overview({ user }: { user: Profile }) {
       <div><span className="kicker"><AutoAwesomeOutlined fontSize="small" /> CAMPAIGN STUDIO</span><h2>Ready to launch?</h2><p>Create native drafts for 12 social channels, each with its own tracked link. Review the copy before sharing.</p><LinkButton href="/campaigns" variant="contained">Create a campaign</LinkButton></div>
       <div className="launch-orbit" aria-hidden="true"><CampaignOutlined sx={{ fontSize: 84 }} /></div>
     </section>
+    <section className="panel overview-tract"><div><h2>3D Product Turntable Studio</h2><p>Shape a three-point light rig around your product, then record a shareable promo.</p></div><LinkButton href="/studio">Open 3D Studio</LinkButton></section>
     <div className="stats-grid">
       <div className="tile"><BoltRounded className="stat-icon" /><div className="stat-label">Beta credits</div><strong>{user.credits}</strong><small>{user.plan === "beta" ? "1 credit per generation or queued post" : "Paid plans use included monthly allowances"}</small></div>
-      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Campaigns generated" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
+      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Campaigns & studio exports" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
     </div>
     <section className="panel overview-tract"><div><h2>How are your links doing?</h2><p>Open Traction for clicks, referrers, and the posts bringing in traffic.</p></div><LinkButton href="/traction">See traction</LinkButton></section>
   </>;
@@ -217,6 +223,8 @@ function App() {
     try { await api("/auth/logout", "POST"); setUser(null); navigate("/"); }
     catch (error) { setError(message(error)); }
   }
+  const shareCode = path === "/studio" && new URLSearchParams(location.search).get("asset");
+  if (shareCode) return <StudioShare key={shareCode} code={shareCode} />;
   if (loading) return <div className="full-spinner"><CircularProgress aria-label="Checking session" /></div>;
   if (!user && error) return <div className="full-spinner"><Alert severity="error" action={<Button onClick={() => { setError(""); setLoading(true); setAuthVersion((n) => n + 1); }}>Retry</Button>}>{error}</Alert></div>;
   if (!user && path === "/") return <Landing brand={<Brand />} />;
@@ -249,6 +257,7 @@ function App() {
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+          path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
