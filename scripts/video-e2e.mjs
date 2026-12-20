@@ -22,12 +22,13 @@ try {
   assert.ok(before.credits >= 3, "Video E2E needs at least three starter credits.");
   assert.equal((await generate({ preset: "4:3", pitch: "A short promo" })).status(), 400);
   assert.equal((await generate({ preset: "1:1" })).status(), 400);
+  assert.equal((await generate({ preset: "1:1", url: `https://example.com/?q=${"x".repeat(180)}` })).status(), 400);
   assert.equal((await profile()).credits, before.credits);
 
   await page.goto("/");
   await page.getByRole("link", { name: "Video Studio" }).click();
   await page.getByRole("heading", { name: "Video Studio", exact: true }).waitFor();
-  await page.getByLabel("Product URL").fill("https://example.com/northstar");
+  await page.getByLabel("Product URL").fill("https://example.com/northstar?item=42&variant=blue#details");
   await page.getByLabel("Product name (optional)").fill("Northstar Notes");
   await page.getByLabel("Product pitch").fill("Organize team decisions in one place.");
   await page.getByRole("combobox", { name: "Aspect ratio" }).click();
@@ -56,7 +57,7 @@ try {
   }
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await slider.press("End");
-  await preview.getByText("example.com/northstar", { exact: true }).waitFor();
+  await preview.getByText("example.com/northstar?item=42&variant=blue#details", { exact: true }).waitFor({ timeout: 5000 });
   await page.getByRole("button", { name: "Pitch", exact: true }).click();
   await preview.getByText("Organize team decisions in one place.").waitFor();
   const edited = "From <ideas> & action to decisions";
@@ -79,6 +80,7 @@ try {
   const source = strFromU8(files["index.html"]);
   assert.match(source, /data-composition-id="promo" data-start="0" data-duration="12" data-width="1920" data-height="1080"/);
   assert.match(source, /From &lt;ideas&gt; &amp; action to decisions/);
+  assert.match(source, /example\.com\/northstar\?item=42&amp;variant=blue#details/);
   assert.match(source, /#071e1a/);
   assert.match(strFromU8(files["README.txt"]), /npx hyperframes render --output promo\.mp4/);
   const after = await profile();

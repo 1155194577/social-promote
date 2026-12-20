@@ -20,9 +20,12 @@ videos.post("/", async (c) => {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".")) throw new Error();
       hostname = url.hostname.replace(/^www\./, "");
-      destination = (hostname + (url.pathname === "/" ? "" : url.pathname)).slice(0, copyLimit);
+      destination = url.host + (url.pathname === "/" ? "" : url.pathname) + url.search + url.hash;
     } catch {
       throw new HttpError(400, "Enter a public HTTPS product URL.");
+    }
+    if (destination.length > copyLimit) {
+      throw new HttpError(400, `Use a product URL with at most ${copyLimit} characters after https:// so it fits in the video.`);
     }
   }
   if (!hostname && !pitch) throw new HttpError(400, "Enter a product URL or a pitch.");
