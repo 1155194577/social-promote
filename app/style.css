@@ -30,6 +30,8 @@ button, input { font: inherit; }
 .nav-toggle.MuiIconButton-root, .nav-scrim { display: none; }
 .content { max-width: 1350px; margin-inline: auto; padding: 32px clamp(20px, 4vw, 54px) 48px; }
 .page-heading { margin-bottom: 25px; }
+.page-heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.page-heading-actions { flex-shrink: 0; }
 .page-heading h1 { font-size: clamp(32px, 5vw, 45px); letter-spacing: -.048em; line-height: 1.14; margin: 6px 0 8px; }
 .page-heading p, .panel p { color: #59647b; }
 .launch-card { position: relative; isolation: isolate; overflow: hidden; min-height: 246px; background: linear-gradient(112deg, #302166, #5137b3 75%, #674ad4); color: white; padding: clamp(24px, 4vw, 39px); border-radius: 19px; display: flex; align-items: center; }

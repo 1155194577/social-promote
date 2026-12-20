@@ -101,6 +101,20 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
   const csv = await (await check("/api/traction/export.csv", { cookie: owner }, 200)).text();
   assert.match(csv, /"JP","Tokyo","Tokyo","source\.example","Mobile","Android","Chrome","0","1"/);
   assert.doesNotMatch(csv, /secret=omit|sp_click/);
+  await check("/api/traction/export.pdf", {}, 401);
+  const pdfResponse = await check("/api/traction/export.pdf", { cookie: owner }, 200);
+  assert.equal(pdfResponse.headers.get("content-type"), "application/pdf");
+  assert.equal(pdfResponse.headers.get("content-disposition"), 'attachment; filename="traction-report.pdf"');
+  const pdfText = Buffer.from(await pdfResponse.arrayBuffer()).toString("latin1");
+  assert.ok(pdfText.startsWith("%PDF-1.4\n"));
+  assert.ok(pdfText.trimEnd().endsWith("%%EOF"));
+  assert.match(pdfText, /owner@example\.com/);
+  assert.match(pdfText, /Japan/);
+  assert.match(pdfText, /Brazil/);
+  assert.match(pdfText, /source\.example/);
+  assert.match(pdfText, /Experiment/);
+  const otherPdfText = Buffer.from(await (await check("/api/traction/export.pdf", { cookie: other }, 200)).arrayBuffer()).toString("latin1");
+  assert.doesNotMatch(otherPdfText, /source\.example|owner@example\.com/);
   assert.equal((await json("/api/traction", { cookie: other }, 200)).clicks, 0);
 
   const manualEntry = await json("/api/engagement", { cookie: owner, data: { postId: manual.id, likes: 3, author: "Sam", comment: "Manual note" } }, 201);
