@@ -124,7 +124,7 @@ redirects.post("/conversion", async (c) => {
 async function trackRedirect(c: Ctx) {
   const repost = c.req.param("repostId");
   const code = repost ?? c.req.param("code");
-  if (!(repost ? /^[a-f0-9-]{36}$/ : /^[\w-]{12}$/).test(code)) return c.text("Link not found.", 404);
+  if (!code || !(repost ? /^[a-f0-9-]{36}$/ : /^[\w-]{12}$/).test(code)) return c.text("Link not found.", 404);
   const db = c.env.DB;
   const source = repost ? db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, q.variant
     FROM queue q JOIN posts p ON p.id = q.post_id JOIN campaigns c ON c.id = p.campaign_id
