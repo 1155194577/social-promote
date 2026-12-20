@@ -242,8 +242,22 @@ test("Worker E2E: upload, isolation, ranged download and publishing with attache
   await patch("post", asset.id);
   await check("/fixture/connections", 204);
   const scheduledAt = new Date(Date.now() + 120_000).toISOString();
-  const queue = (postId, assetId) => check("/api/social/queue", 202, { cookie: owner, json: { postId, assetId, scheduledAt } });
+  const queue = (postId, assetId, status = 202) => check("/api/social/queue", status, { cookie: owner, json: { postId, assetId, scheduledAt } });
   await check("/api/social/queue", 404, { cookie: owner, json: { postId: "post", assetId: "missing", scheduledAt } });
+  const { asset: webm } = await (await check("/api/assets", 201, { cookie: owner, body: form(clip, "clip.webm", "video/webm") })).json();
+  const { asset: webp } = await (await check("/api/assets", 201, { cookie: owner, body: form(photo, "photo.webp", "image/webp") })).json();
+  const { asset: oversizedImage } = await (await check("/api/assets", 201, {
+    cookie: owner, body: form(new Uint8Array(5 * 1024 * 1024 + 1), "large.png", "image/png"),
+  })).json();
+  await patch("post", webm.id);
+  assert.match((await (await queue("post", undefined, 400)).json()).error, /video\/webm.*Threads/);
+  assert.match((await (await queue("linkedin", webp.id, 400)).json()).error, /image\/webp.*LinkedIn/);
+  assert.match((await (await queue("x", oversizedImage.id, 400)).json()).error, /X images must be 5 MB or smaller/);
+  assert.match((await (await queue("x", html.id, 400)).json()).error, /text\/html.*X/);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = 'owner' AND kind = 'publishing'").first()).n, 0);
+  assert.equal((await db.prepare("SELECT credits FROM users WHERE id = 'owner'").first()).credits, 10);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM queue").first()).n, 0);
+  await patch("post", asset.id);
   await queue("post");
   await queue("x", asset.id);
   await queue("linkedin", image.id);

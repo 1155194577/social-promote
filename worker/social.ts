@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { canPreviewAsset, type Asset } from "../shared/assets.ts";
-import { platformIds, type Platform } from "../shared/catalog.ts";
+import type { Asset } from "../shared/assets.ts";
+import { platformIds, platforms, type Platform } from "../shared/catalog.ts";
 import { alternate, draft, findPost, type Post } from "./campaigns.ts";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core.ts";
 import { pendingPage, recentActivity } from "./queue-list.ts";
@@ -18,6 +18,23 @@ const providers: Record<Provider, Config> = {
   linkedin: { authorize: "https://www.linkedin.com/oauth/v2/authorization", exchange: "https://www.linkedin.com/oauth/v2/accessToken", scope: "openid profile w_member_social" },
   threads: { authorize: "https://threads.net/oauth/authorize", exchange: "https://graph.threads.net/oauth/access_token", scope: "threads_basic,threads_content_publish" },
 };
+
+const mediaTypes: Record<Provider, readonly string[]> = {
+  threads: ["video/mp4", "video/quicktime", "image/jpeg", "image/png"],
+  linkedin: ["video/mp4", "image/jpeg", "image/png", "image/gif"],
+  x: ["video/mp4", "video/quicktime", "image/jpeg", "image/png", "image/webp", "image/gif"],
+};
+const maxXImageBytes = 5 * 1024 * 1024;
+
+function publishingMediaError(platform: Provider, asset: Pick<Asset, "mime_type" | "size_bytes"> | null | undefined) {
+  if (!asset) return;
+  if (!mediaTypes[platform].includes(asset.mime_type)) {
+    return `${asset.mime_type} is not supported for automatic publishing on ${platforms[platform].name}. Replace or detach the file, or publish it manually.`;
+  }
+  if (platform === "x" && asset.mime_type.startsWith("image/") && asset.size_bytes > maxXImageBytes) {
+    return "X images must be 5 MB or smaller. Replace or detach the image before publishing.";
+  }
+}
 
 function configuration(env: Env, platform: Platform) {
   if (!Object.hasOwn(providers, platform) || !env.SOCIAL_TOKEN_KEY) return null;
@@ -213,13 +230,13 @@ export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   const post = await findPost(db, data.postId, user.id);
   if (!post) throw new HttpError(404, "Post not found.");
   const asset = data.assetId === undefined ? undefined : await requireAsset(db, data.assetId, user.id);
-  const currentAsset = asset === undefined && post.asset_id ? await findAsset(db, post.asset_id, user.id) : asset;
-  if (currentAsset && (currentAsset.category === "video" || currentAsset.category === "image") && !canPreviewAsset(currentAsset.mime_type)) {
-    throw new HttpError(400, "This media format cannot be published automatically. Use a different file or download it and publish manually.");
-  }
   const variant = data.variant ?? "A";
   if (variant !== "A" && (variant !== "B" || !await alternate(db, post))) throw new HttpError(400, "Variant not found.");
-  if (!configuration(c.env, post.platform)) throw new HttpError(409, "Use the copy pack to publish this channel.");
+  const config = configuration(c.env, post.platform);
+  if (!config) throw new HttpError(409, "Use the copy pack to publish this channel.");
+  const currentAsset = asset === undefined && post.asset_id ? await findAsset(db, post.asset_id, user.id) : asset;
+  const mediaError = publishingMediaError(config.provider, currentAsset);
+  if (mediaError) throw new HttpError(400, mediaError);
   const connection = await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ?").bind(user.id, post.platform).first<Connection>();
   if (!connection) throw new HttpError(409, "Connect this account before publishing.");
   if (needsRefresh(connection.expires_at, timestamp, now())) {
@@ -337,9 +354,7 @@ async function uploadLinkedIn(db: D1Database, author: string, access: string, me
   return asset;
 }
 
-async function publish(db: D1Database, platform: Provider, account: string, access: string, text: string, asset: Asset | null, previousId: string | null) {
-  const media = asset && (asset.category === "video" || asset.category === "image") ? asset : null;
-  if (media && !canPreviewAsset(media.mime_type)) throw new Error("Unsupported publishing media type");
+async function publish(db: D1Database, platform: Provider, account: string, access: string, text: string, media: Asset | null, previousId: string | null) {
   if (platform === "x") {
     const mediaId = media && await uploadX(db, access, media, previousId);
     const data = await (await request("https://api.x.com/2/tweets", {
@@ -409,6 +424,11 @@ async function processJob(env: Env, id: string) {
     const asset = post.asset_id ? await findAsset(db, post.asset_id, job.user_id) : null;
     const origin = new URL(env.SITE_URL).origin;
     if (post.asset_id && !asset) throw new Error("The attached asset is unavailable");
+    const mediaError = publishingMediaError(config.provider, asset);
+    if (mediaError) {
+      error = mediaError;
+      throw new Error(error);
+    }
     const key = asset && `${asset.id}:`;
     const previousId = key && job.media_ref?.startsWith(key) ? job.media_ref.slice(key.length) : null;
     if (job.media_ref && !asset) {
