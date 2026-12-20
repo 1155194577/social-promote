@@ -3,6 +3,7 @@ import { platformIds, type Platform } from "../shared/catalog.ts";
 import { hash, HttpError, json, token, type App, type Ctx } from "./core.ts";
 import { readRequestText } from "./request-body.ts";
 import { availableRepostLink } from "./repost-links.ts";
+import { renderTractionReportPdf } from "./report-pdf.ts";
 
 export async function traction(db: D1Database, owner?: string) {
   const filter = owner ? " WHERE c.user_id = ?" : "";
@@ -74,6 +75,43 @@ analytics.get("/export.csv", (c) => {
     },
   });
   return c.body(stream, 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="traction.csv"' });
+});
+
+analytics.get("/export.pdf", async (c) => {
+  const user = c.get("user");
+  const [summary, eng] = await Promise.all([
+    traction(c.env.DB, user.id),
+    c.env.DB.prepare(`SELECT SUM(s.likes) AS likes, SUM(s.comments) AS comments, SUM(s.shares) AS shares,
+      SUM(s.views) AS views, COUNT(*) AS publications
+      FROM publications s JOIN posts p ON p.id = s.post_id JOIN campaigns c ON c.id = p.campaign_id
+      WHERE c.user_id = ?`).bind(user.id).first<Record<string, unknown>>(),
+  ]);
+  const metric = (value: unknown) => value === null || value === undefined ? null : Number(value);
+  const pdf = renderTractionReportPdf({
+    accountEmail: user.email,
+    generatedAt: new Date().toISOString(),
+    campaigns: summary.campaigns,
+    clicks: summary.clicks,
+    visitors: summary.visitors,
+    repeats: summary.repeats,
+    conversions: summary.conversions,
+    timeline: summary.timeline as { date: string; clicks: number }[],
+    platforms: summary.platforms as { platform: string; clicks: number }[],
+    countries: summary.countries as { label: string; clicks: number }[],
+    devices: summary.devices as { label: string; clicks: number }[],
+    systems: summary.systems as { label: string; clicks: number }[],
+    browsers: summary.browsers as { label: string; clicks: number }[],
+    referrers: summary.referrers as { referrer: string; clicks: number }[],
+    posts: summary.posts as { title: string; hook: string; platform: string; variant: string; clicks: number }[],
+    engagement: {
+      likes: metric(eng?.likes),
+      comments: metric(eng?.comments),
+      shares: metric(eng?.shares),
+      views: metric(eng?.views),
+      publications: Number(eng?.publications ?? 0),
+    },
+  });
+  return c.body(pdf, 200, { "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="traction-report.pdf"' });
 });
 
 analytics.post("/conversion-key", async (c) => {

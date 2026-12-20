@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, MenuItem, Stack, Tab, Tabs, TextField, Tooltip } from "@mui/material";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
+import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
+import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { canPreviewAsset, type Asset } from "../shared/assets";
@@ -14,8 +16,13 @@ import { PostAsset } from "./assets";
 import { useLanguage } from "./i18n";
 import { PlatformLabel } from "./platform-icon";
 
-export function Heading({ label, title, children }: { label: string; title: string; children: ReactNode }) {
-  return <div className="page-heading"><span className="eyebrow">{label}</span><h1>{title}</h1><p>{children}</p></div>;
+export function Heading({ label, title, children, actions }: { label: string; title: string; children: ReactNode; actions?: ReactNode }) {
+  return <div className="page-heading">
+    <div className="page-heading-row">
+      <div><span className="eyebrow">{label}</span><h1>{title}</h1><p>{children}</p></div>
+      {actions && <Stack direction="row" flexWrap="wrap" gap={1} className="page-heading-actions">{actions}</Stack>}
+    </div>
+  </div>;
 }
 
 export function useLoad<T>(path: string, interval?: number) {
@@ -424,7 +431,15 @@ export function Traction() {
   const counts = dates.map((day) => buckets?.find(({ date }) => date === day)?.clicks ?? 0);
   const max = Math.max(...counts, 1);
   return <>
-    <Heading label={t("traction.analytics")} title={t("nav.traction")}>{t("traction.description")}</Heading>
+    <Heading
+      label={t("traction.analytics")}
+      title={t("nav.traction")}
+      actions={<>
+        <Button onClick={refresh} startIcon={<RefreshRounded />} variant="outlined">{t("traction.refresh")}</Button>
+        <Button href="/api/traction/export.csv" download="traction.csv" startIcon={<DownloadOutlined />} variant="outlined">{t("traction.exportCsv")}</Button>
+        <Button href="/api/traction/export.pdf" download="traction-report.pdf" startIcon={<PictureAsPdfOutlined />} variant="contained">{t("traction.exportPdf")}</Button>
+      </>}
+    >{t("traction.description")}</Heading>
     {error && <Alert severity="error">{error}</Alert>}
     {!data ? (!error && loading) : <>
       <div className="stats-grid">
@@ -433,7 +448,7 @@ export function Traction() {
         <div className="tile"><div className="stat-label">Conversions</div><strong>{nfmt(data.conversions)}</strong><small>Pixel or webhook events</small></div>
       </div>
       <div className="rail">
-        <section className="panel"><div className="section-head"><div><h2>Clicks over time</h2><p>{hourly ? "Last 24 hours" : "Last 14 days"} · UTC · refreshes automatically</p></div><Stack direction="row" flexWrap="wrap"><Button onClick={refresh} startIcon={<RefreshRounded />}>Refresh</Button><Button href="/api/traction/export.csv" download>Export CSV</Button></Stack></div>
+        <section className="panel"><div className="section-head"><div><h2>Clicks over time</h2><p>{hourly ? "Last 24 hours" : "Last 14 days"} · UTC · refreshes automatically</p></div></div>
           <Tabs aria-label="Traction interval" value={hourly ? 1 : 0} onChange={(_, value) => setHourly(value === 1)}><Tab label="Daily" /><Tab label="Hourly" /></Tabs>
           <Box className="trend" sx={hourly ? { gridTemplateColumns: "repeat(24, minmax(0, 1fr))", gap: { xs: "2px", sm: "4px" } } : undefined} role="img" aria-label={dates.map((day, i) => `${day}: ${counts[i]} clicks`).join("; ")}>{dates.map((day, i) =>
             <Tooltip key={day} title={`${day}: ${counts[i]} clicks`}><Box className="trend-cell"><Box className="trend-bar" sx={{ height: Math.max(2, counts[i] / max * 132) }} /><small>{hourly ? i % 3 === 0 ? day.slice(11, 13) : "\u00a0" : day.slice(8)}</small></Box></Tooltip>
