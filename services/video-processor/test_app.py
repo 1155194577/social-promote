@@ -204,6 +204,30 @@ class VideoProcessorTest(unittest.TestCase):
         self.assertEqual(self.upload("process", {"removeSilence": "maybe"}).status_code, 422)
         self.assertEqual(self.upload("process", media=b"invalid").status_code, 422)
 
+    def test_portrait_preserves_display_proportions_for_anamorphic_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "anamorphic.mp4"
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                "color=c=black:s=320x180:r=12,drawbox=x=152:y=74:w=16:h=32:color=white:t=fill,setsar=2/1",
+                "-t", "0.5", "-c:v", "libx264", str(source),
+            ], check=True)
+            response = self.upload("process", {"reframe916": "true"}, media=source.read_bytes())
+            self.assertEqual(response.status_code, 200, response.text[:200])
+            output = Path(directory) / "portrait.mp4"
+            output.write_bytes(response.content)
+            frame = subprocess.check_output([
+                "ffmpeg", "-nostdin", "-v", "error", "-i", str(output),
+                "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+            ])
+        self.assertEqual(len(frame), 1080 * 1920)
+        row = frame[960 * 1080:961 * 1080]
+        column = frame[540::1080]
+        box_width = sum(value > 128 for value in row)
+        box_height = sum(value > 128 for value in column)
+        self.assertGreater(box_height, 300)
+        self.assertAlmostEqual(box_width, box_height, delta=4)
+
     def test_failed_silence_removal_reports_error_and_cleans_up(self):
         original = app.run_tool
         job_paths = []

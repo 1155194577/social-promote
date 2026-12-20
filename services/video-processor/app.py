@@ -375,8 +375,8 @@ async def process_video(source, fields):
         if not metadata["hasVideo"]:
             raise HTTPException(422, "Silence removal produced no video.")
 
-    filters = ["scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1"
-               if portrait else "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
+    filters = ["scale=trunc(iw*sar/2)*2:ih", "setsar=1", "scale=1080:1920:force_original_aspect_ratio=increase",
+               "crop=1080:1920", "setsar=1"] if portrait else ["pad=ceil(iw/2)*2:ceil(ih/2)*2"]
     if burn:
         captions = await captions_for(source, metadata)
         if captions["srt"]:
