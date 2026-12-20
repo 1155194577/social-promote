@@ -294,6 +294,13 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   const { rule } = await (await call(`${evergreen}/x`, 200, { method: "PUT", data: ruleData })).json();
   const { windows } = await (await call(evergreen, 200)).json();
   assert.equal(windows.x[0].basis, "history");
+  const creditsBeforeRepost = (await (await call("/api/auth/me", 200)).json()).user.credits;
+  await call("/api/cron", 200, { authorization: "Bearer test-cron-secret" });
+  assert.deepEqual((await (await call("/api/social/queue", 200)).json()).queue, []);
+  assert.equal((await (await call("/api/auth/me", 200)).json()).user.credits, creditsBeforeRepost);
+  assert.match((await (await call(evergreen, 200)).json()).rules[0].reason, /video\/webm.*X/);
+  await call(`/api/campaigns/posts/${post.id}/asset`, 200, { method: "PATCH", data: { assetId: null } });
+  await call(`${evergreen}/x`, 200, { method: "PUT", data: ruleData });
   await call("/api/cron", 200, { authorization: "Bearer test-cron-secret" });
   const queued = (await (await call("/api/social/queue", 200)).json()).queue.find(({ hook }) => hook === "Another way to try C# Toolkit");
   assert.equal(queued.status, "queued");

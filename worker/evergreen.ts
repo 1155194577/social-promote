@@ -6,7 +6,7 @@ import { alternate, type Post } from "./campaigns.ts";
 import { charge, HttpError, int, json, now, summary, useDraftFixtures, type App, type Ctx, type Env, type User } from "./core.ts";
 import { deskCompletion } from "./desk-ai.ts";
 import { nextPostingWindow, postingWindows } from "./repost-windows.ts";
-import { publishingAccount } from "./social.ts";
+import { publishingAccount, publishingAttachment } from "./social.ts";
 
 type ActiveRule = EvergreenRule & { campaign_id: string; user_id: string; title: string; description: string };
 type Variant = "A" | "B";
@@ -76,6 +76,8 @@ async function evaluate(env: Env, rule: ActiveRule, lease: number) {
     throw error;
   });
   if (typeof account === "string") return reason(account);
+  const { error: mediaError } = await publishingAttachment(db, account.platform, post.asset_id, rule.user_id);
+  if (mediaError) return reason(mediaError);
   const user = await db.prepare("SELECT * FROM users WHERE id = ?").bind(rule.user_id).first<User>();
   if (!user) return;
   const budget = await summary(db, user);

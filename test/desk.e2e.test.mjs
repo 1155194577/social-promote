@@ -34,10 +34,12 @@ test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergree
           INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = '${job}' AND status = 'published';`]);
     },
   } : await localWorker(t);
-  const call = async (path, { method = "GET", data, cookie, origin = base, status = 200 } = {}) => {
+  const call = async (path, { method = "GET", data, form, cookie, origin = base, status = 200 } = {}) => {
+    const multipart = form && new Request(base, { method, body: form });
     const response = await request(base + path, {
-      method, redirect: "manual", headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(data ? { "Content-Type": "application/json" } : {}) },
-      body: data && JSON.stringify(data),
+      method, redirect: "manual", headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}),
+        ...(multipart ? { "Content-Type": multipart.headers.get("Content-Type") } : data ? { "Content-Type": "application/json" } : {}) },
+      body: multipart ? await multipart.arrayBuffer() : data && JSON.stringify(data),
     });
     assert.equal(response.status, status, `${method} ${path}: ${response.status === status ? "" : await response.clone().text()}`);
     return response;
@@ -167,6 +169,17 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   assert.equal(Object.keys(windows).length, 12);
   assert.deepEqual(windows.x[0], { hour: 3, basis: "history" });
   const beforeRepost = await credits(call, cookie);
+  const attachment = new FormData();
+  attachment.append("file", new File(["fixture"], "clip.webm", { type: "video/webm" }));
+  const { asset } = await (await call("/api/assets", { cookie, method: "POST", form: attachment, status: 201 })).json();
+  const setAsset = (assetId) => call(`/api/campaigns/posts/${post.id}/asset`, { cookie, method: "PATCH", data: { assetId } });
+  await setAsset(asset.id);
+  await call(scheduledPath);
+  assert.deepEqual((await (await call("/api/social/queue", { cookie })).json()).queue, []);
+  assert.equal(await credits(call, cookie), beforeRepost);
+  assert.match((await (await call(repost, { cookie })).json()).rules[0].reason, /video\/webm.*X/);
+  await setAsset(null);
+  await call(`${repost}/x`, { cookie, method: "PUT", data: rule });
   await Promise.all([call(scheduledPath), call(scheduledPath)]);
   const queue = (await (await call("/api/social/queue", { cookie })).json()).queue;
   assert.equal(queue.length, 1, JSON.stringify(await (await call(repost, { cookie })).json()));

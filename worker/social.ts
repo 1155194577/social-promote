@@ -37,6 +37,12 @@ function publishingMediaError(platform: Provider, asset: Pick<Asset, "category" 
   }
 }
 
+export async function publishingAttachment(db: D1Database, platform: Provider, assetId: string | null, owner: string) {
+  const asset = assetId ? await findAsset(db, assetId, owner) : null;
+  const error = assetId && !asset ? "The attached asset is unavailable." : publishingMediaError(platform, asset);
+  return { asset, error };
+}
+
 function configuration(env: Env, platform: Platform) {
   if (!Object.hasOwn(providers, platform) || !env.SOCIAL_TOKEN_KEY) return null;
   const id = platform as Provider;
@@ -445,10 +451,8 @@ async function processJob(env: Env, id: string) {
     if (connection.expires_at <= now() + 40) error = "Connection expired. Reconnect and try again.";
     const access = await activeCredential(env, config, connection);
     error = "Publish failed. Check the social account before retrying.";
-    const asset = post.asset_id ? await findAsset(db, post.asset_id, job.user_id) : null;
+    const { asset, error: mediaError } = await publishingAttachment(db, config.provider, post.asset_id, job.user_id);
     const origin = new URL(env.SITE_URL).origin;
-    if (post.asset_id && !asset) throw new Error("The attached asset is unavailable");
-    const mediaError = publishingMediaError(config.provider, asset);
     if (mediaError) {
       error = mediaError;
       throw new Error(error);
