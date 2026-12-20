@@ -2,13 +2,13 @@ import { Hono } from "hono";
 import {
   brandHex, brandListLimits, brandListSize, brandPaletteSize, brandSocialIds, brandSocials, brandTextLimits,
   type BrandDNA, type BrandSocial, type BrandState,
-} from "../shared/brand-dna";
-import { tones } from "../shared/onboarding";
-import { cleanBrandText, extractBrandPage, extractBrandStyle } from "./brand-extract";
-import { readPublicPage, scanUrl } from "./brand-network";
-import { HttpError, json, now, str, type App, type Env } from "./core";
-import { readDraftResponse } from "./draft-repair";
-import { getOnboarding } from "./onboarding";
+} from "../shared/brand-dna.ts";
+import { tones } from "../shared/onboarding.ts";
+import { cleanBrandText, extractBrandPage, extractBrandStyle } from "./brand-extract.ts";
+import { readPublicPage, scanUrl } from "./brand-network.ts";
+import { HttpError, json, now, str, type App, type Env } from "./core.ts";
+import { readDraftResponse } from "./draft-repair.ts";
+import { getOnboarding } from "./onboarding.ts";
 
 const socialHosts: Record<BrandSocial, readonly string[]> = {
   instagram: ["instagram.com"], facebook: ["facebook.com"], x: ["x.com", "twitter.com"],
@@ -80,7 +80,7 @@ async function synthesize(env: Env, userId: string, evidence: Evidence) {
     dos: ["Use language grounded in the brand’s own examples."],
     donts: ["Do not invent product claims, prices, or endorsements."],
   }, false);
-  if (!env.AI || (env.LOCAL_FIXTURES === "true" && new URL(env.SITE_URL).hostname === "localhost")) {
+  if (!env.AI || env.BRAND_PAGE_FETCH === false || (env.LOCAL_FIXTURES === "true" && new URL(env.SITE_URL).hostname === "localhost")) {
     return { profile: fallback, synthesis: "fallback" as const };
   }
   try {
@@ -158,8 +158,11 @@ brandDNA.post("/scan", async (c) => {
   const deadline = AbortSignal.timeout(19_000);
   const unavailable: BrandState["unavailable"] = [];
   const evidence: Evidence = { website: null, socialProfiles: {}, samples, colors: [], fonts: [] };
+  const readPage: typeof readPublicPage = c.env.BRAND_PAGE_FETCH === false
+    ? async () => { throw new Error("Page scanning is unavailable on this runtime."); }
+    : readPublicPage;
   try {
-    const page = await readPublicPage(website, deadline);
+    const page = await readPage(website, deadline);
     const { metadata, title, headings, paragraphs, styles, stylesheetLinks } = await extractBrandPage(page.body, true);
     if (!title && !headings.length && !paragraphs.length && !Object.keys(metadata).length) throw new Error("Empty page");
     const stylesheet = stylesheetLinks.flatMap((href) => {
@@ -170,7 +173,7 @@ brandDNA.post("/scan", async (c) => {
     })[0];
     if (stylesheet) {
       try {
-        const css = await readPublicPage(stylesheet, AbortSignal.any([deadline, AbortSignal.timeout(2200)]), "css");
+        const css = await readPage(stylesheet, AbortSignal.any([deadline, AbortSignal.timeout(2200)]), "css");
         styles.push(css.body);
       } catch { /* The page's inline styles and metadata are still useful. */ }
     }
@@ -183,7 +186,7 @@ brandDNA.post("/scan", async (c) => {
   for (let i = 0; i < socials.length; i += 2) {
     const results = await Promise.all(socials.slice(i, i + 2).map(async ({ id, url }) => {
       try {
-        const page = await readPublicPage(url, deadline, "html", socialHosts[id]);
+        const page = await readPage(url, deadline, "html", socialHosts[id]);
         const { title, metadata } = await extractBrandPage(page.body, false);
         const text = [title, metadata["og:title"], metadata["og:description"], metadata.description, metadata["twitter:description"]].join(" ");
         if (!text.trim() || /^(?:\s*)(?:log ?in|sign ?in|login|access denied)|captcha|verify (?:that )?you are human/i.test(text)) return { id };

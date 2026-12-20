@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import { platformIds, type Platform } from "../shared/catalog";
-import { alternate, draft, findPost, type Post } from "./campaigns";
-import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core";
-import { pendingPage, recentActivity } from "./queue-list";
-import { needsRefresh } from "./credential-window";
-import { refreshCredential } from "./refresh-credential";
+import { platformIds, type Platform } from "../shared/catalog.ts";
+import { alternate, draft, findPost, type Post } from "./campaigns.ts";
+import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core.ts";
+import { pendingPage, recentActivity } from "./queue-list.ts";
+import { needsRefresh } from "./credential-window.ts";
+import { refreshCredential } from "./refresh-credential.ts";
 
 type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
@@ -98,7 +98,7 @@ export async function engagementCredential(env: Env, platform: Platform, user: s
   if (credentials) return (await open(env, { user_id: user, platform, account_id: "analytics", token: credentials })).access;
   const config = configuration(env, platform);
   if (!config) return null;
-  const connection = await env.DB.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND (? IS NULL OR account_id = ?)")
+  const connection = await env.DB.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND (CAST(? AS TEXT) IS NULL OR account_id = ?)")
     .bind(user, platform, account, account).first<Connection>();
   return connection ? activeCredential(env, config, connection) : null;
 }
