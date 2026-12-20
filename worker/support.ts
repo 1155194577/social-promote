@@ -147,14 +147,14 @@ support.patch("/:campaignId/tickets/:ticketId", async (c) => {
 function relevantFaq(message: string, faq: Faq[]) {
   const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ").replace(/[.!?。]+$/u, "").trimEnd();
   const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const weight = (word: string) => /\p{N}/u.test(word) ? 2 : word.length >= 3 ? 1 : 0;
   const phrase = normalize(message);
-  const messageWords = words(phrase);
-  const terms = new Set(messageWords.filter((word) => word.length >= 3 || /\p{N}/u.test(word)));
+  const terms = new Set(words(phrase));
   return faq.map((item) => {
     const question = normalize(item.question);
     return {
       item, exact: phrase !== "" && question === phrase,
-      score: words(question).filter((word) => terms.has(word)).length,
+      score: words(question).reduce((score, word) => score + (terms.has(word) ? weight(word) : 0), 0),
     };
   }).filter(({ exact, score }) => exact || score > 0)
     .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score).slice(0, 8)
