@@ -143,3 +143,101 @@ test("video uploads reject non-multipart and map upstream failures to portal err
     assert.deepEqual(await result.json(), { error });
   }
 });
+
+function voice(path, data, bindings = env) {
+  return app.fetch(new Request(`${portal}/api/videos/${path}`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  }), bindings);
+}
+
+test("voiceover routes require a signed-in portal session", async () => {
+  for (const path of ["script", "tts"]) {
+    const result = await app.fetch(new Request(`${portal}/api/videos/${path}`, {
+      method: "POST", headers: { Origin: portal },
+    }), env);
+    assert.equal(result.status, 401);
+  }
+});
+
+test("voiceover routes reject empty, oversized and invalid input before invoking AI", async () => {
+  const bindings = { ...env, AI: { run: () => assert.fail("Invalid input must not invoke AI") } };
+  for (const [path, data] of [
+    ["script", {}],
+    ["script", { language: "en" }],
+    ["script", { prompt: " " }],
+    ["script", { prompt: "a".repeat(2001) }],
+    ["script", { productName: "a".repeat(81) }],
+    ["script", { pitch: "a".repeat(181) }],
+    ["script", { productName: "Example", language: 2 }],
+    ["tts", {}],
+    ["tts", { text: " " }],
+    ["tts", { text: "a".repeat(2001) }],
+    ["tts", { text: "Hello", lang: "de" }],
+  ]) {
+    const result = await voice(path, data, bindings);
+    assert.equal(result.status, 400);
+    assert.equal(typeof (await result.json()).error, "string");
+  }
+});
+
+test("voiceover script forwards trimmed context and returns spoken text", async () => {
+  const bindings = { ...env, AI: { run: async (model, input) => {
+    assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    assert.deepEqual(JSON.parse(input.messages[1].content), {
+      prompt: "A short introduction", productName: "Example", pitch: "A smart toolkit", language: "en",
+    });
+    return { response: "  Meet Example, a smart toolkit.  " };
+  } } };
+  const result = await voice("script", {
+    prompt: " A short introduction ", productName: "Example", pitch: "A smart toolkit", language: "en",
+  }, bindings);
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { script: "Meet Example, a smart toolkit." });
+});
+
+test("voiceover synthesis handles encoded, binary and streaming audio", async () => {
+  const bytes = Uint8Array.of(0xff, 0xf3, 0x18, 0xc4);
+  const stream = new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } });
+  for (const [audio, lang] of [[{ audio: "//MYxA==" }], [bytes, "zh"], [bytes.buffer, "jp"], [stream, "kr"]]) {
+    const bindings = { ...env, AI: { run: async (model, input) => {
+      assert.equal(model, "@cf/myshell-ai/melotts");
+      assert.deepEqual(input, { prompt: "Read this.", lang: lang ?? "en" });
+      return audio;
+    } } };
+    const result = await voice("tts", { text: " Read this. ", lang }, bindings);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("Content-Type"), "audio/mpeg");
+    assert.equal(result.headers.get("Content-Disposition"), 'attachment; filename="voiceover.mp3"');
+    assert.deepEqual(new Uint8Array(await result.arrayBuffer()), bytes);
+  }
+});
+
+test("voiceover routes return 502 for provider errors and unusable results", async () => {
+  for (const [path, data, invalid] of [
+    ["script", { pitch: "A smart toolkit" }, { response: "  " }],
+    ["tts", { text: "Hello" }, { audio: "not base64!" }],
+    ["tts", { text: "Hello" }, new Uint8Array()],
+  ]) {
+    for (const run of [async () => invalid, async () => { throw new Error("private detail"); }]) {
+      const result = await voice(path, data, { ...env, AI: { run } });
+      assert.equal(result.status, 502);
+      assert.doesNotMatch((await result.json()).error, /private detail/);
+    }
+  }
+});
+
+test("local voiceover fixtures work without an AI binding", async () => {
+  const bindings = { ...env, LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" };
+  const data = { productName: "Example" };
+  const script = await voice("script", data, bindings);
+  assert.equal(script.status, 200);
+  const fixture = await script.json();
+  assert.ok(fixture.script.length > 0);
+  assert.deepEqual(await (await voice("script", data, bindings)).json(), fixture);
+  const audio = await voice("tts", { text: fixture.script }, bindings);
+  assert.equal(audio.status, 200);
+  assert.equal(audio.headers.get("Content-Type"), "audio/mpeg");
+  assert.deepEqual(new Uint8Array(await audio.arrayBuffer()).slice(0, 4), Uint8Array.of(0xff, 0xf3, 0x18, 0xc4));
+});
