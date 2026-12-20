@@ -77,8 +77,6 @@ ${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${i
           else high = keep;
         }
         destination.textContent = shorten(low);
-      } else {
-        destination.textContent = characters.join('');
       }
     }
     content.style.removeProperty('--text-scale');
@@ -90,7 +88,7 @@ ${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${i
     const destination = content.querySelector('.destination');
     if (destination && content.offsetHeight > available) fitDestination(content, destination, available);
     if (content.offsetHeight > available) {
-      let low = 0;
+      let low = destination ? minDestinationScale : 0;
       let high = 1;
       for (let i = 0; i < 8; i++) {
         const scale = (low + high) / 2;

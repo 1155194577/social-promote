@@ -170,6 +170,15 @@ try {
   assert.equal(await exported.locator("#scene-3 .copy").first().textContent(), exportedCtaCopy);
   await exported.getByText(longCopy, { exact: true }).waitFor();
   await assertSceneTextFits(exported.getByRole("heading", { name: longTitle }));
+  const denseCta = await exported.locator("#scene-3 .content").evaluate((content, { title, copy }) => {
+    content.style.maxWidth = "240px";
+    content.querySelector("h1").textContent = title;
+    content.querySelector(".copy").textContent = copy;
+    window.dispatchEvent(new CustomEvent("hf-seek", { detail: { time: 9 } }));
+    const link = content.querySelector("a");
+    return { scale: Number(content.style.getPropertyValue("--text-scale")), label: link.textContent, href: link.getAttribute("href") };
+  }, { title: longTitle, copy: longCopy });
+  assert.deepEqual(denseCta, { scale: 0.75, label: "1…!", href: editedUrl });
   await exported.close();
   console.log("✓ Full-length Japanese scene title and copy fit in the preview and downloaded composition");
   console.log("✓ CTA Link is prefilled, validates HTTPS URLs, and independently updates preview and export without parsing scene copy");
