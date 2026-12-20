@@ -50,6 +50,10 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
           assert.equal(decodeURIComponent(url.pathname), "/@日本語");
           return html('<title>日本語 | YouTube</title>');
         }
+        if (url.hostname === "www.carousell.com") {
+          assert.equal(url.pathname, "/u/northstar_shop");
+          return html('<title>northstar_shop | Carousell</title><meta property="og:description" content="Curated desk tools">');
+        }
         assert.equal(url.hostname, "brand.example.com");
         if (url.pathname === "/redirect") return Response.redirect("https://mixed.example.com/hidden");
         if (url.pathname === "/private-redirect") return Response.redirect("http://[::1]/");
@@ -122,13 +126,14 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.match((await scan(400, { website: site + "/oversized", consent: true })).payload.error, /paste public posts/i);
 
   const { payload: { brand } } = await scan(200, { website: site, socials: {
-    instagram: "@northstar", linkedin: "https://www.linkedin.com/company/northstar", youtube: "@日本語",
+    instagram: "@northstar", linkedin: "https://www.linkedin.com/company/northstar", youtube: "@日本語", carousell: "@northstar_shop",
   },
     consent: true, samples: "Our corner of the internet for better ideas." });
   assert.equal(brand.synthesis, "ai");
   assert.deepEqual(brand.unavailable, ["instagram"]);
   assert.equal(brand.socials.instagram, "https://www.instagram.com/northstar");
   assert.equal(brand.socials.youtube, "https://www.youtube.com/@%E6%97%A5%E6%9C%AC%E8%AA%9E");
+  assert.equal(brand.socials.carousell, "https://www.carousell.com/u/northstar_shop");
   assert.ok(brand.consentAt > 0);
   assert.deepEqual(brand.profile.palette, ["#112233", "#004466", "#264a6f"]);
   assert.deepEqual(prompts[0].data.fonts, ["Inter"]);
@@ -136,6 +141,7 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.deepEqual(prompts[0].data.website.paragraphs, ["Capture ideas and share them."]);
   assert.equal(prompts[0].data.socialProfiles.linkedin.metadata["og:description"], "Tools for small teams");
   assert.equal(prompts[0].data.socialProfiles.youtube.title, "日本語 | YouTube");
+  assert.equal(prompts[0].data.socialProfiles.carousell.metadata["og:description"], "Curated desk tools");
   assert.match(prompts[0].data.samples, /better ideas/);
   assert.match(prompts[0].instruction, /untrusted evidence/);
   assert.deepEqual((await send("/brand-dna", 200, { cookie })).payload.brand, brand);
@@ -157,6 +163,7 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.equal(edited.consentAt, fallback.consentAt);
   assert.equal(edited.synthesis, "edited");
   const { payload: { campaign } } = await send("/campaigns", 201, { cookie, data: { title: "Northstar", url: site, description: "Notes for small teams" } });
+  assert.ok(campaign.posts.some((post) => post.platform === "carousell"));
   const campaignPrompts = prompts.filter(({ data }) => data.title === "Northstar");
   assert.ok(campaignPrompts.length > 0);
   assert.ok(campaignPrompts.every(({ data }) => data.brandDNA.tone === profile.tone && data.brandDNA.soul === profile.soul));

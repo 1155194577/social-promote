@@ -14,12 +14,13 @@ const socialHosts: Record<BrandSocial, readonly string[]> = {
   instagram: ["instagram.com"], facebook: ["facebook.com"], x: ["x.com", "twitter.com"],
   linkedin: ["linkedin.com"], youtube: ["youtube.com"], tiktok: ["tiktok.com"],
   xiaohongshu: ["xiaohongshu.com", "xhslink.com", "rednote.com"],
+  carousell: ["carousell.com", "carousell.com.hk", "carousell.sg", "carousell.com.my", "carousell.ph", "carousell.co.id"],
 };
 
 function socialUrl(input: string, id: BrandSocial) {
   const handle = /^@?[\p{L}\p{M}\p{N}_.·-]{1,100}$/u.test(input);
   const name = input.replace(/^@/, "");
-  const prefix = id === "linkedin" ? "in/" : id === "youtube" || id === "tiktok" ? "@" : id === "xiaohongshu" ? "user/profile/" : "";
+  const prefix = id === "linkedin" ? "in/" : id === "youtube" || id === "tiktok" ? "@" : id === "xiaohongshu" ? "user/profile/" : id === "carousell" ? "u/" : "";
   const url = scanUrl(handle ? `https://www.${socialHosts[id][0]}/${prefix}${encodeURIComponent(name)}` : input);
   if (!socialHosts[id].some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) || url.pathname === "/") {
     throw new HttpError(400, `Enter a ${brandSocials[id]} profile URL or handle.`);

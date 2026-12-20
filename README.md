@@ -4,7 +4,7 @@
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a>
   <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2F1155194577%2Fsocial-promote&amp;project-name=social-promote&amp;repository-name=social-promote&amp;stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%7D%5D"><img alt="Deploy it on my Vercel" src="https://vercel.com/button"></a>
 </p>
-<p align="center">Turn one product into 12 native social drafts, then see which posts drive traffic.</p>
+<p align="center">Turn one product into 13 native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5940d2"></a>
@@ -32,11 +32,11 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 
 ## What you can do
 
-- **Draft for 12 channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, and WhatsApp.
+- **Draft for 13 channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, WhatsApp, and Carousell.
 - **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
 - **Scan your Brand DNA.** In onboarding or Preferences, confirm you’re authorized to scan a public website and optional social profiles. Review and edit the resulting brand voice, palette, audience, and writing guidance. Social sites and some protected websites may block scanning; paste public sample posts or a bio instead. New campaign drafts, HyperFrames storyboards, and customer-service reply drafts under Traction use your saved profile.
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.
-- **Track published engagement.** Traction shows likes, comments, shares, views, and recent replies. Log totals and comments from any channel, including Xiaohongshu, WeChat, and WhatsApp, or sync from a connected analytics account.
+- **Track published engagement.** Traction shows likes, comments, shares, views, and recent replies. Log totals and comments from any channel, including Xiaohongshu, WeChat, WhatsApp, and Carousell, or sync from a connected analytics account.
 - **Compare two versions.** Start an A/B test on a campaign draft to get a second copy pack and tracked link. Compare click and conversion rates since the test began, alongside engagement totals for the tracked posts.
 - **Decide what to do next.** The Decision Engine recommends variant, platform, and posting-window allocation, puts the highest-intent leads first, and separates FAQ replies from tickets needing a human.
 - **Run a support desk.** Open **Support desk**, choose a campaign, and copy its public form's iframe code. Synced and manually recorded comments enter the same queue as form submissions; log DMs manually. Add product FAQ snippets, triage by category and urgency, and use the escalation status to hand off to a human. AI reply drafts use one generation allowance (one credit on Free Beta). Review the draft before copying, opening your email composer, or replying directly to eligible comments on a connected X publication.
@@ -44,7 +44,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
 - **Make a promo video.** Open Video Studio, enter a product URL or pitch, and choose 9:16, 16:9, or square. Edit the three scenes and theme, scrub or play the preview, then download the HyperFrames project ZIP. To render an MP4, extract the ZIP and run `npx hyperframes render --output promo.mp4` with Node.js 22.19+ and FFmpeg installed. Download your project before leaving the studio to keep your edits.
 - **Make a 3D product video.** In **3D Studio**, upload a GLB, GLTF, STL, a self-contained USDZ (including an iOS LiDAR mesh export), or a product image. Uploads are limited to 32 MB total. Stage it under editable lighting and record a turntable video.
-- **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating all 12 drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
+- **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating all 13 drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
 - **Operate the beta.** The admin portal manages credit adjustments, monthly quota overrides, plan overrides, signup grants, and aggregate usage. Stripe Checkout and the Billing Portal are in demo mode until configured.
 
 ## Connect an AI agent
