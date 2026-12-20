@@ -103,6 +103,18 @@ try {
     if (!b || b.disabled || b.getAttribute("aria-disabled") === "true") throw new Error(`Button unavailable: ${label}`);
     b.click();
   }, label);
+  const clickFullscreen = async (label) => {
+    const { x, y } = await run((label) => {
+      const control = document.querySelector(`button[aria-label="${label}"]`);
+      if (!control || control.disabled) throw new Error(`Fullscreen control unavailable: ${label}`);
+      control.scrollIntoView({ block: "nearest" });
+      const { left, top, width, height } = control.getBoundingClientRect();
+      return { x: left + width / 2, y: top + height / 2 };
+    }, label);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+  };
   const waitHeading = (name) => until((name) => [...document.querySelectorAll("h1,h2")].some((h) => h.textContent === name), name);
   const frame = () => run(() => document.querySelector("canvas").toDataURL());
   const changed = (before) => until((before) => document.querySelector("canvas").toDataURL() !== before, before);
@@ -125,6 +137,47 @@ try {
   await waitHeading("3D Product Turntable Studio");
   await waitHeading("Aeropod");
   await until(() => document.querySelector("canvas")?.getContext("webgl2")?.getParameter(7938));
+  const framedSize = await run(() => {
+    const canvas = document.querySelector("canvas");
+    return [canvas.width, canvas.height];
+  });
+  const fillsScreen = (mode) => {
+    const canvas = document.querySelector("canvas");
+    if (canvas.parentElement.dataset.fullscreen !== mode) return false;
+    const { width, height } = canvas.getBoundingClientRect();
+    return width > 0 && height > 0 && Math.abs(width - innerWidth) < 2 && Math.abs(height - innerHeight) < 2
+      && Math.abs(canvas.width / canvas.height - width / height) < .01;
+  };
+  const framed = (size) => {
+    const canvas = document.querySelector("canvas");
+    const { width, height } = canvas.getBoundingClientRect();
+    return !canvas.parentElement.dataset.fullscreen && canvas.width === size[0] && canvas.height === size[1]
+      && Math.abs(width / height - size[0] / size[1]) < .01;
+  };
+  await clickFullscreen("Full screen");
+  await until(() => document.fullscreenElement === document.querySelector("canvas").parentElement);
+  await until(fillsScreen, "native");
+  await run(() => document.querySelector("button[aria-label='Pause rotation']").click());
+  await until(() => !document.querySelector("input[type=checkbox]").checked);
+  await run(() => document.querySelector("button[aria-label='Resume rotation']").click());
+  await until(() => document.querySelector("input[type=checkbox]").checked);
+  await clickFullscreen("Exit full screen");
+  await until(framed, framedSize);
+
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: false });
+  await run(() => {
+    document.querySelector("canvas").parentElement.requestFullscreen = () => Promise.reject(new DOMException("Not allowed", "NotAllowedError"));
+  });
+  await clickFullscreen("Full screen");
+  await until(fillsScreen, "fallback");
+  assert.equal(await run(() => document.fullscreenElement), null);
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until(framed, framedSize);
+  assert.equal(await run(() => document.activeElement?.getAttribute("aria-label")), "Full screen");
+  await cdp("Emulation.clearDeviceMetricsOverride");
+  console.log("✓ Native and fallback full screen resized the 3D canvas, kept rotation controls available, and restored the framed preview");
+
   await run(() => document.querySelector("input[type=checkbox]").click());
   const sampleFrame = await frame();
   await button("Chrono Dial");
