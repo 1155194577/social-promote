@@ -10,6 +10,7 @@ import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
 import ContactsOutlined from "@mui/icons-material/ContactsOutlined";
 import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HeadsetMicOutlined from "@mui/icons-material/HeadsetMicOutlined";
+import HelpOutlineRounded from "@mui/icons-material/HelpOutlineRounded";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import InsightsOutlined from "@mui/icons-material/InsightsOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
@@ -33,6 +34,7 @@ import { PlatformLabel } from "./platform-icon";
 import { StudioShare } from "./studio-share";
 import { SupportDesk, SupportWidget } from "./support-desk";
 import { VideoStudio } from "./video-studio";
+import { tutorialSteps, WorkspaceTutorial } from "./workspace-tutorial";
 import "./style.css";
 
 const Studio = lazy(() => import("./studio").then(({ Studio }) => ({ default: Studio })));
@@ -203,6 +205,7 @@ function App() {
   const [error, setError] = useState("");
   const [menu, setMenu] = useState(false);
   const [authVersion, setAuthVersion] = useState(0);
+  const [tour, setTour] = useState<{ userId: string; step: number | null }>();
   const overview = path === "/" || path === "/signup" || path === "/login";
   const userId = user?.id;
   async function refresh() {
@@ -235,7 +238,7 @@ function App() {
     return () => { request++; window.removeEventListener("focus", refreshUsage); };
   }, [overview, userId]);
   async function logout() {
-    try { await api("/auth/logout", "POST"); setUser(null); navigate("/"); }
+    try { await api("/auth/logout", "POST"); setUser(null); setTour(undefined); navigate("/"); }
     catch (error) { setError(message(error)); }
   }
   const shareCode = path === "/studio" && new URLSearchParams(location.search).get("asset");
@@ -251,6 +254,18 @@ function App() {
     else if (path === "/signup" || path === "/login") navigate(paid ? `/billing${paid}` : "/");
   }} />;
   const section = sections.find((item) => item.path === path);
+  const tutorialStep = tour?.userId === user.id ? tour.step : user.tutorialSeen ? null : 0;
+  const tutorialPath = tutorialStep === null ? null : tutorialSteps[tutorialStep].path;
+  const tutorialSection = sections.find((item) => item.path === tutorialPath);
+  const showTutorialStep = (step: number | null) => setTour({ userId: user.id, step });
+  const dismissTutorial = () => {
+    showTutorialStep(null);
+    if (user.tutorialSeen) return;
+    const id = user.id;
+    api("/auth/me/tutorial", "PUT").then(() => {
+      setUser((current) => current?.id === id ? { ...current, tutorialSeen: true } : current);
+    }).catch(() => setError("Could not save your tutorial progress. Replay the tutorial to try again."));
+  };
   function finishSetup() {
     const plan = new URLSearchParams(location.search).get("plan");
     navigate(plan && plan !== "beta" && Object.hasOwn(plans, plan) ? `/billing?plan=${plan}` : "/");
@@ -260,14 +275,17 @@ function App() {
     <aside className={`sidebar ${menu ? "open" : ""}`}>
       <Brand />
       <div className="sidebar-mid"><span className="eyebrow">WORKSPACE</span>
-        <nav aria-label="Workspace">{sections.filter((item) => item.path !== "/admin" || user.admin).map((item) => <a key={item.path} href={item.path} aria-current={path === item.path ? "page" : undefined} onClick={(e) => navigate(item.path, e)}><item.icon fontSize="small" />{item.label}</a>)}</nav>
+        <nav aria-label="Workspace">{sections.filter((item) => item.path !== "/admin" || user.admin).map((item) => <a key={item.path} href={item.path} className={item.path === tutorialPath ? "tutorial-target" : undefined} aria-current={path === item.path ? "page" : undefined} onClick={(e) => navigate(item.path, e)}><item.icon fontSize="small" />{item.label}</a>)}</nav>
       </div>
       <div className="side-credit"><span><BoltRounded fontSize="small" /> {plans[user.plan].name}</span><strong>{user.credits} beta credits</strong><a href="/billing" onClick={(e) => navigate("/billing", e)}>View plans <NorthEastRounded fontSize="inherit" /></a></div>
     </aside>
     <div className="main-wrap">
       <header className="topbar">
         <div className="crumb"><IconButton className="nav-toggle" aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || (path === "/onboarding" ? "Getting started" : "Not found")}</strong></div>
-        <div className="account"><Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label="Sign out" onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton></div>
+        <div className="account">
+          <Button className="tutorial-trigger" size="small" aria-label="Tutorial" startIcon={<HelpOutlineRounded />} onClick={() => showTutorialStep(0)}><span>Tutorial</span></Button>
+          <Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label="Sign out" onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton>
+        </div>
       </header>
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
@@ -282,6 +300,7 @@ function App() {
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}
       </Box>
     </div>
+    {tutorialStep !== null && <WorkspaceTutorial step={tutorialStep} navigationLabel={tutorialSection?.label} onStep={showTutorialStep} onDismiss={dismissTutorial} />}
   </div>;
 }
 

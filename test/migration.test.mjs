@@ -44,6 +44,17 @@ test("existing and new accounts start without a provisioned administrator role",
   db.close();
 });
 
+test("the workspace tutorial is opt-in for existing accounts and unseen for new accounts", () => {
+  const { db } = setup();
+  db.exec(readFileSync(new URL("../migrations/0011_workspace_tutorial.sql", import.meta.url), "utf8"));
+  db.exec("INSERT INTO users (id, email, password, credits) VALUES ('new', 'new@example.com', 'hash', 0)");
+  const seen = (id) => db.prepare("SELECT tutorial_seen FROM users WHERE id = ?").get(id).tutorial_seen;
+  assert.equal(seen("user"), 1);
+  assert.equal(seen("new"), 0);
+  assert.throws(() => db.exec("UPDATE users SET tutorial_seen = 2 WHERE id = 'new'"), /CHECK constraint/);
+  db.close();
+});
+
 test("campaigns and publishes share credits but not monthly quotas", () => {
   const { db, ledger, credit } = setup();
   ledger.run("generate", "generation", "2025-12", 1, -1);

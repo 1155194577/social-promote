@@ -6,7 +6,7 @@ import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;
 const cookieOptions = (c: Ctx) => ({ path: "/", secure: new URL(site(c)).protocol === "https:", httpOnly: true, sameSite: "Lax" as const });
-export const userColumns = "u.id, u.email, u.admin_provisioned, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
+export const userColumns = "u.id, u.email, u.admin_provisioned, u.tutorial_seen, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
 
 export const authenticate: MiddlewareHandler<App> = async (c, next) => {
   const value = getCookie(c, cookie(c));
@@ -23,7 +23,7 @@ export const authorizeAdmin: MiddlewareHandler<App> = async (c, next) => {
 };
 
 export async function profile(c: Ctx, user: User) {
-  return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user) };
+  return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user), tutorialSeen: user.tutorial_seen === 1 };
 }
 
 async function session(c: Ctx, id: string, credential: { password: string } | { googleSub: string }) {
@@ -135,6 +135,11 @@ auth.post("/login", async (c) => {
 });
 
 auth.get("/me", authenticate, async (c) => c.json({ user: await profile(c, c.get("user")) }));
+
+auth.put("/me/tutorial", authenticate, async (c) => {
+  await c.env.DB.prepare("UPDATE users SET tutorial_seen = 1 WHERE id = ? AND tutorial_seen = 0").bind(c.get("user").id).run();
+  return c.json({ ok: true });
+});
 
 auth.post("/logout", async (c) => {
   const previous = getCookie(c, cookie(c));

@@ -28,6 +28,7 @@ export interface User {
   id: string;
   email: string;
   admin_provisioned: number;
+  tutorial_seen: number;
   plan: Plan;
   plan_override: Plan | null;
   credits: number;
