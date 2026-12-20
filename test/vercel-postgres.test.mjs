@@ -258,7 +258,11 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   assert.deepEqual([edited.message, edited.draft], ["Where is my invoice?", null]);
   const publicForm = `/api/public/support/${campaign.id}`;
   await call(publicForm, 200);
-  await call(publicForm, 201, { data: { name: "Reader", email: "reader@example.com", message: "Public ticket" } });
+  const { id: unrelatedTicket } = await (await call(publicForm, 201, {
+    data: { name: "Reader", email: "reader@example.com", message: "Public ticket" },
+  })).json();
+  const unrelatedDraft = await call(`${support}/tickets/${unrelatedTicket}/draft`, 200, { method: "POST" });
+  assert.equal((await unrelatedDraft.json()).draft, "Thanks for reaching out. A team member can look into this for you.");
 
   const evergreen = `/api/evergreen/${campaign.id}`;
   const ruleData = { metric: "engagement", minimum: 1, intervalDays: 7, enabled: true };
