@@ -1,0 +1,18 @@
+import LinkedIn from "@mui/icons-material/LinkedIn";
+import { platforms, type Platform } from "../shared/catalog";
+import { platformBrands } from "./platform-brands";
+
+export function PlatformIcon({ platform }: { platform: Platform }) {
+  const brand = platformBrands[platform];
+  const color = "#" + brand.hex;
+  if (!("path" in brand)) {
+    return <LinkedIn data-platform={platform} className="platform-logo" aria-hidden="true" style={{ color }} />;
+  }
+  return <svg data-platform={platform} className="platform-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill={color}>
+    <path d={brand.path} />
+  </svg>;
+}
+
+export function PlatformLabel({ platform }: { platform: Platform }) {
+  return <span className="platform-label"><PlatformIcon platform={platform} />{platforms[platform].name}</span>;
+}

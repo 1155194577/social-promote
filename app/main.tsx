@@ -13,10 +13,11 @@ import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
-import { plans, platformIds, platforms } from "../shared/catalog";
+import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { Landing } from "./landing";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
+import { PlatformLabel } from "./platform-icon";
 import "./style.css";
 
 const theme = createTheme({
@@ -85,7 +86,7 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile) => void; in
         <span className="kicker"><AutoAwesomeOutlined fontSize="small" /> OPEN BETA</span>
         <h1>One product.<br />Every channel.</h1>
         <p>Generate posts written for each social platform, share them with trackable links, and see what actually drives traffic.</p>
-        <div className="auth-platforms">{platformIds.map((id) => <span key={id}>{platforms[id].name}</span>)}</div>
+        <div className="auth-platforms">{platformIds.map((id) => <PlatformLabel key={id} platform={id} />)}</div>
       </div>
       <small>SocialPromote · Campaigns and traction in one place</small>
     </section>

@@ -6,10 +6,10 @@ import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
-import PublicOutlined from "@mui/icons-material/PublicOutlined";
 import { platformIds, platforms } from "../shared/catalog";
 import { api } from "./api";
 import { PlanCards } from "./pages";
+import { PlatformIcon, PlatformLabel } from "./platform-icon";
 
 const steps = [
   [LinkOutlined, "Paste your product", "Give us a product URL. Add a description to say what it does and who it’s for."],
@@ -49,8 +49,9 @@ export function Landing({ brand }: { brand: ReactNode }) {
         <div className="landing-viz" aria-label="Example campaign preview">
           <div className="landing-preview panel">
             <div className="section-head"><div><span className="eyebrow">EXAMPLE CAMPAIGN</span><h2>Northstar Notes</h2></div><Chip size="small" label="12 drafts" color="primary" /></div>
-            <div className="landing-draft"><span className="eyebrow">LINKEDIN · NATIVE DRAFT</span><h3>Good ideas deserve a place to land.</h3><p>Northstar Notes gives small teams one spot to turn quick thoughts into actual next steps.</p><small>#TeamWork &nbsp; #Productivity</small></div>
+            <div className="landing-draft"><span className="eyebrow draft-channel"><PlatformLabel platform="linkedin" /> · Native draft</span><h3>Good ideas deserve a place to land.</h3><p>Northstar Notes gives small teams one spot to turn quick thoughts into actual next steps.</p><small>#TeamWork &nbsp; #Productivity</small></div>
             <div className="landing-link"><LinkOutlined /> A unique short link in every draft <BarChartOutlined /></div>
+            <ul className="hero-channels" aria-label="Supported channels">{platformIds.map((id) => <li key={id} title={platforms[id].name} aria-label={platforms[id].name}><PlatformIcon platform={id} /></li>)}</ul>
           </div>
         </div>
       </section>
@@ -60,7 +61,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       </section>
       <section id="channels" className="landing-section landing-wide">
         <span className="eyebrow">SUPPORTED CHANNELS</span><h2>Write for the feed you’re in.</h2><p>X, LinkedIn, and Threads can publish through enabled integrations. Every listed channel includes a one-tap copy pack.</p>
-        <div className="landing-platforms">{platformIds.map((id) => <span className="panel" key={id}><PublicOutlined fontSize="small" />{platforms[id].name}</span>)}</div>
+        <div className="landing-platforms">{platformIds.map((id) => <div className="panel" key={id}><PlatformLabel platform={id} /></div>)}</div>
       </section>
       <section className="landing-section landing-wide">
         <span className="eyebrow">FEATURES</span><h2>Draft, publish, and measure in one workspace.</h2>

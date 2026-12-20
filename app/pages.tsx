@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from "@mui/material";
+import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Tab, Tabs, TextField } from "@mui/material";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
-import { plans, platformIds, platforms, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import { api, message, type Account, type Analytics, type Job, type Profile } from "./api";
+import { PlatformLabel } from "./platform-icon";
 
 export function Heading({ label, title, children }: { label: string; title: string; children: ReactNode }) {
   return <div className="page-heading"><span className="eyebrow">{label}</span><h1>{title}</h1><p>{children}</p></div>;
@@ -90,8 +91,10 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
         {!current ? (list.data ? <p>Your drafts will appear here after you generate a campaign.</p> : loading) :
           <Stack spacing={1.5}>
             <TextField label="Campaign" select value={current.id} onChange={(e) => setSelection(e.target.value)}>{campaigns.map((c) => <MenuItem value={c.id} key={c.id}>{c.title}</MenuItem>)}</TextField>
-            <TextField label="Channel" select value={channel} onChange={(e) => setChannel(e.target.value as Draft["platform"])}>{current.posts.map((post) => <MenuItem value={post.platform} key={post.id}>{platforms[post.platform].name}</MenuItem>)}</TextField>
-            {post && <>
+            <Tabs aria-label="Draft channels" value={channel} onChange={(_, value: Draft["platform"]) => setChannel(value)} variant="scrollable" allowScrollButtonsMobile className="draft-tabs">
+              {current.posts.map((post) => <Tab key={post.id} id={`channel-${post.platform}`} aria-controls={`draft-${post.platform}`} value={post.platform} label={<PlatformLabel platform={post.platform} />} />)}
+            </Tabs>
+            {post && <div role="tabpanel" id={`draft-${channel}`} aria-labelledby={`channel-${channel}`} tabIndex={0}>
               <div className="copy-preview">{post.copy}</div>
               <Stack direction="row" gap={1} flexWrap="wrap">
                 <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(post.copy, "Copy pack copied.")}>Copy pack</Button>
@@ -99,13 +102,13 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
                 {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => { setError(""); setPublish(post); }}>Publish / schedule</Button>}
               </Stack>
               {(!account?.supported || !account.connected) && <div className="form-note">{account?.supported ? "Connect your account to publish or schedule from this workspace." : "Copy pack available · publish manually on this channel."}</div>}
-            </>}
+            </div>}
           </Stack>}
       </section>
     </div>
     <Dialog open={Boolean(publish)} onClose={() => !busy && setPublish(undefined)} fullWidth maxWidth="xs">
       <form onSubmit={queue}>
-        <DialogTitle>Publish to {publish && platforms[publish.platform].name}</DialogTitle>
+        <DialogTitle>Publish to {publish && <PlatformLabel platform={publish.platform} />}</DialogTitle>
         <DialogContent><Stack pt={1} spacing={2}><TextField label="Schedule for (local time)" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Leave empty to publish now." />{error && <Alert severity="error">{error}</Alert>}</Stack></DialogContent>
         <DialogActions><Button disabled={busy} onClick={() => setPublish(undefined)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">{date ? "Schedule post" : "Publish now"}</Button></DialogActions>
       </form>
@@ -132,10 +135,10 @@ export function Traction() {
           <div className="trend">{dates.map((day, i) => <div className="trend-cell" key={day} title={`${day}: ${counts[i]} clicks`}><div className="trend-bar" style={{ height: Math.max(2, counts[i] / max * 132) }} /><small>{day.slice(8)}</small></div>)}</div>
         </section>
         <div className="layout-2">
-          <List title="Clicks by platform" empty="No platform clicks yet." items={data.platforms.map((row) => [row.platform, platforms[row.platform].name, row.clicks])} />
+          <List title="Clicks by platform" empty="No platform clicks yet." items={data.platforms.map((row) => [row.platform, <PlatformLabel platform={row.platform} />, row.clicks])} />
           <List title="Referrers" empty="Referrers will appear after your links get clicks." items={data.referrers.map((row) => [row.referrer, row.referrer, row.clicks])} />
         </div>
-        <List title="Top posts" empty="Share a tracked link from your first campaign to see results here." items={data.posts.map((row) => [row.id, <><span>{row.title}: {row.hook}</span><div className="list-secondary">{platforms[row.platform].name}</div></>, row.clicks])} />
+        <List title="Top posts" empty="Share a tracked link from your first campaign to see results here." items={data.posts.map((row) => [row.id, <><span>{row.title}: {row.hook}</span><div className="list-secondary"><PlatformLabel platform={row.platform} /></div></>, row.clicks])} />
       </div>
     </>}
   </>;
@@ -164,7 +167,7 @@ export function Connections() {
     {outcome === "connected" && <Alert sx={{ mb: 2 }} severity="success">Account connected.</Alert>}
     {outcome === "failed" && <Alert sx={{ mb: 2 }} severity="error">Connection could not be completed. Try again from this page.</Alert>}
     {!result.data ? (!result.error && loading) : <div className="channel-grid">{result.data.platforms.map((account) => <section className="panel" key={account.platform}>
-      <div className="section-head"><h3>{platforms[account.platform].name}</h3><Chip size="small" label={!account.supported ? "Copy pack" : account.connected ? "Connected" : "Available"} color={account.supported && account.connected ? "success" : "default"} /></div>
+      <div className="section-head"><h3><PlatformLabel platform={account.platform} /></h3><Chip size="small" label={!account.supported ? "Copy pack" : account.connected ? "Connected" : "Available"} color={account.supported && account.connected ? "success" : "default"} /></div>
       {account.supported ? <Stack direction="row" flexWrap="wrap" gap={1}>
         <Button disabled={Boolean(busy)} onClick={() => change(account)} variant="outlined">{account.connected ? "Reconnect" : "Connect account"}</Button>
         {account.connected && <Button disabled={Boolean(busy)} color="error" onClick={() => change(account, true)}>Disconnect</Button>}
@@ -184,7 +187,7 @@ export function Queue() {
     <Heading label="PUBLISHING" title="Publishing queue">Track scheduled posts and delivery status for connected accounts.</Heading>
     {(error || result.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error}</Alert>}
     {!result.data ? (!result.error && loading) : <List title="Publishing activity" empty="No posts queued. Open a campaign draft for a connected channel to publish or schedule it." items={result.data.queue.map((job) => [job.id, <>
-      <div>{job.title}: {job.hook}</div><div className="list-secondary">{platforms[job.platform].name} · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
+      <div>{job.title}: {job.hook}</div><div className="list-secondary"><PlatformLabel platform={job.platform} /> · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
     </>, <Stack direction="row" alignItems="center" gap={1}><Chip size="small" label={job.status} />{job.status === "queued" && <Button size="small" onClick={() => cancel(job.id)}>Cancel</Button>}</Stack>])} />}
   </>;
 }
@@ -297,7 +300,7 @@ export function Admin() {
         </section>}
         {overview && <>
           <List title="Usage this month" empty="No usage yet." items={overview.usage.map((row) => [row.kind, row.kind, row.count])} />
-          <List title="Platform-wide clicks" empty="No tracked clicks yet." items={overview.platforms.map((row) => [row.platform, platforms[row.platform]?.name ?? row.platform, row.clicks])} />
+          <List title="Platform-wide clicks" empty="No tracked clicks yet." items={overview.platforms.map((row) => [row.platform, <PlatformLabel platform={row.platform} />, row.clicks])} />
         </>}
       </div>
     </div>
