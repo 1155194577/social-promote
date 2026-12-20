@@ -54,7 +54,8 @@ const hint = (value: unknown, max: number) => typeof value === "string" ? value.
 const countryCode = (value: unknown) =>
   typeof value === "string" && /^(?:[A-Z]{2}|T1)$/i.test(value.trim()) ? value.trim().toUpperCase() : null;
 
-async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campaign | null, manual: boolean): Promise<Attribution> {
+async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campaign | null, manual: boolean):
+  Promise<Attribution & Pick<PipelineItem, "campaign_id" | "campaign_title">> {
   const db = c.env.DB;
   const input = (key: string) => data[key] ?? c.req.query(key);
   const country = manual ? countryCode(data.country) : countryCode(c.req.raw.cf?.country);
@@ -66,23 +67,27 @@ async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campai
   const lookupId = manual && numericId !== null && Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null;
   if (campaign && (token || lookupId !== null)) {
     const click = await db.prepare(`SELECT a.id AS click_id, p.id AS post_id, COALESCE(a.platform, p.platform) AS platform,
-      a.variant, COALESCE(a.link_code, p.code) AS utm_content, COALESCE(a.country, ?) AS country
-      FROM clicks a JOIN posts p ON p.id = a.post_id WHERE p.campaign_id = ? AND ${token ? "a.event_token" : "a.id"} = ?`)
-      .bind(country, campaign.id, token ?? lookupId).first<Attribution>();
+      a.variant, COALESCE(a.link_code, p.code) AS utm_content, COALESCE(a.country, ?) AS country,
+      c.id AS campaign_id, c.title AS campaign_title
+      FROM clicks a JOIN posts p ON p.id = a.post_id JOIN campaigns c ON c.id = p.campaign_id
+      WHERE c.user_id = ? AND ${token ? "a.event_token" : "a.id"} = ?`)
+      .bind(country, campaign.user_id, token ?? lookupId)
+      .first<Attribution & Pick<PipelineItem, "campaign_id" | "campaign_title">>();
     if (click) return click;
   }
   const platform = (hint(input("utm_source"), 80) ?? hint(input("platform"), 80))?.toLowerCase() ?? null;
   if (campaign && content) {
-    const post = await db.prepare(`SELECT p.id AS post_id, p.platform, 'A' AS variant
-      FROM posts p WHERE p.campaign_id = ? AND p.code = ?
-      UNION ALL SELECT p.id, p.platform, 'B' FROM experiments e JOIN posts p ON p.id = e.post_id
-      WHERE p.campaign_id = ? AND e.code = ?`).bind(campaign.id, content, campaign.id, content)
-      .first<Pick<Attribution, "post_id" | "platform" | "variant">>();
+    const post = await db.prepare(`SELECT p.id AS post_id, p.platform, 'A' AS variant, c.id AS campaign_id, c.title AS campaign_title
+      FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE c.user_id = ? AND p.code = ?
+      UNION ALL SELECT p.id, p.platform, 'B', c.id, c.title FROM experiments e JOIN posts p ON p.id = e.post_id
+      JOIN campaigns c ON c.id = p.campaign_id WHERE c.user_id = ? AND e.code = ?`)
+      .bind(campaign.user_id, content, campaign.user_id, content)
+      .first<Pick<PipelineItem, "post_id" | "platform" | "variant" | "campaign_id" | "campaign_title">>();
     if (post) return { ...post, platform: platform ?? post.platform, click_id: null, utm_content: content, country };
   }
   const variant = input("variant");
   return {
-    click_id: null, post_id: null, platform,
+    click_id: null, post_id: null, platform, campaign_id: campaign?.id ?? null, campaign_title: campaign?.title ?? null,
     variant: variant === "A" || variant === "B" ? variant : null, utm_content: content, country,
   };
 }
@@ -94,17 +99,19 @@ async function createLead(c: Ctx, data: Record<string, unknown>, campaign: Campa
   const company = optionalText(data.company, 160, "company");
   const notes = optionalText(data.notes, 3000, "notes");
   const dealNotes = optionalText(data.dealNotes, 3000, "deal notes");
-  const cents = valueCents(data) ?? 0;
-  const currency = data.currency === undefined ? "USD" : currencyCode(data.currency);
-  const title = optionalText(data.title, 250, "deal title") || (campaign ? `${name} — ${campaign.title}` : name);
-  const a = await attribute(c, data, campaign, source === "manual");
+  const manual = source === "manual";
+  const cents = manual ? valueCents(data) ?? 0 : 0;
+  const currency = manual && data.currency !== undefined ? currencyCode(data.currency) : "USD";
+  const dealTitle = optionalText(data.title, 250, "deal title");
+  const a = await attribute(c, data, campaign, manual);
+  const title = dealTitle || (a.campaign_title ? `${name} — ${a.campaign_title}` : name);
   const leadId = crypto.randomUUID();
   const db = c.env.DB;
   const [lead, deal] = await db.batch([
     db.prepare(`INSERT INTO leads
       (id, user_id, campaign_id, post_id, click_id, name, email, company, platform, variant, utm_content, country, source, notes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${leadFields}`)
-      .bind(leadId, ownerId, campaign?.id ?? null, a.post_id, a.click_id, name, email, company, a.platform, a.variant, a.utm_content, a.country, source, notes),
+      .bind(leadId, ownerId, a.campaign_id, a.post_id, a.click_id, name, email, company, a.platform, a.variant, a.utm_content, a.country, source, notes),
     db.prepare(`INSERT INTO deals (id, lead_id, user_id, title, value_cents, currency, notes)
       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${dealFields}`)
       .bind(crypto.randomUUID(), leadId, ownerId, title, cents, currency, dealNotes),
@@ -159,13 +166,18 @@ form.addEventListener('submit', async (event) => {
 </script></body></html>`);
 });
 publicLeads.post("/:campaignId", async (c) => {
+  const campaignId = c.req.param("campaignId");
+  const ip = c.req.header("CF-Connecting-IP") ?? "unknown";
+  if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `lead:${campaignId}:${ip}` })).success) {
+    throw new HttpError(429, "Too many lead submissions. Try again in a minute.");
+  }
   const campaign = await c.env.DB.prepare("SELECT id, title, user_id FROM campaigns WHERE id = ?")
-    .bind(c.req.param("campaignId")).first<Campaign>();
+    .bind(campaignId).first<Campaign>();
   if (!campaign) throw new HttpError(404, "Campaign not found.");
   const contentType = c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase();
   if (contentType === "application/json") return createLead(c, await json(c), campaign, campaign.user_id, "webhook");
   if (contentType !== "application/x-www-form-urlencoded") throw new HttpError(400, "Send JSON or form data.");
-  const raw = await readRequestText(c.req.raw, 25000);
+  const raw = await readRequestText(c.req.raw, 65536);
   if (raw === null) throw new HttpError(400, "Request too large.");
   return createLead(c, Object.fromEntries(new URLSearchParams(raw)), campaign, campaign.user_id, "form");
 });

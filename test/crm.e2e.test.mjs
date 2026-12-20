@@ -13,9 +13,11 @@ const embedOrigin = "https://landing.example";
 
 test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue attribution", { timeout: 45000 }, async (t) => {
   const bundle = await build({ entryPoints: ["worker/index.ts"], bundle: true, platform: "browser", format: "esm", write: false });
+  const submissionLimit = 8;
   const mf = new Miniflare(convertV4MiniflareOptions({
     script: bundle.outputFiles[0].text, modules: true, compatibilityDate: "2025-12-01",
     cf: false, d1Databases: { DB: "crm-e2e" }, bindings: { SITE_URL: base, LOCAL_FIXTURES: "true" },
+    ratelimits: { AUTH_LIMIT: { namespace_id: "101", simple: { limit: submissionLimit, period: 60 } } },
   }));
   t.after(() => mf.dispose());
   const db = await mf.getD1Database("DB");
@@ -55,6 +57,12 @@ test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue
   const { campaign } = await json("/api/campaigns", 201, {
     cookie, data: { title: "CRM Campaign", url: "https://landing.example/product", description: "A CRM campaign." },
   });
+  const { campaign: embedCampaign } = await json("/api/campaigns", 201, {
+    cookie, data: { title: "CRM Embed", url: "https://landing.example/product", description: "Shares the same landing page." },
+  });
+  const { campaign: foreignCampaign } = await json("/api/campaigns", 201, {
+    cookie: other, data: { title: "Other Tenant", url: "https://landing.example/product", description: "Another tenant." },
+  });
   const post = campaign.posts.find(({ platform }) => platform === "x");
   const { variant } = await json(`/api/campaigns/${post.id}/experiment`, 201, {
     cookie, data: { hook: "Variant B hook", body: "Variant B copy." },
@@ -63,19 +71,20 @@ test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue
   const aCode = aPath.split("/").at(-1);
   const bCode = new URL(variant.trackedUrl).pathname.split("/").at(-1);
   const publicPath = `/api/public/leads/${campaign.id}`;
+  const embedPath = `/api/public/leads/${embedCampaign.id}`;
   const preflight = await check(publicPath, 204, {
     method: "OPTIONS", origin: embedOrigin, headers: { "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "Content-Type" },
   });
   assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
   assert.match(preflight.headers.get("access-control-allow-methods"), /\bPOST\b/);
   assert.equal(preflight.headers.get("access-control-allow-headers").toLowerCase(), "content-type");
-  const form = await check(`${publicPath}/form`, 200, { origin: embedOrigin });
+  const form = await check(`${embedPath}/form`, 200, { origin: embedOrigin });
   assert.match(form.headers.get("content-type"), /^text\/html/);
   assert.equal(form.headers.get("access-control-allow-origin"), "*");
   const html = await form.text();
   assert.match(html, /<form .*method="post"/);
   for (const hint of ["utm_source", "utm_content", "sp_click", "variant"]) assert.ok(html.includes(hint));
-  assert.equal(new URL(html.match(/<form action="([^"]+)/)[1], base + publicPath + "/form").pathname, publicPath);
+  assert.equal(new URL(html.match(/<form action="([^"]+)/)[1], base + embedPath + "/form").pathname, embedPath);
   const invalid = await check(publicPath, 400, { data: { name: "Bad", email: "not-an-email" }, origin: embedOrigin });
   assert.equal(invalid.headers.get("access-control-allow-origin"), "*");
   await check("/api/public/leads/missing/form", 404);
@@ -85,17 +94,25 @@ test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue
   const href = new URL(click.headers.get("location"));
   const clickToken = href.searchParams.get("sp_click");
   assert.ok(clickToken);
-  const fromClick = await check(publicPath, 201, {
+  const fromClick = await check(embedPath, 201, {
     origin: embedOrigin, cf: { country: "DE" },
-    data: { name: "Clicked Lead", email: "clicked@example.com", sp_click: clickToken, utm_content: bCode, utm_source: "linkedin", value: 100 },
+    data: { name: "Clicked Lead", email: "clicked@example.com", sp_click: clickToken, utm_content: bCode, utm_source: "linkedin", value: 100,
+      valueCents: 90000, currency: "EUR" },
   });
   assert.equal(fromClick.headers.get("access-control-allow-origin"), "*");
   const { lead: clicked, deal: firstDeal } = await fromClick.json();
   assert.deepEqual([clicked.post_id, clicked.platform, clicked.variant, clicked.utm_content, clicked.country, clicked.source],
     [post.id, "reddit", "A", aCode, "JP", "webhook"]);
   assert.equal(typeof clicked.click_id, "number");
+  assert.equal(clicked.campaign_id, campaign.id);
   assert.equal(clicked.user_id, undefined);
   assert.equal(firstDeal.title, "Clicked Lead — CRM Campaign");
+  assert.deepEqual([firstDeal.value_cents, firstDeal.currency], [0, "USD"]);
+  const foreign = await json(`/api/public/leads/${foreignCampaign.id}`, 201, { data: {
+    name: "Cross-tenant fallback", email: "unattributed@example.com", sp_click: clickToken, utm_content: bCode,
+  } });
+  assert.deepEqual([foreign.lead.campaign_id, foreign.lead.click_id, foreign.lead.post_id], [foreignCampaign.id, null, null]);
+  await check(`/api/crm/leads/${foreign.lead.id}`, 200, { cookie: other, method: "DELETE" });
   const clickWithoutGeo = await check(aPath, 302);
   const fallbackToken = new URL(clickWithoutGeo.headers.get("location")).searchParams.get("sp_click");
   await db.prepare("UPDATE clicks SET country = NULL WHERE event_token = ?").bind(fallbackToken).run();
@@ -105,19 +122,30 @@ test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue
   assert.equal(fallbackClick.lead.country, "DE");
   await check(`/api/crm/leads/${fallbackClick.lead.id}`, 200, { cookie, method: "DELETE" });
 
-  const { lead: embedded, deal: formDeal } = await json(`${publicPath}?utm_source=x`, 201, {
+  const multilingual = "你好".repeat(1400);
+  const { lead: embedded, deal: formDeal } = await json(`${embedPath}?utm_source=x`, 201, {
     cf: { country: "BR" }, origin: embedOrigin,
-    form: { name: "Form Lead", email: "form@example.com", utm_content: bCode, variant: "A", value: "40.25" },
+    form: { name: "Form Lead", email: "form@example.com", utm_content: bCode, variant: "A", value: "40.25", notes: multilingual },
   });
   assert.deepEqual([embedded.click_id, embedded.post_id, embedded.platform, embedded.variant, embedded.utm_content, embedded.country, embedded.source],
     [null, post.id, "x", "B", bCode, "BR", "form"]);
-  assert.equal(formDeal.value_cents, 4025);
+  assert.equal(embedded.campaign_id, campaign.id);
+  assert.equal(embedded.notes, multilingual);
+  assert.deepEqual([formDeal.value_cents, formDeal.currency], [0, "USD"]);
+  await check(embedPath, 400, { form: { name: "Oversize", email: "oversize@example.com", notes: "你".repeat(7500) } });
+  const rateProbe = { data: { name: "Invalid", email: "invalid" }, headers: { "CF-Connecting-IP": "192.0.2.9" } };
+  for (let i = 0; i < submissionLimit; i++) await check(embedPath, 400, rateProbe);
+  const blocked = await check(embedPath, 429, rateProbe);
+  assert.match((await blocked.json()).error, /Too many lead submissions/);
+  await check(publicPath, 400, rateProbe);
+  await check(embedPath, 400, { ...rateProbe, headers: { "CF-Connecting-IP": "192.0.2.10" } });
   const { lead: manual, deal: manualDeal } = await json("/api/crm/leads", 201, {
-    cookie, data: { name: "Manual Lead", email: "manual@example.com", campaignId: campaign.id, notes: "Follow up" },
+    cookie, data: { name: "Manual Lead", email: "manual@example.com", campaignId: campaign.id, notes: "Follow up", value: 7, currency: "GBP" },
   });
   assert.equal(manual.source, "manual");
   assert.equal(manual.campaign_id, campaign.id);
   assert.equal(manualDeal.stage, "new");
+  assert.deepEqual([manualDeal.value_cents, manualDeal.currency], [700, "GBP"]);
   await check("/api/crm/leads", 404, { cookie: other, data: { name: "Other lead", email: "other@example.com", campaignId: campaign.id } });
   await check("/api/crm/leads", 403, { cookie, origin: embedOrigin, data: { name: "Other origin", email: "a@example.com" } });
   const leadPath = `/api/crm/leads/${manual.id}`;
@@ -142,9 +170,10 @@ test("Worker E2E: public lead capture, CRM stages, tenant isolation, and revenue
   assert.equal((await patch({ stage: "contacted" })).deal.closed_at, null);
   await patch({ stage: "won" });
   const manualDealPath = `/api/crm/deals/${manualDeal.id}`;
-  await check(manualDealPath, 200, { cookie, method: "PATCH", data: { stage: "lost", valueCents: 700 } });
+  await check(manualDealPath, 200, { cookie, method: "PATCH", data: { stage: "lost", valueCents: 700, currency: "USD" } });
+  await check(`/api/crm/deals/${formDeal.id}`, 200, { cookie, method: "PATCH", data: { value: "40.25" } });
   const { items, summary, campaigns } = await json(pipeline, 200, { cookie });
-  assert.deepEqual(campaigns, [{ id: campaign.id, title: campaign.title }]);
+  assert.deepEqual(new Set(campaigns.map(({ id }) => id)), new Set([campaign.id, embedCampaign.id]));
   assert.equal(items.find(({ id }) => id === formDeal.id).post_hook, "Variant B hook");
   assert.equal(items.find(({ id }) => id === formDeal.id).post_code, bCode);
   assert.deepEqual([summary.totalLeads, summary.totalDeals, summary.openPipelineCents, summary.wonRevenueCents, summary.winRate], [3, 3, 4025, 20025, 0.5]);
