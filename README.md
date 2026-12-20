@@ -83,7 +83,7 @@ Use **Track published post** with the platform post ID for an externally publish
 
 Use **Deploy it on my Cloudflare** above to create a copy in your Git account and deploy it to your Cloudflare account. On the setup page, replace `SITE_URL` with your chosen Worker origin, such as `https://social-promote-self-hosted.<your-subdomain>.workers.dev`. Cloudflare provisions the D1 database and binds Workers AI; the default deploy command applies the D1 migrations. Stripe and OAuth credentials are optional.
 
-To deploy manually, create a D1 database with `npx wrangler d1 create social-promote-self-hosted-db`, set its ID and your `SITE_URL` in `wrangler.jsonc`, then run `npm run deploy` using Wrangler authentication. The hosted demo at `promote.johnny-co.tech` uses a separate config, `wrangler.production.jsonc`, via `npm run deploy:production`.
+To deploy manually, create a D1 database with `npx wrangler d1 create social-promote-self-hosted-db`, set its ID and your `SITE_URL` in `wrangler.jsonc`, then run `npm run deploy` using Wrangler authentication. For the hosted demo at `promote.johnny-co.tech`, apply migrations with `npx wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc` and deploy with `npm run deploy:production`.
 
 | Key | Kind | Purpose |
 | --- | --- | --- |
@@ -99,20 +99,20 @@ To deploy manually, create a D1 database with `npx wrangler d1 create social-pro
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Secrets | LinkedIn app with Sign In (OIDC) and Share on LinkedIn. |
 | `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET` | Secrets | Threads app with `threads_basic` and `threads_content_publish`. |
 
-Set a Worker secret interactively with `npx wrangler secret put KEY`. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
+Set a Worker secret interactively with `npx wrangler secret put KEY` for self-hosted deployments or `npx wrangler secret put KEY --config wrangler.production.jsonc` for the hosted demo. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
 
 For **Continue with Google**, create a **Web application** OAuth client in Google Auth Platform, register `https://promote.johnny-co.tech/api/auth/google/callback` as an authorized redirect URI (or `<SITE_URL>/api/auth/google/callback` on another deployment), and add both Google credentials as Wrangler secrets. Until both are set, the app hides the Google button and email/password sign-in still works. Existing users sign in with their password first, then use **Link Google account** in **Preferences** with a Google account matching their verified workspace email. Administrator access remains password-only.
 
-To provision an administrator, ensure the address is already in `ADMIN_EMAILS` and the target D1 migration has been applied. With Bash:
+To provision an administrator for the hosted demo, ensure the address is already in `ADMIN_EMAILS` and the target D1 migrations have been applied. With Bash:
 
 ```sh
 export ADMIN_EMAIL=admin@example.com     # replace with the allowlisted address
 read -rs -p 'Admin password: ' ADMIN_PASSWORD; echo; export ADMIN_PASSWORD
-node scripts/provision-admin.mjs --remote
+WRANGLER_CONFIG=wrangler.production.jsonc node scripts/provision-admin.mjs --remote
 unset ADMIN_PASSWORD
 ```
 
-Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
+Omit `WRANGLER_CONFIG=wrangler.production.jsonc` for a self-hosted deployment. For local D1, omit both the config override and `--remote`, and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
 
 ## Contributing
 
