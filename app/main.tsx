@@ -11,11 +11,13 @@ import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
+import { ConnectAgent } from "./connect-agent";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
@@ -45,6 +47,7 @@ const sections = [
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
+  { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
   { path: "/billing", label: "Plans & billing", icon: CreditCardOutlined },
   { path: "/settings", label: "Preferences", icon: SettingsOutlined },
@@ -184,7 +187,7 @@ function App() {
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {path === "/" || path === "/signup" || path === "/login" ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
-          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/queue" ? <Queue /> :
+          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} /> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}

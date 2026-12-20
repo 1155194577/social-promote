@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { platformIds, platforms, type Campaign, type Draft, type Platform } from "../shared/catalog";
 import { frequencies, goals, tones, type Preferences } from "../shared/onboarding";
-import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Env } from "./core";
+import { charge, HttpError, json, site, str, summary, token, usageFailure, type App, type Ctx, type Env } from "./core";
 import { fitXCopy } from "./x-copy";
 import { getOnboarding } from "./onboarding";
 import { chineseDraftPenalty, chineseGrounding, chineseGuidance, formatChineseBody, isChinesePlatform } from "./chinese-drafts";
@@ -115,7 +115,7 @@ async function generate(env: Env, title: string, url: string, description: strin
 
 export const campaigns = new Hono<App>();
 
-campaigns.get("/", async (c) => {
+export async function listCampaigns(c: Ctx) {
   const db = c.env.DB;
   const user = c.get("user");
   const result = await db.batch<CampaignRow | Post>([
@@ -124,14 +124,11 @@ campaigns.get("/", async (c) => {
   ]);
   const rows = result[0].results as CampaignRow[];
   const posts = result[1].results as Post[];
-  return c.json({ campaigns: rows.map((row) => ({ ...row, posts: platformIds.flatMap((platform) => posts.filter((p) => p.campaign_id === row.id && p.platform === platform).map((p) => draft(p, site(c)))) })) });
-});
+  return { campaigns: rows.map((row) => ({ ...row, posts: platformIds.flatMap((platform) => posts.filter((p) => p.campaign_id === row.id && p.platform === platform).map((p) => draft(p, site(c)))) })) };
+}
 
-campaigns.post("/", async (c) => {
-  const data = await json(c);
-  const user = c.get("user");
-  const db = c.env.DB;
-  const { preferences } = await getOnboarding(db, user.id);
+async function campaignDetails(c: Ctx, data: Record<string, unknown>) {
+  const { preferences } = await getOnboarding(c.env.DB, c.get("user").id);
   const value = str(data.url ?? preferences?.url, 2048, "product URL");
   let url: URL;
   try {
@@ -143,21 +140,78 @@ campaigns.post("/", async (c) => {
   const productName = str(data.title ?? preferences?.name, 100, "product name", true);
   const title = productName || url.hostname;
   const description = str(data.description ?? preferences?.category, 2400, "product description", true);
-  const id = crypto.randomUUID();
-  const account = await summary(db, user);
+  return { title, url: url.href, description, preferences, productName };
+}
+
+type Details = Awaited<ReturnType<typeof campaignDetails>>;
+
+function insertCampaign(c: Ctx, id: string, { title, url, description }: Details) {
+  return c.env.DB.prepare("INSERT INTO campaigns (id, user_id, title, url, description) VALUES (?, ?, ?, ?, ?)").bind(id, c.get("user").id, title, url, description);
+}
+
+async function checkGeneration(c: Ctx) {
+  const account = await summary(c.env.DB, c.get("user"));
   if (account.usage.generation.used >= account.usage.generation.limit) throw new HttpError(429, "You reached your monthly plan quota.");
   if (account.plan === "beta" && account.credits === 0) throw new HttpError(402, "You are out of beta credits.");
+}
+
+async function generateCampaign(c: Ctx, id: string, { title, url, description, preferences, productName }: Details, insert?: D1PreparedStatement) {
+  const db = c.env.DB;
+  await checkGeneration(c);
   let generated: Generated[];
   try {
-    generated = await generate(c.env, title, url.href, description, preferences, productName);
+    generated = await generate(c.env, title, url, description, preferences, productName);
   } catch {
     throw new HttpError(502, "The AI could not produce a complete campaign. No credit was used. Try again.");
   }
   const posts = generated.map((post) => ({ ...post, campaign_id: id, id: crypto.randomUUID(), code: token(9), hashtags: JSON.stringify(post.hashtags) }));
   await db.batch([
-    charge(db, user.id, "generation", id),
-    db.prepare("INSERT INTO campaigns (id, user_id, title, url, description) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, title, url.href, description),
+    charge(db, c.get("user").id, "generation", id),
+    ...(insert ? [insert] : []),
     ...posts.map((p) => db.prepare("INSERT INTO posts (id, campaign_id, platform, hook, body, hashtags, code) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(p.id, id, p.platform, p.hook, p.body, p.hashtags, p.code)),
-  ]).catch(usageFailure);
-  return c.json({ campaign: { id, title, url: url.href, posts: posts.map((p) => draft(p, site(c))) } }, 201);
+  ]).catch((error: unknown) => {
+    if (!insert && error instanceof Error && /UNIQUE constraint failed: (usage.id|posts.campaign_id, posts.platform)/.test(error.message)) throw new HttpError(409, "This campaign already has posts.");
+    usageFailure(error);
+  });
+  return { campaign: { id, title, url, posts: posts.map((p) => draft(p, site(c))) } };
+}
+
+export async function createCampaign(c: Ctx, data: Record<string, unknown>) {
+  const details = await campaignDetails(c, data);
+  const id = crypto.randomUUID();
+  await insertCampaign(c, id, details).run();
+  return { campaign: { id, title: details.title, url: details.url, posts: [] } };
+}
+
+async function ownedCampaign(c: Ctx, data: Record<string, unknown>) {
+  const id = str(data.campaignId, 36, "campaign ID");
+  const campaign = await c.env.DB.prepare("SELECT id, title, url, description FROM campaigns WHERE id = ? AND user_id = ?")
+    .bind(id, c.get("user").id).first<Omit<Details, "preferences" | "productName"> & { id: string }>();
+  if (!campaign) throw new HttpError(404, "Campaign not found.");
+  return campaign;
+}
+
+export async function generatePosts(c: Ctx, data: Record<string, unknown>) {
+  const campaign = await ownedCampaign(c, data);
+  if (await c.env.DB.prepare("SELECT 1 FROM posts WHERE campaign_id = ? LIMIT 1").bind(campaign.id).first()) throw new HttpError(409, "This campaign already has posts.");
+  const { preferences } = await getOnboarding(c.env.DB, c.get("user").id);
+  return generateCampaign(c, campaign.id, { ...campaign, preferences, productName: campaign.title });
+}
+
+export async function generateVideoDraft(c: Ctx, data: Record<string, unknown>) {
+  const { id, title, url, description } = await ownedCampaign(c, data);
+  const scenes = [
+    { startSeconds: 0, endSeconds: 4, onScreenText: title, visual: "Open with a product hero shot and the product name." },
+    { startSeconds: 4, endSeconds: 12, onScreenText: description.split(/(?<=[.!?])\s/)[0].slice(0, 150) || `Meet ${title}`, visual: "Show a product walkthrough using real footage or screenshots." },
+    { startSeconds: 12, endSeconds: 15, onScreenText: `Explore ${title}`, visual: "End on the product name and a clear call to action.", link: url },
+  ];
+  await charge(c.env.DB, c.get("user").id, "generation", crypto.randomUUID()).run().catch(usageFailure);
+  return { campaignId: id, status: "draft", title, aspectRatio: "9:16", durationSeconds: 15, scenes };
+}
+
+campaigns.get("/", async (c) => c.json(await listCampaigns(c)));
+campaigns.post("/", async (c) => {
+  const details = await campaignDetails(c, await json(c));
+  const id = crypto.randomUUID();
+  return c.json(await generateCampaign(c, id, details, insertCampaign(c, id, details)), 201);
 });
