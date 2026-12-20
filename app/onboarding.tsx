@@ -4,18 +4,21 @@ import { platformIds, type Platform } from "../shared/catalog";
 import { frequencies, goals, tones, type OnboardingState, type Preferences } from "../shared/onboarding";
 import { api, message } from "./api";
 import { BrandDNACard } from "./brand-dna";
+import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { PlatformLabel } from "./platform-icon";
 
 const empty: Preferences = { name: "", url: "", category: "", goal: "awareness", platforms: [], audience: "", regions: "", tone: "conversational", frequency: "weekly" };
-const labels = ["Your product", "Who to reach", "How to post"];
+const labels = ["onboarding.product", "onboarding.audienceStep", "onboarding.posting"] as const;
 
 export function Onboarding({ guided, done }: { guided: boolean; done: () => void }) {
+  const { t } = useLanguage();
   const [loaded, setLoaded] = useState<OnboardingState>();
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Preferences>(empty);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [validation, setValidation] = useState<"onboarding.invalidUrl" | "onboarding.choosePlatforms">();
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     let active = true;
@@ -26,6 +29,7 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
   }, []);
   const set = <K extends keyof Preferences>(key: K, value: Preferences[K]) => {
     setValues((previous) => ({ ...previous, [key]: value }));
+    setValidation(undefined);
     setSaved(false);
   };
   function toggle(platform: Platform) {
@@ -34,8 +38,9 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-    if (step === 0 && !/^https:\/\//i.test(values.url)) { setError("Enter a public HTTPS product URL."); return; }
-    if (step === 2 && values.platforms.length === 0) { setError("Choose at least one platform."); return; }
+    setValidation(undefined);
+    if (step === 0 && !/^https:\/\//i.test(values.url)) { setValidation("onboarding.invalidUrl"); return; }
+    if (step === 2 && values.platforms.length === 0) { setValidation("onboarding.choosePlatforms"); return; }
     if (step < 2) { setStep(step + 1); return; }
     setBusy(true);
     try {
@@ -47,43 +52,44 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
   }
   async function skip() {
     setBusy(true); setError("");
+    setValidation(undefined);
     try { await api("/onboarding/skip", "POST"); done(); }
     catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
 
   return <>
-    <Heading label={guided ? "GETTING STARTED" : "WORKSPACE"} title={guided ? "Set up your first campaign" : "Campaign preferences"}>Tell us about your product so your campaigns start with the right audience, voice, and channels.</Heading>
+    <Heading label={guided ? t("onboarding.gettingStarted") : t("common.workspaceLabel")} title={guided ? t("onboarding.title") : t("onboarding.preferences")}>{t("onboarding.intro")}</Heading>
     <section className="panel setup-panel">
-      {error && <Alert sx={{ mb: 2 }} severity="error">{error}</Alert>}
-      {!loaded ? (!error && <CircularProgress aria-label="Loading preferences" />) : <>
-        {saved && <Alert sx={{ mb: 2 }} severity="success">Preferences saved.</Alert>}
-        <Stepper activeStep={step} alternativeLabel sx={{ mb: 3 }}>{labels.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}</Stepper>
+      {(error || validation) && <Alert sx={{ mb: 2 }} severity="error">{validation ? t(validation) : error}</Alert>}
+      {!loaded ? (!error && <CircularProgress aria-label={t("onboarding.loading")} />) : <>
+        {saved && <Alert sx={{ mb: 2 }} severity="success">{t("onboarding.saved")}</Alert>}
+        <Stepper activeStep={step} alternativeLabel sx={{ mb: 3 }}>{labels.map((label) => <Step key={label}><StepLabel>{t(label)}</StepLabel></Step>)}</Stepper>
         <form onSubmit={submit}>
           <Stack spacing={2}>
             {step === 0 && <>
-              <TextField label="Business or product name" value={values.name} onChange={(e) => set("name", e.target.value)} inputProps={{ maxLength: 100 }} required />
-              <TextField label="Product URL" type="url" value={values.url} onChange={(e) => set("url", e.target.value)} placeholder="https://example.com/product" required />
-              <TextField label="What do you sell?" value={values.category} onChange={(e) => set("category", e.target.value)} inputProps={{ maxLength: 600 }} minRows={3} multiline helperText="Describe your product or enter its category." required />
+              <TextField label={t("onboarding.business")} value={values.name} onChange={(e) => set("name", e.target.value)} inputProps={{ maxLength: 100 }} required />
+              <TextField label={t("common.productUrl")} type="url" value={values.url} onChange={(e) => set("url", e.target.value)} placeholder="https://example.com/product" required />
+              <TextField label={t("onboarding.category")} value={values.category} onChange={(e) => set("category", e.target.value)} inputProps={{ maxLength: 600 }} minRows={3} multiline helperText={t("onboarding.categoryHelp")} required />
             </>}
             {step === 1 && <>
-              <TextField label="Main goal" select value={values.goal} onChange={(e) => set("goal", e.target.value as Preferences["goal"])}>{Object.entries(goals).map(([key, label]) => <MenuItem value={key} key={key}>{label}</MenuItem>)}</TextField>
-              <TextField label="Target audience" value={values.audience} onChange={(e) => set("audience", e.target.value)} inputProps={{ maxLength: 300 }} required />
-              <TextField label="Target regions (optional)" value={values.regions} onChange={(e) => set("regions", e.target.value)} inputProps={{ maxLength: 200 }} placeholder="e.g. Singapore or worldwide" />
+              <TextField label={t("onboarding.goal")} select value={values.goal} onChange={(e) => set("goal", e.target.value as Preferences["goal"])}>{(Object.keys(goals) as Preferences["goal"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.goals.${key}`)}</MenuItem>)}</TextField>
+              <TextField label={t("onboarding.audience")} value={values.audience} onChange={(e) => set("audience", e.target.value)} inputProps={{ maxLength: 300 }} required />
+              <TextField label={t("onboarding.regions")} value={values.regions} onChange={(e) => set("regions", e.target.value)} inputProps={{ maxLength: 200 }} placeholder={t("onboarding.regionsHelp")} />
             </>}
             {step === 2 && <>
-              <TextField label="Brand tone" select value={values.tone} onChange={(e) => set("tone", e.target.value as Preferences["tone"])}>{Object.entries(tones).map(([key, label]) => <MenuItem value={key} key={key}>{label}</MenuItem>)}</TextField>
-              <TextField label="Posting frequency" select value={values.frequency} onChange={(e) => set("frequency", e.target.value as Preferences["frequency"])}>{Object.entries(frequencies).map(([key, label]) => <MenuItem value={key} key={key}>{label}</MenuItem>)}</TextField>
+              <TextField label={t("onboarding.tone")} select value={values.tone} onChange={(e) => set("tone", e.target.value as Preferences["tone"])}>{(Object.keys(tones) as Preferences["tone"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.tones.${key}`)}</MenuItem>)}</TextField>
+              <TextField label={t("onboarding.frequency")} select value={values.frequency} onChange={(e) => set("frequency", e.target.value as Preferences["frequency"])}>{(Object.keys(frequencies) as Preferences["frequency"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.frequencies.${key}`)}</MenuItem>)}</TextField>
               <fieldset className="setup-channels">
-                <legend>Target platforms</legend>
+                <legend>{t("onboarding.platforms")}</legend>
                 {platformIds.map((id) => <FormControlLabel key={id} control={<Checkbox checked={values.platforms.includes(id)} onChange={() => toggle(id)} />} label={<PlatformLabel platform={id} />} />)}
               </fieldset>
             </>}
             <Stack direction="row" gap={1} flexWrap="wrap" justifyContent="space-between">
-              <div>{guided && <Button onClick={skip} disabled={busy}>Skip for now</Button>}</div>
+              <div>{guided && <Button onClick={skip} disabled={busy}>{t("onboarding.skip")}</Button>}</div>
               <Stack direction="row" gap={1}>
-                {step > 0 && <Button onClick={() => { setStep(step - 1); setError(""); }} disabled={busy}>Back</Button>}
-                <Button type="submit" variant="contained" disabled={busy}>{step === 2 ? "Save preferences" : "Continue"}</Button>
+                {step > 0 && <Button onClick={() => { setStep(step - 1); setError(""); setValidation(undefined); }} disabled={busy}>{t("common.back")}</Button>}
+                <Button type="submit" variant="contained" disabled={busy}>{step === 2 ? t("onboarding.save") : t("common.continue")}</Button>
               </Stack>
             </Stack>
           </Stack>

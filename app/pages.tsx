@@ -9,6 +9,7 @@ import { platformIds, platforms, plans, type Campaign, type Draft, type Plan } f
 import type { OnboardingState } from "../shared/onboarding";
 import type { StudioAsset } from "../shared/studio";
 import { api, message, type Account, type Analytics, type AnalyticsAccounts, type Breakdown, type Counts, type Engagement, type Experiment, type Job, type Profile, type Publication, type Variant } from "./api";
+import { useLanguage } from "./i18n";
 import { PlatformLabel } from "./platform-icon";
 
 export function Heading({ label, title, children }: { label: string; title: string; children: ReactNode }) {
@@ -42,6 +43,7 @@ const nfmt = (n: number) => n.toLocaleString();
 const time = (value: number) => new Date(value * 1000).toLocaleString();
 
 export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
+  const { t } = useLanguage();
   const list = useLoad<{ campaigns: Campaign[] }>("/campaigns");
   const accounts = useLoad<{ platforms: Account[] }>("/social");
   const onboarding = useLoad<OnboardingState>("/onboarding");
@@ -100,7 +102,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     <Button onClick={() => setTrack({ post: draft, variant })}>Track published post</Button>
   </Stack>;
   return <>
-    <Heading label="CAMPAIGN STUDIO" title="Campaigns">Give the AI your product details and get a native draft for each social channel.</Heading>
+    <Heading label={t("overview.studio")} title={t("nav.campaigns")}>{t("campaigns.description")}</Heading>
     {(error || list.error || accounts.error || onboarding.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error || onboarding.error}</Alert>}
     {notice && <Alert sx={{ mb: 2 }} onClose={() => setNotice("")} severity="success">{notice}</Alert>}
     <div className="layout-2 studio">
@@ -382,6 +384,7 @@ function BreakdownList({ title, items, name }: { title: string; items: Breakdown
 const countryName = new Intl.DisplayNames(["en"], { type: "region" });
 
 export function Traction() {
+  const { t } = useLanguage();
   const { data, error, refresh } = useLoad<Analytics>("/traction", 12000);
   const [hourly, setHourly] = useState(false);
   const dates = Array.from({ length: hourly ? 24 : 14 }, (_, i) => {
@@ -392,7 +395,7 @@ export function Traction() {
   const counts = dates.map((day) => buckets?.find(({ date }) => date === day)?.clicks ?? 0);
   const max = Math.max(...counts, 1);
   return <>
-    <Heading label="ANALYTICS" title="Traction">See where your audience comes from and what they do next.</Heading>
+    <Heading label={t("traction.analytics")} title={t("nav.traction")}>{t("traction.description")}</Heading>
     {error && <Alert severity="error">{error}</Alert>}
     {!data ? (!error && loading) : <>
       <div className="stats-grid">
@@ -427,6 +430,7 @@ function List({ title, empty, items }: { title: string; empty: string; items: [s
 }
 
 export function Connections() {
+  const { t } = useLanguage();
   const result = useLoad<{ platforms: Account[] }>("/social");
   const analytics = useLoad<AnalyticsAccounts>("/engagement/accounts");
   const [busy, setBusy] = useState("");
@@ -458,7 +462,7 @@ export function Connections() {
     finally { setBusy(""); }
   }
   return <>
-    <Heading label="PUBLISHING" title="Connections">Connect an enabled account, or use copy packs to post manually.</Heading>
+    <Heading label={t("publishing.label")} title={t("nav.connections")}>{t("connections.description")}</Heading>
     {(error || result.error || analytics.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error || analytics.error}</Alert>}
     {outcome === "connected" && <Alert sx={{ mb: 2 }} severity="success">Account connected.</Alert>}
     {outcome === "failed" && <Alert sx={{ mb: 2 }} severity="error">Connection could not be completed. Try again from this page.</Alert>}
@@ -489,6 +493,7 @@ export function Connections() {
 }
 
 export function Queue() {
+  const { t } = useLanguage();
   const [after, setAfter] = useState("");
   const result = useLoad<{ queue: Job[]; next: string | null }>(after ? `/social/queue?after=${encodeURIComponent(after)}` : "/social/queue", 12000);
   const [error, setError] = useState("");
@@ -497,7 +502,7 @@ export function Queue() {
     catch (error) { setError(message(error)); }
   }
   return <>
-    <Heading label="PUBLISHING" title="Publishing queue">Track scheduled posts and delivery status for connected accounts.</Heading>
+    <Heading label={t("publishing.label")} title={t("nav.queue")}>{t("queue.description")}</Heading>
     {(error || result.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error}</Alert>}
     {!result.data ? (!result.error && loading) : <List title="Publishing activity" empty="No posts queued. Open a campaign draft for a connected channel to publish or schedule it." items={result.data.queue.map((job) => [job.id, <>
       <div>{job.title}: {job.hook}</div><div className="list-secondary"><PlatformLabel platform={job.platform} /> · Variant {job.variant} · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
@@ -510,12 +515,14 @@ export function Queue() {
 }
 
 export function PlanCards({ cta, current }: { cta: (plan: Plan) => ReactNode; current?: Plan }) {
+  const { locale, t } = useLanguage();
   return <div className="plans">{(Object.entries(plans) as [Plan, (typeof plans)[Plan]][]).map(([id, plan]) => <section className={`panel ${current === id ? "plan-active" : ""}`} key={id}>
-    <Stack spacing={1.25}><h3>{plan.name}</h3><p>{id === "beta" ? "Free to join" : "Monthly subscription"}</p><ul className="plain-list"><li><span>{nfmt(plan.generation)} campaigns or studio exports / month</span></li><li><span>{nfmt(plan.publishing)} queued posts / month</span></li></ul>{cta(id)}</Stack>
+    <Stack spacing={1.25}><h3>{plan.name}</h3><p>{t(id === "beta" ? "plans.free" : "plans.monthly")}</p><ul className="plain-list"><li><span>{t("plans.generation", { count: plan.generation.toLocaleString(locale) })}</span></li><li><span>{t("plans.publishing", { count: plan.publishing.toLocaleString(locale) })}</span></li></ul>{cta(id)}</Stack>
   </section>)}</div>;
 }
 
 export function Billing({ user }: { user: Profile }) {
+  const { t } = useLanguage();
   const result = useLoad<{ mode: string; available: Plan[] }>("/billing");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -525,23 +532,23 @@ export function Billing({ user }: { user: Profile }) {
     try {
       const data = await api<{ url?: string; message?: string }>(`/billing/${plan ? "checkout" : "portal"}`, "POST", plan ? { plan } : undefined);
       if (data.url) window.location.assign(data.url);
-      else setNotice(data.message ?? "Stripe is not available.");
+      else setNotice(data.message ?? t("billing.stripeUnavailable"));
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
   const returned = new URLSearchParams(location.search).get("checkout") === "complete";
   const selected = new URLSearchParams(location.search).get("plan");
   return <>
-    <Heading label="ACCOUNT" title="Plans & billing">Compare monthly generation and publishing limits. Manage your subscription in Stripe.</Heading>
+    <Heading label={t("billing.account")} title={t("nav.billing")}>{t("billing.description")}</Heading>
     <Stack mb={2} spacing={1}>
-      {returned && <Alert severity="info">Checkout completed. Your plan updates after Stripe confirms the subscription.</Alert>}
-      {result.data?.mode === "demo" && <Alert severity="info">Billing is in demo mode. No payment will be taken.</Alert>}
+      {returned && <Alert severity="info">{t("billing.checkoutComplete")}</Alert>}
+      {result.data?.mode === "demo" && <Alert severity="info">{t("billing.demo")}</Alert>}
       {(result.error || error) && <Alert severity="error">{result.error || error}</Alert>}
       {notice && <Alert severity="info">{notice}</Alert>}
-      <div><Button variant="outlined" disabled={busy} onClick={() => start()}>Open billing portal</Button></div>
+      <div><Button variant="outlined" disabled={busy} onClick={() => start()}>{t("billing.portal")}</Button></div>
     </Stack>
-    <PlanCards current={user.plan} cta={(plan) => plan === user.plan ? <Chip label="Current plan" size="small" /> : plan === "beta" ? <p>Beta credit balance applies.</p> :
-      <Button variant={selected && selected !== plan ? "outlined" : "contained"} disabled={busy} onClick={() => start(plan)}>{result.data?.available.includes(plan) ? "Continue to Stripe" : "Try checkout"}</Button>} />
+    <PlanCards current={user.plan} cta={(plan) => plan === user.plan ? <Chip label={t("billing.current")} size="small" /> : plan === "beta" ? <p>{t("billing.betaBalance")}</p> :
+      <Button variant={selected && selected !== plan ? "outlined" : "contained"} disabled={busy} onClick={() => start(plan)}>{t(result.data?.available.includes(plan) ? "billing.stripe" : "billing.tryCheckout")}</Button>} />
   </>;
 }
 
@@ -549,6 +556,7 @@ type AdminRow = { id: string; email: string; plan: Plan; plan_override: Plan | n
 type AdminStats = Analytics & { users: number; usage: { kind: string; count: number; creditDelta: number }[]; queue: { status: string; count: number }[] };
 
 export function Admin() {
+  const { t } = useLanguage();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState<number>();
@@ -583,7 +591,7 @@ export function Admin() {
   }
   const overview = stats.data;
   return <>
-    <Heading label="ADMINISTRATION" title="Admin portal">Manage beta access, plan overrides, quotas, and platform-wide activity.</Heading>
+    <Heading label={t("admin.label")} title={t("nav.admin")}>{t("admin.description")}</Heading>
     {notice && <Alert sx={{ mb: 2 }} severity="success">{notice}</Alert>}
     {(error || people.error || settings.error || stats.error) && <Alert sx={{ mb: 2 }} severity="error">{error || people.error || settings.error || stats.error}</Alert>}
     {overview && <div className="stats-grid">{[["Registered users", overview.users], ["Campaigns generated", overview.campaigns], ["Tracked clicks", overview.clicks]].map(([label, value]) => <div className="tile" key={label}><span className="stat-label">{label}</span><strong>{value.toLocaleString()}</strong></div>)}</div>}

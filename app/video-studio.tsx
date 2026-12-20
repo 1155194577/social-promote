@@ -5,6 +5,7 @@ import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
 import { strToU8, zipSync } from "fflate";
 import { copyLimit, parseVideoUrl, sceneLabels, sceneSeconds, titleLimit, videoPresets, videoThemes, videoUrlLimit, type VideoPreset, type VideoProject, type VideoScene, type VideoTheme } from "../shared/video";
 import { api, message, type Profile } from "./api";
+import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { composition, renderCommand } from "./video-composition";
 
@@ -88,6 +89,7 @@ function VideoPreview({ project, scene }: { project: VideoProject; scene: number
 }
 
 export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
+  const { t } = useLanguage();
   const [preset, setPreset] = useState<VideoPreset>("9:16");
   const [project, setProject] = useState<VideoProject>();
   const [link, setLink] = useState("");
@@ -124,7 +126,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
   }
 
   return <>
-    <Heading label="HYPERFRAMES" title="Video Studio">Turn a product URL or pitch into a short promo, then edit and preview it before exporting.</Heading>
+    <Heading label={t("video.label")} title={t("nav.video")}>{t("video.description")}</Heading>
     {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
     <div className="layout-2 studio">
       <div className="rail">

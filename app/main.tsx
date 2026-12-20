@@ -23,6 +23,7 @@ import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { ConnectAgent } from "./connect-agent";
 import { DecisionEngine } from "./decisions";
+import { LanguageProvider, LanguageSwitcher, useLanguage } from "./i18n";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
@@ -53,20 +54,20 @@ const theme = createTheme({
 });
 
 const sections = [
-  { path: "/", label: "Overview", icon: SpaceDashboardOutlined },
-  { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
-  { path: "/videos", label: "Video Studio", icon: MovieCreationOutlined },
-  { path: "/studio", label: "3D Studio", icon: ViewInArOutlined },
-  { path: "/traction", label: "Traction", icon: BarChartOutlined },
-  { path: "/crm", label: "Leads & CRM", icon: ContactsOutlined },
-  { path: "/decisions", label: "Decision Engine", icon: InsightsOutlined },
-  { path: "/connections", label: "Connections", icon: HubOutlined },
-  { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
-  { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
-  { path: "/billing", label: "Plans & billing", icon: CreditCardOutlined },
-  { path: "/settings", label: "Preferences", icon: SettingsOutlined },
-  { path: "/admin", label: "Admin portal", icon: ShieldOutlined },
-];
+  { path: "/", label: "nav.overview", icon: SpaceDashboardOutlined },
+  { path: "/campaigns", label: "nav.campaigns", icon: CampaignOutlined },
+  { path: "/videos", label: "nav.video", icon: MovieCreationOutlined },
+  { path: "/studio", label: "nav.studio", icon: ViewInArOutlined },
+  { path: "/traction", label: "nav.traction", icon: BarChartOutlined },
+  { path: "/crm", label: "nav.crm", icon: ContactsOutlined },
+  { path: "/decisions", label: "nav.decisions", icon: InsightsOutlined },
+  { path: "/connections", label: "nav.connections", icon: HubOutlined },
+  { path: "/connect-agent", label: "nav.agent", icon: SmartToyOutlined },
+  { path: "/queue", label: "nav.queue", icon: CalendarMonthOutlined },
+  { path: "/billing", label: "nav.billing", icon: CreditCardOutlined },
+  { path: "/settings", label: "nav.settings", icon: SettingsOutlined },
+  { path: "/admin", label: "nav.admin", icon: ShieldOutlined },
+] as const;
 
 function navigate(path: string, event?: MouseEvent) {
   if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)) return;
@@ -106,6 +107,7 @@ function GoogleButton({ href, children, disabled }: { href: string; children: Re
 }
 
 function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: boolean) => void; initialSignup: boolean }) {
+  const { t } = useLanguage();
   const [signingUp, setSigningUp] = useState(initialSignup);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -133,64 +135,68 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
     <section className="auth-story">
       <Brand />
       <div className="auth-pitch">
-        <span className="kicker"><AutoAwesomeOutlined fontSize="small" /> OPEN BETA</span>
-        <h1>One product.<br />Every channel.</h1>
-        <p>Generate posts written for each social platform, share them with trackable links, and see what actually drives traffic.</p>
+        <span className="kicker"><AutoAwesomeOutlined fontSize="small" /> {t("auth.openBeta")}</span>
+        <h1>{t("common.oneProduct")}<br />{t("auth.everyChannel")}</h1>
+        <p>{t("auth.pitch")}</p>
         <div className="auth-platforms">{platformIds.map((id) => <PlatformLabel key={id} platform={id} />)}</div>
       </div>
-      <small>SocialPromote · Campaigns and traction in one place</small>
+      <small>{t("auth.footer")}</small>
     </section>
     <section className="auth-form-wrap">
       <form className="auth-form" onSubmit={submit}>
-        <span className="eyebrow">{signingUp ? "GET STARTED" : "WELCOME BACK"}</span>
-        <h2>{signingUp ? "Join the free beta" : "Sign in to your workspace"}</h2>
-        <p>{signingUp ? "Start with free credits. No card required." : "Manage your campaigns and see how your posts perform."}</p>
+        <div className="auth-language"><LanguageSwitcher /></div>
+        <span className="eyebrow">{signingUp ? t("auth.getStarted") : t("auth.welcome")}</span>
+        <h2>{signingUp ? t("common.joinFreeBeta") : t("auth.signInTitle")}</h2>
+        <p>{signingUp ? t("auth.signupNote") : t("auth.loginNote")}</p>
         <Stack spacing={2}>
-          {googleResult === "link_required" && <Alert severity="info">You already have an account with this email. Sign in with your password, then link Google in Preferences.</Alert>}
-          {googleResult === "failed" && <Alert severity="error">Could not sign in with Google. Try again or continue with email and password.</Alert>}
+          {googleResult === "link_required" && <Alert severity="info">{t("auth.googleLinkRequired")}</Alert>}
+          {googleResult === "failed" && <Alert severity="error">{t("auth.googleSignInFailed")}</Alert>}
           {googleEnabled && <>
-            <GoogleButton href={`/api/auth/google?${googleQuery}`} disabled={busy}>Continue with Google</GoogleButton>
-            <Divider>or</Divider>
+            <GoogleButton href={`/api/auth/google?${googleQuery}`} disabled={busy}>{t("auth.googleContinue")}</GoogleButton>
+            <Divider>{t("auth.or")}</Divider>
           </>}
-          <TextField label="Email" name="email" type="email" autoComplete="email" required />
-          <TextField label="Password" name="password" type="password" autoComplete={signingUp ? "new-password" : "current-password"} helperText={signingUp ? "At least 12 characters" : undefined} slotProps={{ htmlInput: { minLength: 12, maxLength: 128 } }} required />
+          <TextField label={t("auth.email")} name="email" type="email" autoComplete="email" required />
+          <TextField label={t("auth.password")} name="password" type="password" autoComplete={signingUp ? "new-password" : "current-password"} helperText={signingUp ? t("auth.passwordLength") : undefined} slotProps={{ htmlInput: { minLength: 12, maxLength: 128 } }} required />
           {error && <Alert severity="error">{error}</Alert>}
-          <Button disabled={busy} variant="contained" type="submit" endIcon={<NorthEastRounded />}>{busy ? "Please wait…" : signingUp ? "Create my account" : "Sign in"}</Button>
+          <Button disabled={busy} variant="contained" type="submit" endIcon={<NorthEastRounded />}>{busy ? t("auth.wait") : signingUp ? t("auth.create") : t("common.signIn")}</Button>
         </Stack>
-        <div className="auth-toggle">{signingUp ? "Already have an account?" : "New to SocialPromote?"} <Button size="small" onClick={() => { setSigningUp(!signingUp); setError(""); setGoogleResult(null); }}>{signingUp ? "Sign in" : "Join the beta"}</Button></div>
+        <div className="auth-toggle">{signingUp ? t("auth.existing") : t("auth.new")} <Button size="small" onClick={() => { setSigningUp(!signingUp); setError(""); setGoogleResult(null); }}>{signingUp ? t("common.signIn") : t("common.joinBeta")}</Button></div>
       </form>
     </section>
   </main>;
 }
 
 function GoogleLink() {
+  const { t } = useLanguage();
   const enabled = useGoogleEnabled();
   const result = new URLSearchParams(location.search).get("google");
   if (!enabled) return null;
   return <Stack className="panel setup-panel" spacing={2} alignItems="flex-start" sx={{ mt: 2 }}>
-    {result === "linked" && <Alert severity="success">Google account linked.</Alert>}
-    {result === "failed" && <Alert severity="error">Could not link Google. Use a Google account with your workspace email that is not already linked elsewhere.</Alert>}
-    <GoogleButton href="/api/auth/google?link=1">Link Google account</GoogleButton>
+    {result === "linked" && <Alert severity="success">{t("auth.googleLinked")}</Alert>}
+    {result === "failed" && <Alert severity="error">{t("auth.googleLinkFailed")}</Alert>}
+    <GoogleButton href="/api/auth/google?link=1">{t("auth.linkGoogle")}</GoogleButton>
   </Stack>;
 }
 
 function Overview({ user }: { user: Profile }) {
+  const { t } = useLanguage();
   return <>
-    <div className="page-heading"><span className="eyebrow">WORKSPACE</span><h1>Overview</h1><p>Turn product ideas into social campaigns and see where they get traction.</p></div>
+    <div className="page-heading"><span className="eyebrow">{t("common.workspaceLabel")}</span><h1>{t("nav.overview")}</h1><p>{t("overview.description")}</p></div>
     <section className="launch-card">
-      <div><span className="kicker"><AutoAwesomeOutlined fontSize="small" /> CAMPAIGN STUDIO</span><h2>Ready to launch?</h2><p>Create native drafts for 12 social channels, each with its own tracked link. Review the copy before sharing.</p><LinkButton href="/campaigns" variant="contained">Create a campaign</LinkButton></div>
+      <div><span className="kicker"><AutoAwesomeOutlined fontSize="small" /> {t("overview.studio")}</span><h2>{t("overview.launch")}</h2><p>{t("overview.launchNote")}</p><LinkButton href="/campaigns" variant="contained">{t("overview.createCampaign")}</LinkButton></div>
       <div className="launch-orbit" aria-hidden="true"><CampaignOutlined sx={{ fontSize: 84 }} /></div>
     </section>
-    <section className="panel overview-tract"><div><h2>3D Product Turntable Studio</h2><p>Shape a three-point light rig around your product, then record a shareable promo.</p></div><LinkButton href="/studio">Open 3D Studio</LinkButton></section>
+    <section className="panel overview-tract"><div><h2>{t("common.studioTitle")}</h2><p>{t("overview.turntable")}</p></div><LinkButton href="/studio">{t("common.openStudio")}</LinkButton></section>
     <div className="stats-grid">
-      <div className="tile"><BoltRounded className="stat-icon" /><div className="stat-label">Beta credits</div><strong>{user.credits}</strong><small>{user.plan === "beta" ? "1 credit per generation or queued post" : "Paid plans use included monthly allowances"}</small></div>
-      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Generations used" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
+      <div className="tile"><BoltRounded className="stat-icon" /><div className="stat-label">{t("overview.betaCredits")}</div><strong>{user.credits}</strong><small>{user.plan === "beta" ? t("overview.betaUsage") : t("overview.paidUsage")}</small></div>
+      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? t("overview.generationsUsed") : t("overview.postsQueued")}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>{t("overview.reset")}</small></div>)}
     </div>
-    <section className="panel overview-tract"><div><h2>How are your links doing?</h2><p>Open Traction for clicks, referrers, and the posts bringing in traffic.</p></div><LinkButton href="/traction">See traction</LinkButton></section>
+    <section className="panel overview-tract"><div><h2>{t("overview.linksTitle")}</h2><p>{t("overview.linksNote")}</p></div><LinkButton href="/traction">{t("overview.seeTraction")}</LinkButton></section>
   </>;
 }
 
 function App() {
+  const { locale, t } = useLanguage();
   const [path, setPath] = useState(location.pathname);
   const [user, setUser] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -234,8 +240,8 @@ function App() {
   }
   const shareCode = path === "/studio" && new URLSearchParams(location.search).get("asset");
   if (shareCode) return <StudioShare key={shareCode} code={shareCode} />;
-  if (loading) return <div className="full-spinner"><CircularProgress aria-label="Checking session" /></div>;
-  if (!user && error) return <div className="full-spinner"><Alert severity="error" action={<Button onClick={() => { setError(""); setLoading(true); setAuthVersion((n) => n + 1); }}>Retry</Button>}>{error}</Alert></div>;
+  if (loading) return <div className="full-spinner"><CircularProgress aria-label={t("nav.checkingSession")} /></div>;
+  if (!user && error) return <div className="full-spinner"><Alert severity="error" action={<Button onClick={() => { setError(""); setLoading(true); setAuthVersion((n) => n + 1); }}>{t("nav.retry")}</Button>}>{error}</Alert></div>;
   if (!user && path === "/") return <Landing brand={<Brand />} />;
   if (!user) return <Auth initialSignup={path === "/signup"} onLogin={(profile, signingUp) => {
     setUser(profile);
@@ -250,32 +256,32 @@ function App() {
     navigate(plan && plan !== "beta" && Object.hasOwn(plans, plan) ? `/billing?plan=${plan}` : "/");
   }
   return <div className="workspace">
-    {menu && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
+    {menu && <button className="nav-scrim" aria-label={t("nav.close")} onClick={() => setMenu(false)} />}
     <aside className={`sidebar ${menu ? "open" : ""}`}>
       <Brand />
-      <div className="sidebar-mid"><span className="eyebrow">WORKSPACE</span>
-        <nav aria-label="Workspace">{sections.filter((item) => item.path !== "/admin" || user.admin).map((item) => <a key={item.path} href={item.path} aria-current={path === item.path ? "page" : undefined} onClick={(e) => navigate(item.path, e)}><item.icon fontSize="small" />{item.label}</a>)}</nav>
+      <div className="sidebar-mid"><span className="eyebrow">{t("common.workspaceLabel")}</span>
+        <nav aria-label={t("common.workspace")}>{sections.filter((item) => item.path !== "/admin" || user.admin).map((item) => <a key={item.path} href={item.path} aria-current={path === item.path ? "page" : undefined} onClick={(e) => navigate(item.path, e)}><item.icon fontSize="small" />{t(item.label)}</a>)}</nav>
       </div>
-      <div className="side-credit"><span><BoltRounded fontSize="small" /> {plans[user.plan].name}</span><strong>{user.credits} beta credits</strong><a href="/billing" onClick={(e) => navigate("/billing", e)}>View plans <NorthEastRounded fontSize="inherit" /></a></div>
+      <div className="side-credit"><span><BoltRounded fontSize="small" /> {plans[user.plan].name}</span><strong>{t("nav.credits", { count: user.credits.toLocaleString(locale) })}</strong><a href="/billing" onClick={(e) => navigate("/billing", e)}>{t("nav.viewPlans")} <NorthEastRounded fontSize="inherit" /></a></div>
     </aside>
     <div className="main-wrap">
       <header className="topbar">
-        <div className="crumb"><IconButton className="nav-toggle" aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || (path === "/onboarding" ? "Getting started" : "Not found")}</strong></div>
-        <div className="account"><Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label="Sign out" onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton></div>
+        <div className="crumb"><IconButton className="nav-toggle" aria-label={t("nav.open")} onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>{t("common.workspace")}</span><span>/</span><strong>{t(section?.label ?? (path === "/onboarding" ? "nav.gettingStarted" : "nav.notFound"))}</strong></div>
+        <div className="account"><LanguageSwitcher /><Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label={t("nav.signOut")} onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton></div>
       </header>
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
           path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
-          path === "/studio" ? <Suspense fallback={<CircularProgress aria-label="Loading 3D Studio" />}><Studio user={user} refresh={refresh} /></Suspense> :
-          path === "/crm" ? <Suspense fallback={<CircularProgress aria-label="Loading Leads & CRM" />}><Crm /></Suspense> :
+          path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio user={user} refresh={refresh} /></Suspense> :
+          path === "/crm" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingCrm")} />}><Crm /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/decisions" ? <DecisionEngine /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
-          path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
-          <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}
+          path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">{t("nav.adminOnly")}</Alert>) :
+          <Alert severity="info">{t("nav.notFoundNote")} <a href="/" onClick={(e) => navigate("/", e)}>{t("nav.backOverview")}</a></Alert>}
       </Box>
     </div>
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline /><App /></ThemeProvider></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline /><LanguageProvider><App /></LanguageProvider></ThemeProvider></StrictMode>);

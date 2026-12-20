@@ -5,6 +5,7 @@ import {
 } from "@mui/material";
 import { api, message, type CrmItem, type CrmMoney, type CrmPipeline, type CrmStage } from "./api";
 import { LeadScores } from "./decisions";
+import { useLanguage } from "./i18n";
 
 const stages: { id: CrmStage; label: string }[] = [
   { id: "new", label: "New" }, { id: "contacted", label: "Contacted" }, { id: "qualified", label: "Qualified" },
@@ -135,6 +136,7 @@ function CaptureSetup({ campaigns, close }: { campaigns: CrmPipeline["campaigns"
 }
 
 export function Crm() {
+  const { t } = useLanguage();
   const [pipeline, setPipeline] = useState<CrmPipeline>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -179,8 +181,8 @@ export function Crm() {
   });
   const summary = pipeline?.summary;
   return <Stack spacing={3}>
-    <div className="page-heading"><span className="eyebrow">REVENUE PIPELINE</span><h1>Leads &amp; CRM</h1>
-      <p>Manage leads and see which social posts turn into revenue.</p></div>
+    <div className="page-heading"><span className="eyebrow">{t("crm.label")}</span><h1>{t("nav.crm")}</h1>
+      <p>{t("crm.description")}</p></div>
     {error && <Alert severity="error" action={<Button color="inherit" onClick={() => { setError(""); setLoadAttempt((attempt) => attempt + 1); }}>Reload</Button>}>{error}</Alert>}
     {!summary || !pipeline ? (!error && <CircularProgress aria-label="Loading pipeline" />) : <>
       <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
