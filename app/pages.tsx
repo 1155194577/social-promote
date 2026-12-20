@@ -5,7 +5,7 @@ import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
-import { plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { platformIds, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import type { OnboardingState } from "../shared/onboarding";
 import { api, message, type Account, type Analytics, type Job, type Profile } from "./api";
 import { PlatformLabel } from "./platform-icon";
@@ -42,7 +42,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const [recent, setRecent] = useState<Campaign>();
   const [selection, setSelection] = useState("");
   const [channelChoice, setChannel] = useState<Draft["platform"]>();
-  const channel = channelChoice ?? preferences?.platforms[0] ?? "x";
+  const preferredChannel = channelChoice ?? preferences?.platforms[0] ?? "x";
   const [publish, setPublish] = useState<Draft>();
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,7 +50,8 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const [notice, setNotice] = useState("");
   const campaigns = [...(recent ? [recent] : []), ...(list.data?.campaigns.filter((c) => c.id !== recent?.id) ?? [])];
   const current = campaigns.find((c) => c.id === selection) ?? campaigns[0];
-  const post = current?.posts.find((p) => p.platform === channel);
+  const post = current?.posts.find((p) => p.platform === preferredChannel) ?? current?.posts[0];
+  const channel = post?.platform ?? false;
   const account = accounts.data?.platforms.find((a) => a.platform === channel);
   async function generate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -58,7 +59,9 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     try {
       const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", Object.fromEntries(new FormData(e.currentTarget)));
       setRecent(campaign); setSelection(campaign.id); setChannel(undefined); list.refresh();
-      setNotice("Campaign ready. Review each draft before sharing.");
+      setNotice(campaign.posts.length === platformIds.length
+        ? "Campaign ready. Review each draft before sharing."
+        : "Some channels did not return a draft. Review the available drafts before sharing.");
       await refresh();
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }

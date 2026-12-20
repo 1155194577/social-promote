@@ -18,18 +18,23 @@ export function formatChineseBody(platform: ChinesePlatform, body: string) {
   return body.replace(/([。！？])\s*(?=\S)/u, "$1\n\n");
 }
 
-export function isQualityChineseDraft(platform: ChinesePlatform, draft: ChineseDraft, productName: string) {
+export function chineseDraftPenalty(platform: ChinesePlatform, draft: ChineseDraft, productName: string) {
   const text = `${draft.hook}。\n${draft.body}`;
   const han = text.match(/\p{Script=Han}/gu) ?? [];
-  if (han.length < 34 || new Set(han).size < 16 || /\[(?:产品|品牌|链接)|\b(?:lorem ipsum|placeholder)\b/i.test(text)) return false;
-  if (/浏览器\s*基于|基于的设计|最近发现.{0,8}(?:很实用|非常实用)/u.test(text)) return false;
-  if (platform === "xiaohongshu" && !/\p{Extended_Pictographic}/u.test(text)) return false;
-  if (!draft.hashtags.length) return false;
-
+  let penalty = 0;
+  if (han.length < 34 || new Set(han).size < 16) penalty += 2;
+  if (/\[(?:产品|品牌|链接)|\b(?:lorem ipsum|placeholder)\b/i.test(text)) penalty += 4;
+  if (/浏览器\s*基于|基于的设计|最近发现.{0,8}(?:很实用|非常实用)/u.test(text)) penalty += 2;
+  if (platform === "xiaohongshu" && !/\p{Extended_Pictographic}/u.test(text)) penalty++;
+  if (!draft.hashtags.length) penalty++;
   const normalized = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const name = normalized(productName);
-  if (name && !normalized(text).includes(name)) return false;
+  if (name && !normalized(text).includes(name)) penalty += 4;
   const clauses = text.split(/[。！？!?;；，,、\n]/).map(normalized).filter((clause) => clause.length >= 7);
-  if (new Set(clauses).size !== clauses.length) return false;
-  return !/(.{5,20})\1\1/u.test(normalized(text));
+  if (new Set(clauses).size !== clauses.length || /(.{5,20})\1\1/u.test(normalized(text))) penalty += 3;
+  return penalty;
+}
+
+export function isQualityChineseDraft(platform: ChinesePlatform, draft: ChineseDraft, productName: string) {
+  return chineseDraftPenalty(platform, draft, productName) === 0;
 }
