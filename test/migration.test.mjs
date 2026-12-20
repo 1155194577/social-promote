@@ -108,3 +108,20 @@ test("resyncing a provider comment preserves the support ticket and its triage",
   assert.deepEqual(db.prepare("SELECT status, draft FROM support_tickets").all().map((row) => ({ ...row })), [{ status: "escalated", draft: "A reply" }]);
   db.close();
 });
+
+test("workspace X replies remain in engagement but do not create support tickets", () => {
+  const { db } = setup();
+  db.exec(readFileSync(new URL("../migrations/0005_traction.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../migrations/0008_support_desk.sql", import.meta.url), "utf8"));
+  db.exec(`INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('campaign','user','Product','https://example.com','');
+    INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code');
+    INSERT INTO publications (id, post_id, variant, oauth_account) VALUES ('p', 'post', 'A', '456');
+    INSERT INTO connections VALUES ('user','x','789','token',0);
+    INSERT INTO engagement_comments (publication_id,id,author,body,source,author_id) VALUES
+      ('p','reply','Same name','Thanks for reaching out','api','456'),
+      ('p','reply2','Same name','Another reply','api','789'),
+      ('p','customer','Same name','Please help','api','123');`);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM engagement_comments").get().n, 3);
+  assert.deepEqual(db.prepare("SELECT message FROM support_tickets").all().map((row) => row.message), ["Please help"]);
+  db.close();
+});

@@ -4,7 +4,7 @@ export const syncPlatforms = ["youtube", "reddit", "x", "linkedin", "threads", "
 export type SyncPlatform = (typeof syncPlatforms)[number];
 export const metrics = ["likes", "comments", "shares", "views"] as const;
 export type Counts = Record<(typeof metrics)[number], number | null>;
-export type Comment = { id: string; parentId: string | null; author: string; body: string; date: number };
+export type Comment = { id: string; parentId: string | null; author: string; body: string; date: number; authorId?: string };
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(row) : [];
@@ -96,7 +96,10 @@ export async function fetchEngagement(platform: SyncPlatform, externalId: string
         const users = new Map(list(field(search, "includes"), "users").map((item) => [item.id, item.username]));
         thread = list(search).filter((item) => item.id !== post.id).map((item) => {
           const parent = rows(item.referenced_tweets).find(({ type }) => type === "replied_to")?.id;
-          return comment(item.id, users.get(item.author_id) ?? item.author_id, item.text, item.created_at, parent === externalId ? null : parent);
+          return {
+            ...comment(item.id, users.get(item.author_id) ?? item.author_id, item.text, item.created_at, parent === externalId ? null : parent),
+            authorId: ident(item.author_id) || undefined,
+          };
         });
       }
       break;

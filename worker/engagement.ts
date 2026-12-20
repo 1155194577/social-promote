@@ -31,8 +31,8 @@ async function refreshPublication(env: Env, entry: Publication, interval: number
         ...(data.comments === null ? [] : [
           db.prepare("DELETE FROM engagement_comments WHERE publication_id = ? AND source = 'api'").bind(entry.id),
           ...data.comments.map((item) => db.prepare(`INSERT OR REPLACE INTO engagement_comments
-            (publication_id, id, parent_id, author, body, created_at, source) VALUES (?, ?, ?, ?, ?, ?, 'api')`)
-            .bind(entry.id, item.id, item.parentId, item.author, item.body, item.date)),
+            (publication_id, id, parent_id, author, body, created_at, source, author_id) VALUES (?, ?, ?, ?, ?, ?, 'api', ?)`)
+            .bind(entry.id, item.id, item.parentId, item.author, item.body, item.date, item.authorId ?? null)),
         ]),
       ]);
       return data.comments === null ? "metrics_only" : "synced";
