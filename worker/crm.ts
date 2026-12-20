@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { HttpError, json, str, type App, type Ctx } from "./core";
 import { readRequestText } from "./request-body";
+import { availableRepostLink } from "./repost-links";
 
 const stages = ["new", "contacted", "qualified", "won", "lost"] as const;
 type Stage = typeof stages[number];
@@ -80,8 +81,10 @@ async function attribute(c: Ctx, data: Record<string, unknown>, campaign: Campai
     const post = await db.prepare(`SELECT p.id AS post_id, p.platform, 'A' AS variant, c.id AS campaign_id, c.title AS campaign_title
       FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE c.user_id = ? AND p.code = ?
       UNION ALL SELECT p.id, p.platform, 'B', c.id, c.title FROM experiments e JOIN posts p ON p.id = e.post_id
-      JOIN campaigns c ON c.id = p.campaign_id WHERE c.user_id = ? AND e.code = ?`)
-      .bind(campaign.user_id, content, campaign.user_id, content)
+      JOIN campaigns c ON c.id = p.campaign_id WHERE c.user_id = ? AND e.code = ?
+      UNION ALL SELECT p.id, p.platform, q.variant, c.id, c.title FROM queue q JOIN posts p ON p.id = q.post_id
+      JOIN campaigns c ON c.id = p.campaign_id WHERE c.user_id = ? AND q.id = ? AND ${availableRepostLink}`)
+      .bind(campaign.user_id, content, campaign.user_id, content, campaign.user_id, content)
       .first<Pick<PipelineItem, "post_id" | "platform" | "variant" | "campaign_id" | "campaign_title">>();
     if (post) return { ...post, platform: platform ?? post.platform, click_id: null, utm_content: content, country };
   }

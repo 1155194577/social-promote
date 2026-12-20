@@ -184,6 +184,19 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   const link = await call(repostLink, { status: 302 });
   const target = new URL(link.headers.get("Location"));
   assert.equal(target.searchParams.get("utm_content"), queue[0].id);
+  const data = { name: "Repost lead", email: "repost-lead@example.com", utm_content: target.searchParams.get("utm_content") };
+  const captureLead = async (id) => (await (await call(`/api/public/leads/${id}`, {
+    method: "POST", origin: "https://example.com", data, status: 201,
+  })).json()).lead;
+  const lead = await captureLead(campaign.id);
+  assert.equal(lead.click_id, null);
+  assert.equal(lead.post_id, post.id);
+  assert.equal(lead.variant, queue[0].variant);
+  assert.equal(lead.utm_content, queue[0].id);
+  const otherCampaign = (await (await call("/api/campaigns", {
+    cookie: other, method: "POST", data: { title: "Other", url: "https://example.com/other", description: "Another product." }, status: 201,
+  })).json()).campaign;
+  assert.equal((await captureLead(otherCampaign.id)).post_id, null);
   await call(`/r/conversion.gif?click=${target.searchParams.get("sp_click")}`);
   await publishFixture(queue[0].id, "published");
   assert.deepEqual((await (await call(experimentPath, { cookie })).json()).a, original);
