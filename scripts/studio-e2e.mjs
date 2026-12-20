@@ -130,6 +130,7 @@ try {
   assert.equal((await api("/api/studio/assets", "GET")).status, 401);
   const signup = await api("/api/auth/signup", "POST", { email: `studio-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID() });
   assert.equal(signup.status, 201);
+  assert.equal((await api("/api/auth/me/tutorial", "PUT")).status, 200);
   assert.deepEqual((await api("/api/studio/assets", "GET")).data, { assets: [] });
   const campaign = await api("/api/campaigns", "POST", { title: "Studio Fixture", url: "https://example.com", description: "A browser test fixture for the 3D product studio." });
   assert.equal(campaign.status, 201);

@@ -7,6 +7,7 @@ export interface Profile {
   billingPlan: Plan;
   credits: number;
   admin: boolean;
+  tutorialSeen: boolean;
   usage: Record<"generation" | "publishing", { used: number; limit: number }>;
 }
 export interface Analytics {
