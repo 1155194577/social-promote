@@ -138,6 +138,7 @@ test("renderTractionReportPdf preserves Chinese titles and hooks using CJK Type0
 
   const text = assertValidPdfStructure(bytes);
   assert.match(text, /\/Encoding \/UniGB-UCS2-H/);
+  assert.match(text, /\/DW 1000 \/W \[1 95 500\]/);
   // UTF-16BE hex for "新品发布" = 65B0 54C1 53D1 5E03
   assert.match(text, /\/F3 8\.5 Tf .* <65B054C153D15E03003A0020965065F64F539A8C4F1860E06D3B52A8> Tj/);
   assert.doesNotMatch(text, /\?\?\?\?/);
