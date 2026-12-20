@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { platformIds, type Platform } from "../shared/catalog";
-import { alternate, findPost } from "./campaigns";
-import { getBrandDNA } from "./brand-dna";
-import { HttpError, int, json, now, str, type App, type Env } from "./core";
-import { readDraftResponse } from "./draft-repair";
-import { fetchEngagement, metrics, remoteId, syncPlatforms, type SyncPlatform } from "./engagement-adapters";
-import { engagementCredential, seal } from "./social";
+import { platformIds, type Platform } from "../shared/catalog.ts";
+import { alternate, findPost } from "./campaigns.ts";
+import { getBrandDNA } from "./brand-dna.ts";
+import { HttpError, int, json, now, str, useDraftFixtures, type App, type Env } from "./core.ts";
+import { readDraftResponse } from "./draft-repair.ts";
+import { fetchEngagement, metrics, remoteId, syncPlatforms, type SyncPlatform } from "./engagement-adapters.ts";
+import { engagementCredential, seal } from "./social.ts";
 
 type Publication = {
   id: string; platform: Platform; user_id: string; external_id: string | null; oauth_account: string | null;
@@ -50,7 +50,7 @@ export async function runEngagement(env: Env) {
   if (!env.SOCIAL_TOKEN_KEY) return;
   const interval = 6 * 3600;
   const due = await env.DB.prepare(`SELECT s.id, p.platform, c.user_id, s.external_id, s.oauth_account${from}
-    WHERE s.external_id IS NOT NULL AND COALESCE(s.checked_at, 0) <= ? ORDER BY s.checked_at, s.id LIMIT 4`)
+    WHERE s.external_id IS NOT NULL AND COALESCE(s.checked_at, 0) <= ? ORDER BY s.checked_at NULLS FIRST, s.id LIMIT 4`)
     .bind(now() - interval).all<Publication>();
   await Promise.all(due.results.map((entry) => refreshPublication(env, entry, interval)));
 }
@@ -99,10 +99,10 @@ engagement.post("/reply-draft", async (c) => {
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `reply-draft:${owner}` })).success) {
     throw new HttpError(429, "Too many reply drafts. Try again shortly.");
   }
-  const brandDNA = await getBrandDNA(c.env.DB, owner);
-  if (c.env.LOCAL_FIXTURES === "true" && new URL(c.env.SITE_URL).hostname === "localhost") {
+  if (useDraftFixtures(c.env)) {
     return c.json({ reply: "Thanks for reaching out. We appreciate your feedback!" });
   }
+  const brandDNA = await getBrandDNA(c.env.DB, owner);
   try {
     const result = readDraftResponse(await c.env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
       messages: [

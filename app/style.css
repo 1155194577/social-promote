@@ -15,6 +15,9 @@ button, input { font: inherit; }
 .sidebar nav a { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 9px; text-decoration: none; color: #47556d; font-size: 14px; font-weight: 650; }
 .sidebar nav a:hover { background: #f5f5fa; }
 .sidebar nav a[aria-current=page] { background: #edeaff; color: #4f36c4; }
+@media (min-width: 791px) {
+  .sidebar nav a.tutorial-target { outline: 2px solid #5940d2; outline-offset: -2px; background: #edeaff; color: #4f36c4; }
+}
 .side-credit { display: flex; flex-direction: column; padding: 14px; border-radius: 12px; border: 1px solid #e9e4fd; background: #faf8ff; margin-top: auto; font-size: 13px; gap: 6px; }
 .side-credit span, .side-credit a { display: flex; align-items: center; gap: 5px; color: #5940d2; font-weight: 700; }
 .side-credit a { text-decoration: none; font-size: 12px; }
@@ -198,10 +201,14 @@ button, input { font: inherit; }
   .launch-orbit { right: 18px; opacity: .21; }
   .plans, .stats-grid { gap: 8px; }
   .overview-tract { align-items: flex-start; flex-direction: column; }
-  .crumb { gap: 5px; }
+  .crumb { gap: 5px; min-width: 0; }
   .crumb > span { display: none; }
-  .account { gap: 5px; }
+  .crumb strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account { gap: 5px; flex-shrink: 0; }
   .account .MuiChip-root { display: none; }
+  .tutorial-trigger.MuiButton-root { min-width: 36px; }
+  .tutorial-trigger > span:not(.MuiButton-startIcon) { display: none; }
+  .tutorial-trigger .MuiButton-startIcon { margin: 0; }
   .auth-page { display: flex; flex-direction: column-reverse; }
   .auth-story { min-height: 0; }
   .auth-form-wrap { padding: 34px 20px; }

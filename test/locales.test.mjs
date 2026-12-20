@@ -41,3 +41,8 @@ test("translated messages interpolate variable content without modifying it", ()
   assert.equal(translator("zh-HK")("landing.joinWithCredits", { count: 37 }), "免費加入測試版 — 獲得 37 點額度");
   assert.equal(translator("zh-CN")("share.video", { title: "My product {title}" }), "My product {title} 宣传视频");
 });
+
+test("the tutorial menu interpolates the localized workspace destination", () => {
+  const t = translator("zh-HK");
+  assert.equal(t("tutorial.menu", { destination: t("nav.campaigns") }), "工作區選單 › 推廣活動");
+});

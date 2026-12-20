@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { platformIds, type Platform } from "../shared/catalog";
-import { hash, HttpError, json, token, type App } from "./core";
-import { readRequestText } from "./request-body";
+import { platformIds, type Platform } from "../shared/catalog.ts";
+import { hash, HttpError, json, token, type App } from "./core.ts";
+import { readRequestText } from "./request-body.ts";
 
 export async function traction(db: D1Database, owner?: string) {
   const filter = owner ? " WHERE c.user_id = ?" : "";
@@ -13,7 +13,7 @@ export async function traction(db: D1Database, owner?: string) {
     bind("SELECT a.referrer, COUNT(*) AS clicks" + base + filter + " GROUP BY a.referrer ORDER BY clicks DESC, a.referrer LIMIT 12"),
     bind(`SELECT p.id, p.platform, a.variant, COALESCE(e.hook, p.hook) AS hook, c.title, COALESCE(e.code, p.code) AS code,
       COUNT(*) AS clicks${base} LEFT JOIN experiments e ON e.post_id = p.id AND a.variant = 'B'${filter}
-      GROUP BY p.id, a.variant ORDER BY clicks DESC, p.id, a.variant LIMIT 12`),
+      GROUP BY p.id, a.variant, e.hook, c.title, e.code ORDER BY clicks DESC, p.id, a.variant LIMIT 12`),
     bind("SELECT date(a.created_at) AS date, COUNT(*) AS clicks" + base + filter + (owner ? " AND" : " WHERE") + " a.created_at >= date('now', '-13 days') GROUP BY date ORDER BY date"),
     bind("SELECT COUNT(*) AS campaigns FROM campaigns c" + filter),
     ...["country", "device", "os", "browser"].map((column) => bind(`SELECT COALESCE(a.${column}, 'Unknown') AS label, COUNT(*) AS clicks` + base + filter + " GROUP BY 1 ORDER BY clicks DESC, 1 LIMIT 20")),
@@ -147,6 +147,13 @@ redirects.get("/:code", async (c) => {
   if (c.req.method === "GET") {
     const cf = c.req.raw.cf as IncomingRequestCfProperties | undefined;
     const geo = (value: unknown) => typeof value === "string" ? value.slice(0, 100) : null;
+    const usesVercelGeo = !cf && c.env.RUNTIME === "vercel";
+    const country = usesVercelGeo ? c.req.header("x-vercel-ip-country") : cf?.country;
+    const region = usesVercelGeo ? c.req.header("x-vercel-ip-country-region") : cf?.region;
+    let city = usesVercelGeo ? c.req.header("x-vercel-ip-city") : cf?.city;
+    if (usesVercelGeo && city) {
+      try { city = decodeURIComponent(city); } catch { /* Keep the original value if not valid percent encoding. */ }
+    }
     const { device, os, browser } = clientHints(c.req.header("User-Agent") ?? "", c.req.header("Sec-CH-UA-Mobile"));
     const existing = c.req.header("Cookie")?.match(/(?:^|;\s*)sp_visit=([\w-]{43})(?:;|$)/)?.[1];
     const visit = device === "Bot" ? null : existing ?? token();
@@ -154,7 +161,7 @@ redirects.get("/:code", async (c) => {
     await db.prepare(`INSERT INTO clicks
       (post_id, referrer, created_at, variant, link_code, platform, campaign_tag, country, region, city, device, os, browser, visitor, event_token)
       VALUES (?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(post.id, referrer, post.variant, code, platform, campaignTag, geo(cf?.country), geo(cf?.region), geo(cf?.city), device, os, browser,
+      .bind(post.id, referrer, post.variant, code, platform, campaignTag, geo(country), geo(region), geo(city), device, os, browser,
         visit ? await hash(visit) : null, id).run();
     if (visit && !existing) c.header("Set-Cookie", `sp_visit=${visit}; Path=/r; Max-Age=2592000; HttpOnly; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`);
     target.searchParams.set("sp_click", id);

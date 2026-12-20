@@ -1,12 +1,12 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core";
-import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth";
+import { clientIp, derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core.ts";
+import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth.ts";
 
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;
 const cookieOptions = (c: Ctx) => ({ path: "/", secure: new URL(site(c)).protocol === "https:", httpOnly: true, sameSite: "Lax" as const });
-export const userColumns = "u.id, u.email, u.admin_provisioned, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
+export const userColumns = "u.id, u.email, u.admin_provisioned, u.tutorial_seen, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
 
 export const authenticate: MiddlewareHandler<App> = async (c, next) => {
   const value = getCookie(c, cookie(c));
@@ -23,7 +23,7 @@ export const authorizeAdmin: MiddlewareHandler<App> = async (c, next) => {
 };
 
 export async function profile(c: Ctx, user: User) {
-  return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user) };
+  return { ...await summary(c.env.DB, user), admin: isAdmin(c.env, user), tutorialSeen: user.tutorial_seen === 1 };
 }
 
 async function session(c: Ctx, id: string, credential: { password: string } | { googleSub: string }) {
@@ -31,16 +31,17 @@ async function session(c: Ctx, id: string, credential: { password: string } | { 
   const previous = getCookie(c, cookie(c));
   const time = now();
   const [condition, expected] = "password" in credential ? ["password = ?", credential.password] : ["google_sub = ? AND admin_provisioned = 0", credential.googleSub];
+  const lockUser = c.env.RUNTIME === "vercel" ? " FOR SHARE" : "";
   const [, created] = await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ? OR token_hash = ?").bind(time, previous ? await hash(previous) : ""),
-    c.env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND ${condition}`).bind(await hash(value), time + lifetime, id, expected),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND ${condition}${lockUser}`).bind(await hash(value), time + lifetime, id, expected),
   ]);
   if (!created.meta.changes) throw new HttpError(401, "Credentials changed. Sign in again.");
   setCookie(c, cookie(c), value, { ...cookieOptions(c), maxAge: lifetime });
 }
 
 async function limitAuth(c: Ctx) {
-  const ip = c.req.header("CF-Connecting-IP") || "local";
+  const ip = clientIp(c) || "local";
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: ip })).success) throw new HttpError(429, "Too many sign-in attempts. Try again in a minute.");
 }
 
@@ -135,6 +136,11 @@ auth.post("/login", async (c) => {
 });
 
 auth.get("/me", authenticate, async (c) => c.json({ user: await profile(c, c.get("user")) }));
+
+auth.put("/me/tutorial", authenticate, async (c) => {
+  await c.env.DB.prepare("UPDATE users SET tutorial_seen = 1 WHERE id = ? AND tutorial_seen = 0").bind(c.get("user").id).run();
+  return c.json({ ok: true });
+});
 
 auth.post("/logout", async (c) => {
   const previous = getCookie(c, cookie(c));

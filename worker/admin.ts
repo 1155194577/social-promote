@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { plans, type Plan } from "../shared/catalog";
-import { int, HttpError, json, month, usageFailure, type App, type User } from "./core";
-import { traction } from "./traction";
+import { plans, type Plan } from "../shared/catalog.ts";
+import { int, HttpError, json, month, usageFailure, type App, type User } from "./core.ts";
+import { traction } from "./traction.ts";
 
 export const admin = new Hono<App>();
 
@@ -10,7 +10,7 @@ admin.get("/users", async (c) => {
   const cursor = c.req.query("before") || "";
   const result = await c.env.DB.prepare(`SELECT u.id, u.email, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.created_at, u.rowid AS cursor,
     COALESCE(o.status, 'pending') AS onboarding_status FROM users u LEFT JOIN onboarding o ON o.user_id = u.id
-    WHERE (? = '' OR instr(u.email, ?) > 0) AND (? = '' OR u.rowid < CAST(? AS INTEGER)) ORDER BY u.rowid DESC LIMIT 51`)
+    WHERE (? = '' OR instr(u.email, ?) > 0) AND (? = '' OR u.rowid < CAST(NULLIF(?, '') AS BIGINT)) ORDER BY u.rowid DESC LIMIT 51`)
     .bind(email, email, cursor, cursor).all<User & { created_at: string; cursor: number }>();
   const users = result.results.slice(0, 50);
   return c.json({ users, next: result.results.length > 50 ? users.at(-1)!.cursor : null });
@@ -57,7 +57,7 @@ admin.get("/stats", async (c) => {
     traction(db),
     db.batch<{ users: number }>([
       db.prepare("SELECT COUNT(*) AS users FROM users"),
-      db.prepare("SELECT kind, COUNT(*) AS count, SUM(credit_delta) AS creditDelta FROM usage WHERE month = ? GROUP BY kind").bind(month()),
+      db.prepare('SELECT kind, COUNT(*) AS count, SUM(credit_delta) AS "creditDelta" FROM usage WHERE month = ? GROUP BY kind').bind(month()),
       db.prepare("SELECT status, COUNT(*) AS count FROM queue GROUP BY status"),
     ]),
   ]);

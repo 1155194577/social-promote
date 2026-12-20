@@ -10,6 +10,7 @@
     "registry": "https://npm.pkg.github.com"
   },
   "files": [
+    "api/",
     "app/",
     "docs/",
     "index.html",
@@ -18,6 +19,8 @@
     "shared/",
     "test/",
     "tsconfig.json",
+    "vercel/",
+    "vercel.json",
     "vite.config.ts",
     "worker/",
     "wrangler.jsonc",
@@ -51,6 +54,7 @@
     "@mui/material": "^7.3.5",
     "fflate": "^0.8.4",
     "hono": "^4.10.7",
+    "pg": "^8.23.1",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "simple-icons": "^16.41.0",
@@ -60,6 +64,8 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251202.0",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@types/three": "^0.187.0",

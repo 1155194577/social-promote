@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { copyLimit, displayUrlPart, parseVideoUrl, titleLimit, videoPresets, videoUrlLimit, type VideoPreset, type VideoProject } from "../shared/video";
-import { charge, HttpError, json, str, usageFailure, type App } from "./core";
+import { copyLimit, displayUrlPart, parseVideoUrl, titleLimit, videoPresets, videoUrlLimit, type VideoPreset, type VideoProject } from "../shared/video.ts";
+import { charge, HttpError, json, str, usageFailure, type App } from "./core.ts";
 
 export const videos = new Hono<App>();
 
