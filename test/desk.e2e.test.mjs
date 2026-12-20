@@ -17,7 +17,7 @@ const scheduledPath = liveState ? "/cdn-cgi/handler/scheduled" : "/__scheduled";
 if (liveState && new URL(base).hostname !== "localhost") throw new Error("Use an isolated localhost Worker for this test.");
 
 test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergreen cron", { timeout: 45000 }, async (t) => {
-  const { request, seed } = liveState ? {
+  const { request, seed, publishFixture } = liveState ? {
     request: fetch,
     async seed(user, post) {
       assert.match(user, /^[a-f0-9-]{36}$/);
@@ -25,6 +25,12 @@ test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergree
       await exec(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", "--persist-to", liveState, "--command",
         `INSERT INTO connections VALUES ('${user}', 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4);
          INSERT INTO clicks (post_id, referrer, created_at) VALUES ('${post}', '', date('now', '-1 day') || ' 03:10:00');`]);
+    },
+    async publishFixture(job) {
+      assert.match(job, /^[a-f0-9-]{36}$/);
+      await exec(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", "--persist-to", liveState, "--command",
+        `UPDATE queue SET status = 'published' WHERE id = '${job}';
+          INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = '${job}';`]);
     },
   } : await localWorker(t);
   const call = async (path, { method = "GET", data, cookie, origin = base, status = 200 } = {}) => {
@@ -46,7 +52,7 @@ test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergree
     cookie, method: "POST", data: { title: "Atlas", url: "https://example.com/atlas", description: "A project planning tool." }, status: 201,
   })).json()).campaign;
   await verifyDesk(call, campaign, cookie, other);
-  await verifyRepost(call, seed, campaign, user, cookie, other);
+  await verifyRepost(call, seed, publishFixture, campaign, user, cookie, other);
 });
 
 async function localWorker(t) {
@@ -78,6 +84,12 @@ async function localWorker(t) {
     async seed(user, post) {
       await db.prepare("INSERT INTO connections VALUES (?, 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4)").bind(user).run();
       await db.prepare("INSERT INTO clicks (post_id, referrer, created_at) VALUES (?, '', date('now', '-1 day') || ' 03:10:00')").bind(post).run();
+    },
+    async publishFixture(job) {
+      await db.batch([
+        db.prepare("UPDATE queue SET status = 'published' WHERE id = ?").bind(job),
+        db.prepare("INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = ?").bind(job),
+      ]);
     },
   };
 }
@@ -124,9 +136,11 @@ async function verifyDesk(call, campaign, cookie, other) {
   assert.ok(resolved[0].resolved_at);
 }
 
-async function verifyRepost(call, seed, campaign, user, cookie, other) {
+async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, other) {
   const repost = `/api/evergreen/${campaign.id}`;
-  await seed(user.id, campaign.posts.find((post) => post.platform === "x").id);
+  const post = campaign.posts.find((item) => item.platform === "x");
+  await seed(user.id, post.id);
+  await call(`/api/campaigns/${post.id}/experiment`, { cookie, method: "POST", data: { hook: "A different hook", body: "A different body" }, status: 201 });
   const rule = { metric: "engagement", minimum: 5, intervalDays: 7, enabled: true };
   await call(`${repost}/x`, { cookie: other, method: "PUT", data: rule, status: 404 });
   await call(`${repost}/x`, { cookie, method: "PUT", data: rule });
@@ -143,6 +157,16 @@ async function verifyRepost(call, seed, campaign, user, cookie, other) {
   assert.equal(await credits(call, cookie), beforeRepost - 1);
   const { rules } = await (await call(repost, { cookie })).json();
   assert.equal(rules[0].next_check - queue[0].scheduled_at, 7 * 86400);
+  const experimentPath = `/api/experiments/${post.id}`;
+  const original = (await (await call(experimentPath, { cookie })).json()).a;
+  await publishFixture(queue[0].id);
+  const link = await call(`/r/evergreen/${queue[0].id}`, { status: 302 });
+  const target = new URL(link.headers.get("Location"));
+  assert.equal(target.searchParams.get("utm_content"), queue[0].id);
+  await call(`/r/conversion.gif?click=${target.searchParams.get("sp_click")}`);
+  assert.deepEqual((await (await call(experimentPath, { cookie })).json()).a, original);
+  const traction = await (await call("/api/traction", { cookie })).json();
+  assert.equal(traction.conversions, 1);
 }
 
 test("Browser E2E: landing showcase and all 12 brand icons", { skip: !liveState, timeout: 25000 }, async () => {

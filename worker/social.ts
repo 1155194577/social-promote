@@ -313,7 +313,10 @@ async function processJob(env: Env, id: string) {
     if (connection.expires_at <= now() + 40) error = "Connection expired. Reconnect and try again.";
     const access = await activeCredential(env, config, connection);
     error = "Publish failed. Check the social account before retrying.";
-    externalId = await publish(config.provider, job.account_id, access, draft(job.repost_hook ? { ...post, hook: job.repost_hook } : post, env.SITE_URL).copy);
+    const copy = job.repost_hook
+      ? draft({ ...post, hook: job.repost_hook }, env.SITE_URL, `${env.SITE_URL}/r/evergreen/${job.id}`).copy
+      : draft(post, env.SITE_URL).copy;
+    externalId = await publish(config.provider, job.account_id, access, copy);
   } catch {
     await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ? AND status = 'processing'").bind(error, id).run();
     return;

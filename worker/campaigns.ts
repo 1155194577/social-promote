@@ -19,8 +19,7 @@ export interface Post {
 type Generated = { platform: Platform; hook: string; body: string; hashtags: string[] };
 type CampaignRow = Omit<Campaign, "posts">;
 
-export function draft(post: Post, origin: string): Draft {
-  const trackedUrl = `${origin}/r/${post.code}`;
+export function draft(post: Post, origin: string, trackedUrl = `${origin}/r/${post.code}`): Draft {
   const hashtags = JSON.parse(post.hashtags) as string[];
   const format = (value: string) => [value, hashtags.join(" "), trackedUrl].filter(Boolean).join("\n\n");
   let body = [post.hook, post.body].filter(Boolean).join("\n\n");

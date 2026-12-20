@@ -16,6 +16,7 @@ CREATE INDEX evergreen_ready ON evergreen_rules(next_check, id) WHERE enabled = 
 ALTER TABLE queue ADD COLUMN repost_hook TEXT;
 ALTER TABLE queue ADD COLUMN evergreen_rule_id TEXT REFERENCES evergreen_rules(id) ON DELETE SET NULL;
 CREATE INDEX queue_evergreen_history ON queue(evergreen_rule_id, scheduled_at DESC) WHERE evergreen_rule_id IS NOT NULL;
+ALTER TABLE clicks ADD COLUMN repost_job_id TEXT REFERENCES queue(id);
 
 CREATE TRIGGER evergreen_active BEFORE INSERT ON queue WHEN NEW.evergreen_rule_id IS NOT NULL
 BEGIN

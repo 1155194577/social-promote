@@ -17,10 +17,10 @@ experiments.get("/:id", async (c) => {
     db.prepare(`SELECT a.variant, COUNT(*) AS clicks, COUNT(DISTINCT a.visitor) AS visitors,
       COUNT(DISTINCT CASE WHEN v.click_id IS NOT NULL THEN a.visitor END) AS converted
       FROM clicks a LEFT JOIN conversions v ON v.click_id = a.id
-      WHERE a.post_id = ? AND a.created_at >= ? GROUP BY a.variant`).bind(post.id, start),
+      WHERE a.post_id = ? AND a.created_at >= ? AND a.repost_job_id IS NULL GROUP BY a.variant`).bind(post.id, start),
     db.prepare(`SELECT variant, SUM(likes) AS likes, SUM(comments) AS comments, SUM(shares) AS shares, SUM(views) AS views
-      FROM publications WHERE post_id = ? GROUP BY variant`).bind(post.id),
-    db.prepare(`SELECT COUNT(*) AS overlap FROM (SELECT visitor FROM clicks WHERE post_id = ? AND created_at >= ? AND visitor IS NOT NULL
+      FROM publications s WHERE s.post_id = ? AND NOT EXISTS (SELECT 1 FROM queue q WHERE q.id = s.id AND q.repost_hook IS NOT NULL) GROUP BY variant`).bind(post.id),
+    db.prepare(`SELECT COUNT(*) AS overlap FROM (SELECT visitor FROM clicks WHERE post_id = ? AND created_at >= ? AND visitor IS NOT NULL AND repost_job_id IS NULL
       GROUP BY visitor HAVING COUNT(DISTINCT variant) > 1)`).bind(post.id, start),
   ]);
   const sample = (variant: string) => {

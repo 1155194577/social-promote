@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog";
-import { hash, HttpError, json, token, type App } from "./core";
+import { hash, HttpError, json, token, type App, type Ctx } from "./core";
 import { readRequestText } from "./request-body";
 
 export async function traction(db: D1Database, owner?: string) {
@@ -121,19 +121,23 @@ redirects.post("/conversion", async (c) => {
   await db.prepare("INSERT OR IGNORE INTO conversions (click_id, source) VALUES (?, 'webhook')").bind(found).run();
   return c.json({ ok: true }, 200, { "Cache-Control": "no-store" });
 });
-redirects.get("/:code", async (c) => {
-  const code = c.req.param("code");
-  if (!/^[\w-]{12}$/.test(code)) return c.text("Link not found.", 404);
+async function trackRedirect(c: Ctx) {
+  const repost = c.req.param("repostId");
+  const code = repost ?? c.req.param("code");
+  if (!(repost ? /^[a-f0-9-]{36}$/ : /^[\w-]{12}$/).test(code)) return c.text("Link not found.", 404);
   const db = c.env.DB;
-  const post = await db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, 'A' AS variant
+  const source = repost ? db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, q.variant
+    FROM queue q JOIN posts p ON p.id = q.post_id JOIN campaigns c ON c.id = p.campaign_id
+    WHERE q.id = ? AND q.repost_hook IS NOT NULL AND q.status IN ('processing', 'published')`).bind(code)
+    : db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, 'A' AS variant
     FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE p.code = ?
     UNION ALL SELECT p.id, p.platform, c.id, c.url, c.title, 'B' FROM experiments e JOIN posts p ON p.id = e.post_id
-    JOIN campaigns c ON c.id = p.campaign_id WHERE e.code = ?`).bind(code, code)
-    .first<{ id: string; campaign_id: string; platform: Platform; url: string; title: string; variant: "A" | "B" }>();
+    JOIN campaigns c ON c.id = p.campaign_id WHERE e.code = ?`).bind(code, code);
+  const post = await source.first<{ id: string; campaign_id: string; platform: Platform; url: string; title: string; variant: "A" | "B" }>();
   if (!post) return c.text("Link not found.", 404);
   const target = new URL(post.url);
-  const source = c.req.query("utm_source")?.toLowerCase() as Platform | undefined;
-  const platform = source && platformIds.includes(source) ? source : post.platform;
+  const channel = c.req.query("utm_source")?.toLowerCase() as Platform | undefined;
+  const platform = channel && platformIds.includes(channel) ? channel : post.platform;
   const campaignTag = post.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "product-launch";
   target.searchParams.set("utm_source", platform);
   target.searchParams.set("utm_medium", "social");
@@ -152,14 +156,17 @@ redirects.get("/:code", async (c) => {
     const visit = device === "Bot" ? null : existing ?? token();
     const id = token();
     await db.prepare(`INSERT INTO clicks
-      (post_id, referrer, created_at, variant, link_code, platform, campaign_tag, country, region, city, device, os, browser, visitor, event_token)
-      VALUES (?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (post_id, referrer, created_at, variant, link_code, platform, campaign_tag, country, region, city, device, os, browser, visitor, event_token, repost_job_id)
+      VALUES (?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(post.id, referrer, post.variant, code, platform, campaignTag, geo(cf?.country), geo(cf?.region), geo(cf?.city), device, os, browser,
-        visit ? await hash(visit) : null, id).run();
+        visit ? await hash(visit) : null, id, repost ?? null).run();
     if (visit && !existing) c.header("Set-Cookie", `sp_visit=${visit}; Path=/r; Max-Age=2592000; HttpOnly; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`);
     target.searchParams.set("sp_click", id);
   }
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
   return c.redirect(target.href, 302);
-});
+}
+
+redirects.get("/evergreen/:repostId", trackRedirect);
+redirects.get("/:code", trackRedirect);
