@@ -12,7 +12,7 @@ export const videoThemes = {
 
 export type VideoPreset = keyof typeof videoPresets;
 export type VideoTheme = keyof typeof videoThemes;
-export type VideoScene = { title: string; copy: string };
+export type VideoScene = { title: string; copy: string; href?: string };
 export type VideoProject = { preset: VideoPreset; theme: VideoTheme; scenes: VideoScene[] };
 
 export const sceneLabels = ["Intro", "Pitch", "Call to action"];

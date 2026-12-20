@@ -39,7 +39,10 @@ try {
   await page.goto("/");
   await page.getByRole("link", { name: "Video Studio" }).click();
   await page.getByRole("heading", { name: "Video Studio", exact: true }).waitFor();
-  await page.getByLabel("Product URL").fill("https://example.com/northstar?item=42&variant=blue#details");
+  const destination = `example.com/${"新商品".repeat(20)}?item=42&variant=blue#details`;
+  const productUrl = new URL(`https://${destination}`).href;
+  assert.ok(productUrl.length > copyLimit && destination.length < copyLimit);
+  await page.getByLabel("Product URL").fill(productUrl);
   await page.getByLabel("Product name (optional)").fill("Northstar Notes");
   await page.getByLabel("Product pitch").fill("Organize team decisions in one place.");
   await page.getByRole("combobox", { name: "Aspect ratio" }).click();
@@ -68,7 +71,9 @@ try {
   }
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await slider.press("End");
-  await preview.getByText("example.com/northstar?item=42&variant=blue#details", { exact: true }).waitFor({ timeout: 5000 });
+  const cta = preview.getByRole("link", { name: destination, exact: true });
+  await cta.waitFor({ timeout: 5000 });
+  assert.equal(await cta.getAttribute("href"), productUrl);
   await page.getByRole("button", { name: "Pitch", exact: true }).click();
   await preview.getByText("Organize team decisions in one place.").waitFor();
   const edited = "From <ideas> & action to decisions";
@@ -99,15 +104,18 @@ try {
   const source = strFromU8(files["index.html"]);
   assert.match(source, /data-composition-id="promo" data-start="0" data-duration="12" data-width="1920" data-height="1080"/);
   assert.match(source, /From &lt;ideas&gt; &amp; action to decisions/);
-  assert.match(source, /example\.com\/northstar\?item=42&amp;variant=blue#details/);
   assert.match(source, /#071e1a/);
   assert.match(strFromU8(files["README.txt"]), /npx hyperframes render --output promo\.mp4/);
   const exported = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await exported.setContent(source);
+  const exportedCta = exported.locator("#scene-3 a");
+  assert.equal(await exportedCta.textContent(), destination);
+  assert.equal(await exportedCta.getAttribute("href"), productUrl);
   await exported.getByText(longCopy, { exact: true }).waitFor();
   await assertSceneTextFits(exported.getByRole("heading", { name: longTitle }));
   await exported.close();
   console.log("✓ Full-length Japanese scene title and copy fit in the preview and downloaded composition");
+  console.log("✓ Localized CTA displays the decoded URL and links to the full encoded target in preview and export");
   const after = await profile();
   assert.equal(after.credits, before.credits - 1);
   assert.equal(after.usage.generation.used, before.usage.generation.used + 1);

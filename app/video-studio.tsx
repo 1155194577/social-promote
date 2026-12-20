@@ -70,7 +70,7 @@ function VideoPreview({ project, scene }: { project: VideoProject; scene: number
 
   return <>
     <div className="video-preview">
-      <iframe ref={frame} title="HyperFrames preview" sandbox="allow-scripts" srcDoc={source}
+      <iframe ref={frame} title="HyperFrames preview" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcDoc={source}
         onLoad={() => sendTime(time.current)}
         style={{ aspectRatio: `${width} / ${height}`, width: `min(100%, ${440 * width / height}px)` }} />
     </div>

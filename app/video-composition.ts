@@ -1,6 +1,6 @@
 import { sceneLabels, sceneSeconds, videoPresets, videoThemes, type VideoProject } from "../shared/video";
 
-const html = (text: string) => text.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]!);
+const html = (text: string) => text.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
 
 export const renderCommand = "npx hyperframes render --output promo.mp4";
 
@@ -32,18 +32,19 @@ export function composition(project: VideoProject, preview = false) {
     line-height: 1; letter-spacing: -.045em; margin: 0; }
   h1.long { --title-size: ${width === 1920 ? 92 : 70}px; }
   .copy { font-size: calc(46px * var(--text-scale, 1)); line-height: 1.22; max-width: 1040px; margin: 32px 0 0; }
+  .copy a { color: inherit; }
   .progress { position: absolute; inset: auto 10% 8%; height: 6px; background: ${accent}55; }
   .progress div { height: 100%; background: ${accent}; transform-origin: left; }
 </style>
 </head>
 <body>
 <main id="promo" data-composition-id="promo" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}" data-no-timeline>
-${project.scenes.map(({ title, copy }, index) => `  <section id="scene-${index + 1}" class="clip" data-start="${index * sceneSeconds}" data-duration="${sceneSeconds}" data-track-index="0">
+${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${index + 1}" class="clip" data-start="${index * sceneSeconds}" data-duration="${sceneSeconds}" data-track-index="0">
     <div class="rings" data-layout-allow-overflow></div>
     <div class="content">
       <p class="label">0${index + 1} / ${sceneLabels[index]}</p>
       <h1${title.length > 36 ? ' class="long"' : ""}>${html(title)}</h1>
-      ${copy ? `<p class="copy">${html(copy)}</p>` : ""}
+      ${copy ? `<p class="copy">${href ? `<a href="${html(href)}" target="_blank" rel="noopener noreferrer">${html(copy)}</a>` : html(copy)}</p>` : ""}
     </div>
   </section>`).join("\n")}
   <div class="progress" aria-hidden="true"><div></div></div>
