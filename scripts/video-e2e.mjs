@@ -3,6 +3,17 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright";
+import { copyLimit, titleLimit } from "../shared/video.ts";
+
+async function assertSceneTextFits(heading) {
+  const bounds = await heading.evaluate((element) => {
+    const clip = element.closest(".clip").getBoundingClientRect();
+    const copy = element.parentElement.querySelector(".copy").getBoundingClientRect();
+    const progress = document.querySelector(".progress").getBoundingClientRect();
+    return { top: element.getBoundingClientRect().top - clip.top, bottom: progress.top - copy.bottom };
+  });
+  assert.ok(bounds.top >= 0 && bounds.bottom >= 0, `Scene text is clipped or overlaps the progress bar: ${JSON.stringify(bounds)}`);
+}
 
 const baseURL = new URL(process.env.BASE_URL || "http://localhost:8787").origin;
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
@@ -69,6 +80,14 @@ try {
   assert.match(await preview.locator("#promo").evaluate((element) => getComputedStyle(element).backgroundColor), /rgb\(7, 30, 26\)/);
   if (process.env.VIDEO_E2E_SCREENSHOT) await page.screenshot({ path: process.env.VIDEO_E2E_SCREENSHOT, fullPage: true });
 
+  const longTitle = "新機能のご紹介".repeat(titleLimit).slice(0, titleLimit);
+  const longCopy = "チームの意思決定をひとつの場所にまとめます。".repeat(copyLimit).slice(0, copyLimit);
+  await page.getByRole("button", { name: "Intro", exact: true }).click();
+  await page.getByLabel("Scene title").fill(longTitle);
+  await page.getByLabel("Scene copy").fill(longCopy);
+  await preview.getByText(longCopy, { exact: true }).waitFor();
+  await assertSceneTextFits(preview.getByRole("heading", { name: longTitle }));
+
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download HyperFrames project" }).click(),
@@ -83,6 +102,12 @@ try {
   assert.match(source, /example\.com\/northstar\?item=42&amp;variant=blue#details/);
   assert.match(source, /#071e1a/);
   assert.match(strFromU8(files["README.txt"]), /npx hyperframes render --output promo\.mp4/);
+  const exported = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await exported.setContent(source);
+  await exported.getByText(longCopy, { exact: true }).waitFor();
+  await assertSceneTextFits(exported.getByRole("heading", { name: longTitle }));
+  await exported.close();
+  console.log("✓ Full-length Japanese scene title and copy fit in the preview and downloaded composition");
   const after = await profile();
   assert.equal(after.credits, before.credits - 1);
   assert.equal(after.usage.generation.used, before.usage.generation.used + 1);

@@ -20,7 +20,7 @@ export function composition(project: VideoProject, preview = false) {
   #promo { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; color: white;
     font-family: Arial, sans-serif; transform-origin: top left;
     background: radial-gradient(ellipse at 90% 0%, ${panel}, transparent 70%), ${background}; }
-  .clip { position: absolute; inset: 0; display: grid; align-items: center; padding: 10%; }
+  .clip { position: absolute; inset: 0; display: grid; align-items: center; padding: ${Math.round(height * .12)}px 10%; }
   .clip:nth-child(2) { background: linear-gradient(135deg, transparent 35%, ${panel}); }
   .rings { position: absolute; right: -250px; top: -250px; width: 720px; height: 720px;
     border: 2px solid ${accent}55; border-radius: 50%; box-shadow: 0 0 0 90px ${accent}15, 0 0 0 180px ${accent}0a; }
@@ -28,9 +28,10 @@ export function composition(project: VideoProject, preview = false) {
   .label { display: flex; align-items: center; gap: 22px; margin: 0 0 38px;
     color: ${accent}; font-size: 30px; text-transform: uppercase; letter-spacing: .16em; font-weight: 700; }
   .label::before { content: ""; width: 48px; height: 4px; background: ${accent}; }
-  h1 { font-size: ${width === 1920 ? 126 : 104}px; line-height: 1; letter-spacing: -.045em; margin: 0; }
-  h1.long { font-size: ${width === 1920 ? 92 : 70}px; }
-  .copy { font-size: 46px; line-height: 1.22; max-width: 1040px; margin: 32px 0 0; }
+  h1 { --title-size: ${width === 1920 ? 126 : 104}px; font-size: calc(var(--title-size) * var(--text-scale, 1));
+    line-height: 1; letter-spacing: -.045em; margin: 0; }
+  h1.long { --title-size: ${width === 1920 ? 92 : 70}px; }
+  .copy { font-size: calc(46px * var(--text-scale, 1)); line-height: 1.22; max-width: 1040px; margin: 32px 0 0; }
   .progress { position: absolute; inset: auto 10% 8%; height: 6px; background: ${accent}55; }
   .progress div { height: 100%; background: ${accent}; transform-origin: left; }
 </style>
@@ -52,15 +53,36 @@ ${project.scenes.map(({ title, copy }, index) => `  <section id="scene-${index +
     clip, start: Number(clip.dataset.start), content: clip.querySelector('.content')
   }));
   const progress = document.querySelector('.progress div');
+  const entranceOffset = 36;
+  const fitted = new WeakSet();
+  function fitText(clip, content) {
+    const { paddingTop, paddingBottom } = getComputedStyle(clip);
+    const available = clip.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) - 2 * entranceOffset;
+    if (!(available > 0)) return;
+    if (content.offsetHeight > available) {
+      let low = 0;
+      let high = 1;
+      for (let i = 0; i < 8; i++) {
+        const scale = (low + high) / 2;
+        content.style.setProperty('--text-scale', scale);
+        if (content.offsetHeight <= available) low = scale;
+        else high = scale;
+      }
+      content.style.setProperty('--text-scale', low);
+    }
+    fitted.add(content);
+  }
   function renderAt(time) {
     const t = Math.max(0, Math.min(${duration} - 0.001, time));
     for (const { clip, start, content } of scenes) {
       const local = t - start;
       clip.hidden = local < 0 || local >= ${sceneSeconds};
       clip.style.display = clip.hidden ? 'none' : '';
+      if (clip.hidden) continue;
+      if (!fitted.has(content)) fitText(clip, content);
       const entrance = 1 - Math.pow(1 - Math.max(0, Math.min(1, local / 0.55)), 3);
       content.style.opacity = 0.65 + 0.35 * entrance;
-      content.style.transform = 'translateY(' + (36 * (1 - entrance)) + 'px)';
+      content.style.transform = 'translateY(' + (entranceOffset * (1 - entrance)) + 'px)';
     }
     progress.style.transform = 'scaleX(' + t / ${duration} + ')';
   }
