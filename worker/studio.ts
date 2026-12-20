@@ -87,12 +87,14 @@ sharedStudio.get("/:code/video", async (c) => {
   const match = range?.match(/^bytes=(\d*)-(\d*)$/);
   const start = match ? (match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))) : 0;
   const end = match?.[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
-  if (range && (!match || start > end)) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  const videoHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  if (range && (!match || start > end)) return new Response(null, { status: 416, headers: { ...videoHeaders, "Content-Range": `bytes */${size}` } });
   const firstPart = Math.floor(start / partSize);
   const { results } = await db.prepare("SELECT bytes FROM studio_video_parts WHERE asset_id = ? AND part BETWEEN ? AND ? ORDER BY part")
     .bind(row.id, firstPart, Math.floor(end / partSize)).all<{ bytes: number[] }>();
   if (!results.length) throw new HttpError(404, "This video is no longer available.");
   const headers = {
+    ...videoHeaders,
     "Content-Type": row.mime_type,
     "Content-Length": String(end - start + 1),
     "Accept-Ranges": "bytes",

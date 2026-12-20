@@ -154,10 +154,14 @@ try {
   const full = await fetch(media);
   assert.equal(full.status, 200);
   assert.equal(full.headers.get("content-type"), asset.mime_type);
+  assert.equal(full.headers.get("cache-control"), "no-store");
+  assert.equal(full.headers.get("x-content-type-options"), "nosniff");
   const bytes = Buffer.from(await full.arrayBuffer());
   assert.ok(bytes.length > 1024, "Expected recorded video data");
   const ranged = await fetch(media, { headers: { Range: "bytes=1-20" } });
   assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers.get("cache-control"), "no-store");
+  assert.equal(ranged.headers.get("x-content-type-options"), "nosniff");
   assert.deepEqual(Buffer.from(await ranged.arrayBuffer()), bytes.subarray(1, 21));
   await cdp("Page.navigate", { url: asset.shareUrl });
   await waitHeading("product.svg");
