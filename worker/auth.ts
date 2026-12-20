@@ -1,6 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core.ts";
+import { clientIp, derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core.ts";
 import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth.ts";
 
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
@@ -31,16 +31,17 @@ async function session(c: Ctx, id: string, credential: { password: string } | { 
   const previous = getCookie(c, cookie(c));
   const time = now();
   const [condition, expected] = "password" in credential ? ["password = ?", credential.password] : ["google_sub = ? AND admin_provisioned = 0", credential.googleSub];
+  const lockUser = c.env.RUNTIME === "vercel" ? " FOR SHARE" : "";
   const [, created] = await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ? OR token_hash = ?").bind(time, previous ? await hash(previous) : ""),
-    c.env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND ${condition}`).bind(await hash(value), time + lifetime, id, expected),
+    c.env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND ${condition}${lockUser}`).bind(await hash(value), time + lifetime, id, expected),
   ]);
   if (!created.meta.changes) throw new HttpError(401, "Credentials changed. Sign in again.");
   setCookie(c, cookie(c), value, { ...cookieOptions(c), maxAge: lifetime });
 }
 
 async function limitAuth(c: Ctx) {
-  const ip = c.req.header("CF-Connecting-IP") || "local";
+  const ip = clientIp(c) || "local";
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: ip })).success) throw new HttpError(429, "Too many sign-in attempts. Try again in a minute.");
 }
 

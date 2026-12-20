@@ -63,23 +63,28 @@ function bindValue(value: unknown): unknown {
 
 function d1Value(value: unknown): unknown {
   if (typeof value === "boolean") return Number(value);
-  if (Buffer.isBuffer(value)) return Uint8Array.from(value).buffer;
+  if (value instanceof Uint8Array) return Array.from(value);
   return value;
 }
 
-export async function inTransaction<T>(pool: Pick<Pool, "connect">, execute: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  let discard = false;
-  try {
-    await client.query("BEGIN");
-    const result = await execute(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    try { await client.query("ROLLBACK"); } catch { discard = true; }
-    throw error;
-  } finally {
-    client.release(discard);
+export async function inTransaction<T>(
+  pool: Pick<Pool, "connect">, execute: (client: PoolClient) => Promise<T>,
+  isolation: "SERIALIZABLE" | "READ COMMITTED" = "SERIALIZABLE",
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const client = await pool.connect();
+    let discard = false;
+    try {
+      await client.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+      const result = await execute(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { discard = true; }
+      if (attempt >= 3 || !error || typeof error !== "object" || !("code" in error) || error.code !== "40001") throw error;
+    } finally {
+      client.release(discard);
+    }
   }
 }
 
@@ -94,7 +99,7 @@ export function createPostgresPool(connectionString: string): Pool {
     max: 4, connectionTimeoutMillis: 5000, allowExitOnIdle: true,
     types: {
       getTypeParser: ((oid: number, format?: "text" | "binary") =>
-        oid === 20 && format !== "binary" ? Number : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+        (oid === 20 || oid === 1700) && format !== "binary" ? Number : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
     },
   });
   pool.on("error", (error) => console.error("Idle Postgres connection failed", error.name));

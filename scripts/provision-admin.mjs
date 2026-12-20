@@ -14,7 +14,7 @@ if (process.argv.includes("--postgres")) await provisionPostgres();
 else provisionD1();
 
 async function provisionPostgres() {
-  const { createPostgresD1FromPool, createPostgresPool, postgresConnectionString } = await import("../vercel/postgres-d1.ts");
+  const { createPostgresPool, inTransaction, postgresConnectionString } = await import("../vercel/postgres-d1.ts");
   const { ensurePostgresSchema } = await import("../vercel/schema.ts");
   const connectionString = postgresConnectionString(process.env);
   if (!connectionString) {
@@ -26,15 +26,17 @@ async function provisionPostgres() {
   try {
     pool = createPostgresPool(connectionString);
     await ensurePostgresSchema(pool);
-    const db = createPostgresD1FromPool(pool);
-    await db.batch([
-      db.prepare(`INSERT INTO users (id, email, password, credits, admin_provisioned) VALUES (?, ?, ?, 0, 1)
-        ON CONFLICT(email) DO UPDATE SET password = excluded.password, admin_provisioned = 1`).bind(id, email, encoded),
-      db.prepare(`INSERT INTO usage (id, user_id, kind, month, credit_delta)
-        SELECT ?, u.id, 'grant', ?, s.value FROM users u CROSS JOIN settings s WHERE u.id = ? AND s.key = 'beta_credits'`)
-        .bind(randomUUID(), new Date().toISOString().slice(0, 7), id),
-      db.prepare("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ?)").bind(email),
-    ]);
+    await inTransaction(pool, async (client) => {
+      await client.query("LOCK TABLE sessions IN SHARE ROW EXCLUSIVE MODE");
+      const { rows: [user] } = await client.query(`INSERT INTO users (id, email, password, credits, admin_provisioned) VALUES ($1, $2, $3, 0, 1)
+        ON CONFLICT(email) DO UPDATE SET password = excluded.password, admin_provisioned = 1 RETURNING id`, [id, email, encoded]);
+      if (user.id === id) {
+        await client.query(`INSERT INTO usage (id, user_id, kind, month, credit_delta)
+          SELECT $1, $2, 'grant', $3, value FROM settings WHERE key = 'beta_credits'`,
+        [randomUUID(), id, new Date().toISOString().slice(0, 7)]);
+      }
+      await client.query("DELETE FROM sessions WHERE user_id = $1", [user.id]);
+    }, "READ COMMITTED");
     console.log("Admin account provisioned with a new password; previous sessions revoked.");
   } catch {
     console.error("Admin provisioning failed. Check Postgres access and schema ownership.");

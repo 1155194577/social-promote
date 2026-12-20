@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import handler, { createVercelEnv, handleVercelRequest } from "../api/index.ts";
+import handler, { createRateLimiter, createVercelEnv, handleVercelRequest } from "../api/index.ts";
 import { createPostgresD1FromPool, createPostgresPool, translateSql } from "../vercel/postgres-d1.ts";
 import { ensurePostgresSchema } from "../vercel/schema.ts";
 
@@ -53,9 +54,42 @@ test("D1 batches commit on success and roll back before releasing on failure", a
   }) });
   assert.deepEqual(await db.batch([]), []);
   assert.equal((await db.batch([db.prepare("INSERT INTO things VALUES (?)").bind(1)]))[0].meta.changes, 1);
-  assert.deepEqual(calls.splice(0), ["BEGIN", "INSERT INTO things VALUES ($1)", "COMMIT", "release"]);
+  assert.deepEqual(calls.splice(0), ["BEGIN ISOLATION LEVEL SERIALIZABLE", "INSERT INTO things VALUES ($1)", "COMMIT", "release"]);
   await assert.rejects(db.batch([db.prepare("INSERT INTO things VALUES (?)").bind(1), db.prepare("ERROR")]), /query failed/);
-  assert.deepEqual(calls, ["BEGIN", "INSERT INTO things VALUES ($1)", "ERROR", "ROLLBACK", "release"]);
+  assert.deepEqual(calls, ["BEGIN ISOLATION LEVEL SERIALIZABLE", "INSERT INTO things VALUES ($1)", "ERROR", "ROLLBACK", "release"]);
+});
+
+test("D1 retries the whole serializable batch on commit conflicts up to three times", async () => {
+  let attempts = 0;
+  let rollbacks = 0;
+  let alwaysFails = false;
+  const db = createPostgresD1FromPool({ connect: async () => ({
+    async query(query) {
+      if (query === "ROLLBACK") rollbacks++;
+      if (query === "COMMIT" && (alwaysFails || attempts < 2)) throw Object.assign(new Error("serialization failure"), { code: "40001" });
+      if (query.text) attempts++;
+      return { command: "SELECT", rows: [{ attempt: attempts }], rowCount: 1, fields: [{ name: "attempt" }] };
+    },
+    release() {},
+  }) });
+  const statements = [db.prepare("SELECT attempt")];
+  assert.deepEqual((await db.batch(statements))[0].results, [{ attempt: 2 }]);
+  assert.equal(rollbacks, 1);
+  alwaysFails = true;
+  await assert.rejects(db.batch(statements), { code: "40001" });
+  assert.equal(attempts, 6);
+  assert.equal(rollbacks, 5);
+});
+
+test("Vercel rate limiter allows 12 requests per key per minute and expires windows", async () => {
+  let now = 0;
+  const limiter = createRateLimiter(() => now);
+  for (let i = 0; i < 12; i++) assert.deepEqual(await limiter.limit({ key: "client" }), { success: true });
+  now = 59_999;
+  assert.deepEqual(await limiter.limit({ key: "client" }), { success: false });
+  assert.deepEqual(await limiter.limit({ key: "other" }), { success: true });
+  now = 60_000;
+  assert.deepEqual(await limiter.limit({ key: "client" }), { success: true });
 });
 
 test("Postgres bootstrap covers the D1 tables, indexes and triggers", async () => {
@@ -106,14 +140,23 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   const origin = "https://social.example";
   const env = { DATABASE_URL: connectionString, SITE_URL: origin, CRON_SECRET: "test-cron-secret", ADMIN_EMAILS: "pg-admin@example.com" };
   let cookie;
-  const call = async (path, status, { data, method = data === undefined ? "GET" : "POST", authorization } = {}) => {
+  const call = async (path, status, { data, method = data === undefined ? "GET" : "POST", authorization, headers } = {}) => {
     const response = await handleVercelRequest(new Request(origin + path, {
       method, headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(authorization ? { Authorization: authorization } : {}),
-        ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
+        ...(data === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
     }), env);
     assert.equal(response.status, status, path + (response.status === status ? "" : ": " + await response.clone().text()));
     return response;
+  };
+  const waitForBlocked = async (pid) => {
+    for (let i = 0; i < 100; i++) {
+      const { rows: [blocked] } = await pool.query(
+        "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", [pid]);
+      if (blocked) return blocked.pid;
+      await delay(20);
+    }
+    assert.fail("Expected a blocked Postgres transaction");
   };
   assert.deepEqual(await (await call("/api/beta", 200)).json(), { betaCredits: 50 });
   const signup = await call("/api/auth/signup", 201, { data: { email: "pg@example.com", password: "test-password-strong" } });
@@ -132,17 +175,48 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   } })).json();
   const post = campaign.posts.find(({ platform }) => platform === "x");
   assert.ok(post);
-  const tracked = await call(new URL(post.trackedUrl).pathname, 302);
+  const tracked = await call(new URL(post.trackedUrl).pathname, 302, { headers: {
+    "x-vercel-ip-country": "BR", "x-vercel-ip-country-region": "SP", "x-vercel-ip-city": "S%C3%A3o%20Paulo",
+  } });
   assert.ok(new URL(tracked.headers.get("location")).searchParams.get("sp_click"));
   const traction = await (await call("/api/traction", 200)).json();
   assert.equal(traction.clicks, 1);
   assert.equal(traction.hourly[0].clicks, 1);
+  assert.deepEqual(await db.prepare("SELECT country, region, city FROM clicks").first(), { country: "BR", region: "SP", city: "São Paulo" });
   const { deal } = await (await call("/api/crm/leads", 201, { data: {
     campaignId: campaign.id, name: "Lead", email: "lead@example.com",
   } })).json();
-  const patched = await (await call(`/api/crm/deals/${deal.id}`, 200, { method: "PATCH", data: { stage: "won" } })).json();
+  const amount = 4_000_000_000;
+  const patched = await (await call(`/api/crm/deals/${deal.id}`, 200, { method: "PATCH", data: { stage: "won", valueCents: amount } })).json();
   assert.match(patched.deal.closed_at, /\.\d{3}$/);
+  assert.equal(patched.deal.value_cents, amount);
   const uid = await db.prepare("SELECT id FROM users WHERE email = ?").bind("pg@example.com").first("id");
+  await db.batch([
+    db.prepare("INSERT INTO publications (id, post_id, variant, likes, comments, shares, views) VALUES ('review-publication', ?, 'A', ?, ?, ?, ?)")
+      .bind(post.id, amount, amount, amount, amount),
+    db.prepare(`INSERT INTO engagement_comments (publication_id, id, author, body, source)
+      VALUES ('review-publication', 'review-comment', 'Reader', 'Hello!', 'manual')`),
+    db.prepare(`INSERT INTO studio_assets (id, user_id, title, asset_kind, aspect_ratio, lighting_preset, mime_type, share_code)
+      VALUES ('review-asset', ?, 'Review video', 'sample', '16:9', 'studio', 'video/webm', 'review-share')`).bind(uid),
+    db.prepare("INSERT INTO studio_video_parts (asset_id, part, bytes) VALUES ('review-asset', 0, ?)").bind(Uint8Array.of(0, 255, 17, 128)),
+  ]);
+  const { totals } = await (await call("/api/engagement", 200)).json();
+  assert.deepEqual(totals, { likes: amount, comments: amount, shares: amount, views: amount });
+  const draft = { publicationId: "review-publication", commentId: "review-comment", source: "manual" };
+  const reply = await (await call("/api/engagement/reply-draft", 200, { data: draft })).json();
+  assert.match(reply.reply, /Thanks for reaching out/);
+  await call("/api/engagement/reply-draft", 404, { data: { ...draft, commentId: "missing" } });
+  const video = "/api/studio/shared/review-share/video";
+  assert.deepEqual(new Uint8Array(await (await call(video, 200)).arrayBuffer()), Uint8Array.of(0, 255, 17, 128));
+  assert.deepEqual(new Uint8Array(await (await call(video, 206, { headers: { Range: "bytes=1-2" } })).arrayBuffer()), Uint8Array.of(255, 17));
+  const authOptions = { data: {}, headers: { "x-vercel-forwarded-for": "203.0.113.10" } };
+  const leadOptions = { data: {}, headers: { "x-vercel-forwarded-for": "203.0.113.10" } };
+  for (let i = 0; i < 12; i++) {
+    await call("/api/auth/login", 400, authOptions);
+    await call(`/api/public/leads/${campaign.id}`, 400, leadOptions);
+  }
+  await call("/api/auth/login", 429, authOptions);
+  await call(`/api/public/leads/${campaign.id}`, 429, leadOptions);
   const charge = db.prepare("INSERT INTO usage (id, user_id, kind, month, quota, credit_delta) VALUES (?, ?, 'publishing', '2099-01', ?, ?)");
   await charge.bind("charge", uid, 1, -1).run();
   await assert.rejects(charge.bind("over-quota", uid, 1, -1).run(), /quota_exhausted/);
@@ -167,4 +241,49 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   const { users } = await (await call("/api/admin/users", 200)).json();
   assert.deepEqual(users.map(({ email }) => email), [env.ADMIN_EMAILS, "pg@example.com"]);
   await call("/api/admin/stats", 200);
+
+  const locker = await second.connect();
+  try {
+    await locker.query("BEGIN");
+    await locker.query("UPDATE users SET plan = 'pro', stripe_customer = 'review-stripe' WHERE id = $1", [uid]);
+    await locker.query("INSERT INTO stripe_events (id, created, customer_id) VALUES ('newer', 200, 'review-stripe')");
+    const older = db.batch([
+      db.prepare(`UPDATE users SET plan = 'starter' WHERE id = ?
+        AND NOT EXISTS (SELECT 1 FROM stripe_events WHERE customer_id = 'review-stripe' AND created > 100)`).bind(uid),
+      db.prepare("INSERT OR IGNORE INTO stripe_events (id, created, customer_id) VALUES ('older', 100, 'review-stripe')"),
+    ]);
+    await waitForBlocked(locker.processID);
+    await locker.query("COMMIT");
+    assert.equal((await older)[0].meta.changes, 0);
+    assert.equal(await db.prepare("SELECT plan FROM users WHERE id = ?").bind(uid).first("plan"), "pro");
+  } finally {
+    await locker.query("ROLLBACK");
+    locker.release();
+  }
+
+  const sessionWriter = await second.connect();
+  const newPassword = "rotated-admin-password";
+  try {
+    await sessionWriter.query("BEGIN");
+    await sessionWriter.query("LOCK TABLE sessions IN ROW EXCLUSIVE MODE");
+    const reset = spawn(process.execPath, ["scripts/provision-admin.mjs", "--postgres"], {
+      env: { ...process.env, POSTGRES_URL: connectionString, ADMIN_EMAIL: env.ADMIN_EMAILS, ADMIN_PASSWORD: newPassword },
+      stdio: "ignore",
+    });
+    const exited = once(reset, "exit");
+    const adminPid = await waitForBlocked(sessionWriter.processID);
+    const racingLogin = handleVercelRequest(new Request(origin + "/api/auth/login", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: env.ADMIN_EMAILS, password: adminPassword }),
+    }), env);
+    await waitForBlocked(adminPid);
+    await sessionWriter.query("COMMIT");
+    assert.deepEqual(await exited, [0, null]);
+    assert.equal((await racingLogin).status, 401);
+    await call("/api/auth/me", 401);
+    await call("/api/auth/login", 200, { data: { email: env.ADMIN_EMAILS, password: newPassword } });
+  } finally {
+    await sessionWriter.query("ROLLBACK");
+    sessionWriter.release();
+  }
 });

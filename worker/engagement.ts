@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog.ts";
 import { alternate, findPost } from "./campaigns.ts";
 import { getBrandDNA } from "./brand-dna.ts";
-import { HttpError, int, json, now, str, type App, type Env } from "./core.ts";
+import { HttpError, int, json, now, str, useDraftFixtures, type App, type Env } from "./core.ts";
 import { readDraftResponse } from "./draft-repair.ts";
 import { fetchEngagement, metrics, remoteId, syncPlatforms, type SyncPlatform } from "./engagement-adapters.ts";
 import { engagementCredential, seal } from "./social.ts";
@@ -99,10 +99,10 @@ engagement.post("/reply-draft", async (c) => {
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `reply-draft:${owner}` })).success) {
     throw new HttpError(429, "Too many reply drafts. Try again shortly.");
   }
-  const brandDNA = await getBrandDNA(c.env.DB, owner);
-  if (c.env.LOCAL_FIXTURES === "true" && new URL(c.env.SITE_URL).hostname === "localhost") {
+  if (useDraftFixtures(c.env)) {
     return c.json({ reply: "Thanks for reaching out. We appreciate your feedback!" });
   }
+  const brandDNA = await getBrandDNA(c.env.DB, owner);
   try {
     const result = readDraftResponse(await c.env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
       messages: [

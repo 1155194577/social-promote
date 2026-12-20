@@ -147,6 +147,13 @@ redirects.get("/:code", async (c) => {
   if (c.req.method === "GET") {
     const cf = c.req.raw.cf as IncomingRequestCfProperties | undefined;
     const geo = (value: unknown) => typeof value === "string" ? value.slice(0, 100) : null;
+    const usesVercelGeo = !cf && c.env.RUNTIME === "vercel";
+    const country = usesVercelGeo ? c.req.header("x-vercel-ip-country") : cf?.country;
+    const region = usesVercelGeo ? c.req.header("x-vercel-ip-country-region") : cf?.region;
+    let city = usesVercelGeo ? c.req.header("x-vercel-ip-city") : cf?.city;
+    if (usesVercelGeo && city) {
+      try { city = decodeURIComponent(city); } catch { /* Keep the original value if not valid percent encoding. */ }
+    }
     const { device, os, browser } = clientHints(c.req.header("User-Agent") ?? "", c.req.header("Sec-CH-UA-Mobile"));
     const existing = c.req.header("Cookie")?.match(/(?:^|;\s*)sp_visit=([\w-]{43})(?:;|$)/)?.[1];
     const visit = device === "Bot" ? null : existing ?? token();
@@ -154,7 +161,7 @@ redirects.get("/:code", async (c) => {
     await db.prepare(`INSERT INTO clicks
       (post_id, referrer, created_at, variant, link_code, platform, campaign_tag, country, region, city, device, os, browser, visitor, event_token)
       VALUES (?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(post.id, referrer, post.variant, code, platform, campaignTag, geo(cf?.country), geo(cf?.region), geo(cf?.city), device, os, browser,
+      .bind(post.id, referrer, post.variant, code, platform, campaignTag, geo(country), geo(region), geo(city), device, os, browser,
         visit ? await hash(visit) : null, id).run();
     if (visit && !existing) c.header("Set-Cookie", `sp_visit=${visit}; Path=/r; Max-Age=2592000; HttpOnly; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`);
     target.searchParams.set("sp_click", id);

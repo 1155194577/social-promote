@@ -20,6 +20,30 @@ const noAi: Env["AI"] = {
   async run(): Promise<never> { throw new Error("Workers AI is unavailable on Vercel."); },
 };
 
+export function createRateLimiter(now = Date.now): RateLimit {
+  const windows = new Map<string, { expires: number; count: number }>();
+  const period = 60_000;
+  let nextSweep = 0;
+  return {
+    async limit({ key }) {
+      const time = now();
+      if (time >= nextSweep) {
+        for (const [id, window] of windows) if (window.expires <= time) windows.delete(id);
+        nextSweep = time + period;
+      }
+      const window = windows.get(key);
+      if (!window || window.expires <= time) {
+        if (!window && windows.size >= 10_000) return { success: false };
+        windows.set(key, { expires: time + period, count: 1 });
+        return { success: true };
+      }
+      return { success: ++window.count <= 12 };
+    },
+  };
+}
+
+const authLimit = createRateLimiter();
+
 export function createVercelEnv(envVars: VercelEnv = process.env): Env {
   const host = envVars.VERCEL_PROJECT_PRODUCTION_URL || envVars.VERCEL_URL;
   const connectionString = postgresConnectionString(envVars);
@@ -31,7 +55,7 @@ export function createVercelEnv(envVars: VercelEnv = process.env): Env {
   }
   return {
     ...envVars,
-    DB: db, AI: noAi, DRAFT_PROVIDER: "fixtures", BRAND_PAGE_FETCH: false,
+    DB: db, AI: noAi, AUTH_LIMIT: authLimit, RUNTIME: "vercel", DRAFT_PROVIDER: "fixtures", BRAND_PAGE_FETCH: false,
     LOCAL_FIXTURES: envVars.LOCAL_FIXTURES ?? "true",
     SITE_URL: envVars.SITE_URL || (host ? `https://${host}` : "http://localhost:3000"),
   };

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { HttpError, json, str, type App, type Ctx } from "./core.ts";
+import { clientIp, HttpError, json, str, type App, type Ctx } from "./core.ts";
 import { readRequestText } from "./request-body.ts";
 
 const stages = ["new", "contacted", "qualified", "won", "lost"] as const;
@@ -181,7 +181,7 @@ form.addEventListener('submit', async (event) => {
 });
 publicLeads.post("/:campaignId", async (c) => {
   const campaignId = c.req.param("campaignId");
-  const ip = c.req.header("CF-Connecting-IP") ?? "unknown";
+  const ip = clientIp(c) ?? "unknown";
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `lead:${campaignId}:${ip}` })).success) {
     throw new HttpError(429, "Too many lead submissions. Try again in a minute.");
   }

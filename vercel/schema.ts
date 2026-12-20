@@ -256,10 +256,10 @@ CREATE TABLE publications (
   variant TEXT NOT NULL CHECK (variant IN ('A', 'B')),
   external_id TEXT,
   oauth_account TEXT,
-  likes INTEGER,
-  comments INTEGER,
-  shares INTEGER,
-  views INTEGER,
+  likes BIGINT,
+  comments BIGINT,
+  shares BIGINT,
+  views BIGINT,
   source TEXT CHECK (source IN ('manual', 'api')),
   sync_status TEXT NOT NULL DEFAULT 'not_synced',
   checked_at BIGINT,
@@ -348,7 +348,7 @@ CREATE TABLE deals (
   user_id TEXT NOT NULL REFERENCES users(id),
   title TEXT NOT NULL,
   stage TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new', 'contacted', 'qualified', 'won', 'lost')),
-  value_cents INTEGER NOT NULL DEFAULT 0 CHECK (value_cents >= 0),
+  value_cents BIGINT NOT NULL DEFAULT 0 CHECK (value_cents >= 0),
   currency TEXT NOT NULL DEFAULT 'USD',
   notes TEXT NOT NULL DEFAULT '',
   closed_at TEXT,
@@ -408,11 +408,21 @@ export function ensurePostgresSchema(pool: Pool): Promise<void> {
       CREATE TABLE IF NOT EXISTS social_promote_migrations (version integer PRIMARY KEY);
       ALTER TABLE social_promote_migrations ENABLE ROW LEVEL SECURITY;
     `);
-    const { rowCount } = await client.query("SELECT version FROM social_promote_migrations WHERE version = 1");
-    if (rowCount) return;
-    await client.query(initialSchema);
-    await client.query("INSERT INTO social_promote_migrations (version) VALUES (1)");
-  }).catch((error) => {
+    const { rows } = await client.query<{ version: number }>("SELECT version FROM social_promote_migrations");
+    const applied = new Set(rows.map(({ version }) => version));
+    if (applied.has(2)) return;
+    if (applied.has(1)) {
+      await client.query(`
+        ALTER TABLE publications ALTER COLUMN likes TYPE BIGINT, ALTER COLUMN comments TYPE BIGINT,
+          ALTER COLUMN shares TYPE BIGINT, ALTER COLUMN views TYPE BIGINT;
+        ALTER TABLE deals ALTER COLUMN value_cents TYPE BIGINT;
+      `);
+    } else {
+      await client.query(initialSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (1)");
+    }
+    await client.query("INSERT INTO social_promote_migrations (version) VALUES (2)");
+  }, "READ COMMITTED").catch((error) => {
     bootstraps.delete(pool);
     throw error;
   });

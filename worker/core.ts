@@ -7,6 +7,7 @@ export interface Env {
   AI: Pick<Ai, "run">;
   SITE_URL: string;
   AUTH_LIMIT?: RateLimit;
+  RUNTIME?: "vercel";
   ADMIN_EMAILS?: string;
   LOCAL_FIXTURES?: string;
   DRAFT_PROVIDER?: "fixtures";
@@ -51,6 +52,10 @@ export const hash = async (value: string) => b64(new Uint8Array(await crypto.sub
 export const isAdminEmail = (env: Env, email: string) => (env.ADMIN_EMAILS ?? "").toLowerCase().split(",").some((item) => item.trim() === email);
 export const isAdmin = (env: Env, user: User) => user.admin_provisioned === 1 && isAdminEmail(env, user.email);
 export const site = (c: Ctx) => new URL(c.env.SITE_URL).origin;
+export const clientIp = (c: Ctx) => c.env.RUNTIME === "vercel"
+  ? c.req.header("x-vercel-forwarded-for")?.split(",", 1)[0].trim().slice(0, 64) : c.req.header("CF-Connecting-IP");
+export const useDraftFixtures = (env: Env) => env.LOCAL_FIXTURES === "true"
+  && (env.DRAFT_PROVIDER === "fixtures" || new URL(env.SITE_URL).hostname === "localhost");
 
 export class HttpError extends Error {
   readonly status: 400 | 401 | 403 | 404 | 409 | 402 | 429 | 502 | 503;
