@@ -163,7 +163,7 @@ export async function run({ afterChecks } = {}) {
         const draft = campaign.posts.find((post) => post.platform === platform);
         assert.ok(isQualityChineseDraft(platform, draft, product.title), `${product.title} ${platform} quality`);
         assert.match(draft.body, facts, `${product.title} ${platform} grounds at least one product feature`);
-        console.log(`✓ ${product.title} / ${platform} — ${draft.hook}\n  ${draft.body.replaceAll("\n", " ")}`);
+        console.log(`✓ ${product.title} / ${platform} — ${draft.hook}\n  ${draft.body.replaceAll("\n", " ")}\n  ${draft.hashtags.join(" ")}`);
       }
     }
   }

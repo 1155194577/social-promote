@@ -12,10 +12,11 @@ export function isChinesePlatform(platform: string): platform is ChinesePlatform
   return platform === "xiaohongshu" || platform === "wechat";
 }
 
-export function formatChineseBody(platform: ChinesePlatform, body: string) {
+export function formatChineseBody(platform: ChinesePlatform, body: string, hook = "") {
   body = body.replace(/浏览器\s*基于的/gu, "可在浏览器中使用的");
-  if (platform !== "xiaohongshu" || body.includes("\n")) return body;
-  return body.replace(/([。！？])\s*(?=\S)/u, "$1\n\n");
+  if (platform !== "xiaohongshu") return body;
+  if (!body.includes("\n")) body = body.replace(/([。！？])\s*(?=\S)/u, "$1\n\n");
+  return /\p{Extended_Pictographic}/u.test(hook + body) ? body : `${body.trimEnd()} 📝`;
 }
 
 export function chineseDraftPenalty(platform: ChinesePlatform, draft: ChineseDraft, productName: string) {

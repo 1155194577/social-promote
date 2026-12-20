@@ -18,7 +18,11 @@ test("Chinese draft check accepts a concrete native draft and flags repetitive, 
 });
 
 test("Xiaohongshu divides a plain paragraph at a sentence boundary without rewriting facts", () => {
-  assert.equal(formatChineseBody("xiaohongshu", "用 Obsidian 写笔记。内容保存在本地。"), "用 Obsidian 写笔记。\n\n内容保存在本地。");
+  assert.equal(formatChineseBody("xiaohongshu", "用 Obsidian 写笔记。内容保存在本地。", "整理笔记 📝"), "用 Obsidian 写笔记。\n\n内容保存在本地。");
   assert.equal(formatChineseBody("wechat", "用 Obsidian 写笔记。内容保存在本地。"), "用 Obsidian 写笔记。内容保存在本地。");
   assert.equal(formatChineseBody("wechat", "浏览器基于的设计工具"), "可在浏览器中使用的设计工具");
+});
+
+test("Xiaohongshu adds a neutral emoji when the model omits one", () => {
+  assert.equal(formatChineseBody("xiaohongshu", "用 Obsidian 写笔记。内容保存在本地。"), "用 Obsidian 写笔记。\n\n内容保存在本地。 📝");
 });
