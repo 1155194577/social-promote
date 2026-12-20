@@ -229,6 +229,7 @@ export class StudioEngine {
   private dragging = false;
   private angle = 0;
   private afterRender?: () => void;
+  private fullscreenSize?: [number, number];
   private recording = false;
   private cancelRecording?: () => void;
   private disposed = false;
@@ -325,12 +326,20 @@ export class StudioEngine {
     this.ring.material.emissive.set(settings.accent);
   }
 
+  setFullscreenSize(width?: number, height?: number) {
+    this.fullscreenSize = width && height ? [width, height] : undefined;
+    this.resize();
+  }
+
   private resize() {
     const [width, height] = aspectRatios[this.settings.aspect];
-    const scale = this.recording ? 1 : .65;
-    const w = Math.round(width * scale), h = Math.round(height * scale);
+    const fullscreen = this.recording ? undefined : this.fullscreenSize;
+    const [viewWidth, viewHeight] = fullscreen ?? [width, height];
+    const scale = fullscreen ? Math.min(window.devicePixelRatio || 1, 1.5, 1920 / Math.max(viewWidth, viewHeight)) : this.recording ? 1 : .65;
+    const w = Math.max(1, Math.round(viewWidth * scale)), h = Math.max(1, Math.round(viewHeight * scale));
     if (this.canvas.width !== w || this.canvas.height !== h) this.renderer.setSize(w, h, false);
-    this.camera.aspect = width / height;
+    this.camera.aspect = viewWidth / viewHeight;
+    this.camera.zoom = fullscreen ? Math.min(1, this.camera.aspect / Math.min(1, width / height)) : 1;
     this.camera.updateProjectionMatrix();
   }
 
