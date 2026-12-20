@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Alert, Button, Chip, CircularProgress, FormControlLabel, MenuItem, Slider, Stack, Switch, TextField } from "@mui/material";
+import { Alert, Button, Chip, CircularProgress, FormControlLabel, IconButton, MenuItem, Slider, Stack, Switch, TextField } from "@mui/material";
 import FileUploadOutlined from "@mui/icons-material/FileUploadOutlined";
+import FullscreenExitOutlined from "@mui/icons-material/FullscreenExitOutlined";
+import FullscreenOutlined from "@mui/icons-material/FullscreenOutlined";
+import PauseOutlined from "@mui/icons-material/PauseOutlined";
+import PlayArrowOutlined from "@mui/icons-material/PlayArrowOutlined";
 import VideoCameraBackOutlined from "@mui/icons-material/VideoCameraBackOutlined";
 import { aspectRatios, lightingNames, type AspectRatio, type AssetKind, type LightingPreset, type StudioAsset } from "../shared/studio";
 import { api, message, type Profile } from "./api";
@@ -19,11 +23,15 @@ const lightSliders = [
 
 export function Studio({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const rotationButton = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const engine = useRef<StudioEngine>(null);
   const exportUrl = useRef("");
   const active = useRef(false);
   const [settings, setSettings] = useState(initialStudioSettings);
+  const [fullscreen, setFullscreen] = useState<"native" | "fallback">();
   const [current, setCurrent] = useState<{ kind: AssetKind; name: string; sample?: Sample }>({ kind: "sample", name: samples.aeropod, sample: "aeropod" });
   const [webglError, setWebglError] = useState("");
   const [error, setError] = useState("");
@@ -55,6 +63,47 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   }, []);
   useEffect(() => { engine.current?.update(settings); }, [settings]);
   useEffect(() => {
+    const element = stage.current;
+    const sync = () => setFullscreen((mode) => document.fullscreenElement === element ? "native" : mode === "native" ? undefined : mode);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useEffect(() => {
+    if (!fullscreen || !stage.current) return;
+    const element = stage.current;
+    const measure = () => engine.current?.setFullscreenSize(element.clientWidth, element.clientHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    fullscreenButton.current?.focus();
+
+    const overflow = document.body.style.overflow;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setFullscreen(undefined);
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        const exit = fullscreenButton.current;
+        const rotate = rotationButton.current;
+        (document.activeElement === exit && rotate && !rotate.disabled ? rotate : exit)?.focus();
+      }
+    };
+    if (fullscreen === "fallback") {
+      document.body.style.overflow = "hidden";
+      document.addEventListener("keydown", handleKey);
+    }
+    return () => {
+      observer.disconnect();
+      engine.current?.setFullscreenSize();
+      if (fullscreen === "fallback") {
+        document.body.style.overflow = overflow;
+        document.removeEventListener("keydown", handleKey);
+      }
+      fullscreenButton.current?.focus({ preventScroll: true });
+    };
+  }, [fullscreen]);
+  useEffect(() => {
     let live = true;
     api<{ campaigns: { id: string; title: string }[] }>("/campaigns").then(({ campaigns }) => {
       if (!live) return;
@@ -68,6 +117,21 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   }, [user.id]);
 
   const update = (next: Partial<StudioSettings>) => setSettings((previous) => ({ ...previous, ...next }));
+  async function toggleFullscreen() {
+    const element = stage.current;
+    if (!element) return;
+    if (document.fullscreenElement === element) {
+      await document.exitFullscreen().catch(() => {});
+    } else if (fullscreen) {
+      setFullscreen(undefined);
+    } else {
+      try {
+        await element.requestFullscreen();
+      } catch {
+        if (element.isConnected) setFullscreen("fallback");
+      }
+    }
+  }
   const selectedCampaignId = campaigns.some(({ id }) => id === campaignId) ? campaignId : "";
   const updateLight = <K extends keyof Light,>(key: K, value: Light[K]) => setSettings((previous) => ({
     ...previous, rig: { ...previous.rig, [openLight]: { ...previous.rig[openLight], [key]: value } },
@@ -143,8 +207,20 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
       <section className="panel turntable-stage" aria-label="Turntable preview">
         <div className="section-head"><div><span className="eyebrow">LIVE STAGE</span><h2>{current.name}</h2></div><Chip size="small" label={current.kind === "sample" ? "Built-in sample" : current.kind.toUpperCase()} /></div>
         <div className="turntable-frame" style={{ "--frame-ratio": `${width} / ${height}`, "--frame-width": `${Math.min(820, 430 * width / height)}px` } as React.CSSProperties}>
-          <canvas ref={canvas} aria-label="Interactive 3D preview" hidden={Boolean(webglError)} />
-          {webglError && <Alert severity="warning">{webglError}</Alert>}
+          <div ref={stage} className="turntable-viewport" data-fullscreen={fullscreen}
+            role={fullscreen === "fallback" ? "dialog" : undefined} aria-modal={fullscreen === "fallback" || undefined}
+            aria-label={fullscreen === "fallback" ? "Full screen turntable" : undefined}>
+            <canvas ref={canvas} aria-label="Interactive 3D preview" hidden={Boolean(webglError)} />
+            {webglError && <Alert severity="warning">{webglError}</Alert>}
+            <div className="turntable-viewport-tools">
+              {fullscreen && <IconButton ref={rotationButton} disabled={locked}
+                title={settings.rotate ? "Pause rotation" : "Resume rotation"} aria-label={settings.rotate ? "Pause rotation" : "Resume rotation"}
+                onClick={() => update({ rotate: !settings.rotate })}>{settings.rotate ? <PauseOutlined /> : <PlayArrowOutlined />}</IconButton>}
+              <IconButton ref={fullscreenButton} disabled={!fullscreen && locked}
+                title={fullscreen ? "Exit full screen" : "Full screen"} aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+                onClick={toggleFullscreen}>{fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}</IconButton>
+            </div>
+          </div>
         </div>
         <p className="form-note">Drag to orbit · scroll or pinch to zoom</p>
         <fieldset className="turntable-controls" disabled={locked}>
