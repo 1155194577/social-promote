@@ -216,8 +216,10 @@ async def probe_media(path, *, audio_timing=False):
         "hasAudio": bool(audio),
         "sizeBytes": path.stat().st_size,
         "formatName": container.get("format_name"),
-        **({"audioOffset": finite_number(audio.get("start_time"), start)
-            - finite_number(video.get("start_time"), start)} if audio_timing else {}),
+        **({
+            "audioOffset": finite_number(audio.get("start_time"), start) - finite_number(video.get("start_time"), start),
+            "audioDuration": positive_number(audio.get("duration"), positive_number(container.get("duration"))),
+        } if audio_timing else {}),
     }
 
 
@@ -264,7 +266,7 @@ async def ffmpeg(path, *output_args, input_args=()):
 async def captions_for(path, probe, model="tiny", language=""):
     if not probe["hasAudio"]:
         raise HTTPException(422, "Captions require an audio track.")
-    if probe["duration"] > max_caption_seconds:
+    if probe["audioDuration"] > max_caption_seconds:
         raise HTTPException(422, "Captioning supports up to 10 minutes of audio.")
     if find_spec("faster_whisper") is None:
         raise HTTPException(503, "faster-whisper is not installed.")

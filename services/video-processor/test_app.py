@@ -174,6 +174,31 @@ class VideoProcessorTest(unittest.TestCase):
         self.assertIn("00:00:01,", result["srt"])
         self.assertIn("00:00:01.", result["vtt"])
 
+    def test_captions_accept_short_audio_in_a_long_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "long.mp4"
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=32x32:r=1:d=601",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "libx264", "-c:a", "aac", str(path),
+            ], check=True)
+            media = path.read_bytes()
+            self.assertGreater(self.upload("probe", media=media).json()["duration"], 600)
+            with patch("faster_whisper.WhisperModel") as model:
+                model.return_value.transcribe.return_value = (iter(()), SimpleNamespace(language="en", duration=1))
+                response = self.upload("captions", media=media)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["duration"], 1)
+
+    def test_caption_length_limit_falls_back_to_container_if_audio_duration_missing(self):
+        for audio in [{"codec_type": "audio", "duration": "601"}, {"codec_type": "audio"}]:
+            with self.subTest(audio=audio):
+                metadata = {"streams": [audio], "format": {"duration": "601"}}
+                with patch.object(app, "run_tool", AsyncMock(return_value=json.dumps(metadata))) as tool:
+                    response = self.upload("captions")
+                self.assertEqual(response.status_code, 422)
+                self.assertIn("10 minutes", response.json()["detail"])
+                tool.assert_awaited_once()
+
     def test_process_trims_reframes_burns_and_verifies_mp4(self):
         transcript = {"srt": "1\n00:00:00,000 --> 00:00:01,000\nHello!\n\n"}
         with patch.object(app, "captions_for", AsyncMock(return_value=transcript)) as generate:
