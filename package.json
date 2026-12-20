@@ -20,10 +20,18 @@
     "tsconfig.json",
     "vite.config.ts",
     "worker/",
-    "wrangler.jsonc"
+    "wrangler.jsonc",
+    "wrangler.production.jsonc"
   ],
   "engines": {
     "node": ">=22.12"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SITE_URL": {
+        "description": "Enter your Worker origin, e.g. `https://social-promote-self-hosted.<your-subdomain>.workers.dev`. Use the Worker name you choose and your Cloudflare Workers subdomain."
+      }
+    }
   },
   "scripts": {
     "dev": "vite build && wrangler dev",
@@ -33,7 +41,8 @@
     "test:e2e": "node scripts/e2e.mjs",
     "test:e2e:video": "node scripts/video-e2e.mjs",
     "test:studio-e2e": "node scripts/studio-e2e.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "deploy:production": "npm run build && wrangler deploy --config wrangler.production.jsonc"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

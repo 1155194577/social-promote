@@ -1,5 +1,6 @@
 <h1 align="center">SocialPromote</h1>
 <p align="center"><strong><a href="https://promote.johnny-co.tech">Live site: promote.johnny-co.tech</a></strong></p>
+<p align="center"><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a></p>
 <p align="center">Turn one product into 12 native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
@@ -80,7 +81,9 @@ Use **Track published post** with the platform post ID for an externally publish
 
 ### Configuration and deployment
 
-Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrangler.jsonc` for your own deployment. Apply migrations with `npx wrangler d1 migrations apply DB --remote` and deploy with `npm run deploy` using Wrangler authentication.
+Use **Deploy it on my Cloudflare** above to create a copy in your Git account and deploy it to your Cloudflare account. On the setup page, replace `SITE_URL` with your chosen Worker origin, such as `https://social-promote-self-hosted.<your-subdomain>.workers.dev`. Cloudflare provisions the D1 database and binds Workers AI; the default deploy command applies the D1 migrations. Stripe and OAuth credentials are optional.
+
+To deploy manually, create a D1 database with `npx wrangler d1 create social-promote-self-hosted-db`, set its ID and your `SITE_URL` in `wrangler.jsonc`, then run `npm run deploy` using Wrangler authentication. The hosted demo at `promote.johnny-co.tech` uses a separate config, `wrangler.production.jsonc`, via `npm run deploy:production`.
 
 | Key | Kind | Purpose |
 | --- | --- | --- |

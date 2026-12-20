@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "social-promote",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-12-01",
+  "account_id": "9174824ca8823e7be0176079b0ea4221",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "promote.johnny-co.tech", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/r/*", "/mcp", "/openapi.json"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "social-promote-db", "database_id": "64088dc7-0dd0-46b9-83a0-8a25cc8c31dc" }],
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "101", "simple": { "limit": 12, "period": 60 } }
+  ],
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": {
+    "SITE_URL": "https://promote.johnny-co.tech",
+    "ADMIN_EMAILS": "portal-admin@johnny-co.tech"
+  }
+}
