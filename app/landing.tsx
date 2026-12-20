@@ -58,7 +58,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       <section id="studio" className="landing-section landing-wide">
         <div className="landing-studio panel">
           <div><span className="eyebrow">PRODUCT CREATIVE · LIVE LIGHTING</span><h2>3D Product Turntable Studio</h2>
-            <p>Upload a GLB, GLTF, STL, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
+            <p>Upload a GLB, GLTF, STL, USDZ scan, or product image and stage it on a turntable. Dial in real-time three-point PBR lighting, then export a shareable promo video in one click.</p>
             <Button variant="contained" href="/studio" endIcon={<NorthEastRounded />}>Open 3D Studio</Button>
           </div>
           <div className="landing-studio-art" aria-hidden="true"><div /><span /><small>360° / STUDIO LIGHTING</small></div>

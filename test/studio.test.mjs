@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { aspectRatios, lightingNames } from "../shared/studio.ts";
+import { aspectRatios, assetKinds, lightingNames } from "../shared/studio.ts";
 import { kelvinToRgb, lighting, lightNames, samples } from "../app/studio-presets.ts";
 
 test("temperature ranges from warm amber to cool blue", () => {
@@ -52,5 +52,34 @@ test("studio migration preserves ownership, rejects invalid values and cleans up
   assert.deepEqual({ ...saved }, { campaign_id: null, cta: "", duration_ms: 0 });
   db.exec("DELETE FROM studio_assets WHERE id='asset';");
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM studio_video_parts").get().count, 0);
+  db.close();
+});
+
+test("USDZ upgrade preserves existing share codes, ordering and complete video parts", () => {
+  const db = new DatabaseSync(":memory:");
+  const directory = new URL("../migrations/", import.meta.url);
+  const upgrade = "0009_studio_usdz.sql";
+  for (const name of readdirSync(directory).sort().filter((name) => name < upgrade)) {
+    db.exec(readFileSync(new URL(name, directory), "utf8"));
+  }
+  db.exec(`
+    INSERT INTO users (id,email,password,credits) VALUES ('u','u@example.com','hash',1);
+    INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('c','u','Title','https://example.com','');
+    INSERT INTO studio_assets (rowid,id,user_id,campaign_id,title,asset_kind,aspect_ratio,lighting_preset,mime_type,share_code)
+    VALUES (8,'old','u','c','Previous','glb','1:1','apple-softbox','video/webm','existing-share');
+    INSERT INTO studio_video_parts VALUES ('old',0,X'1a45dfa3'), ('old',1,X'010203');
+  `);
+  db.exec(readFileSync(new URL(upgrade, directory), "utf8"));
+  const existing = db.prepare("SELECT rowid, campaign_id, share_code FROM studio_assets WHERE id = 'old'").get();
+  assert.deepEqual({ ...existing }, { rowid: 8, campaign_id: "c", share_code: "existing-share" });
+  assert.deepEqual(db.prepare("SELECT hex(bytes) AS bytes FROM studio_video_parts ORDER BY part").all().map(({ bytes }) => bytes), ["1A45DFA3", "010203"]);
+  assert.ok(assetKinds.includes("usdz"));
+  const insert = db.prepare(`INSERT INTO studio_assets (id,user_id,title,asset_kind,aspect_ratio,lighting_preset,mime_type,share_code)
+    VALUES (?,'u','Asset',?,'16:9','apple-softbox','video/webm',?)`);
+  for (const kind of assetKinds) insert.run(kind, kind, `share-${kind}`);
+  assert.throws(() => insert.run("usd", "usd", "standalone-usd"), /CHECK constraint/);
+  db.exec("DELETE FROM studio_assets WHERE id = 'old';");
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM studio_video_parts").get().count, 0);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   db.close();
 });

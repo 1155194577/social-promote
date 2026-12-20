@@ -9,7 +9,7 @@ import { initialStudioSettings, loadStudioObject, StudioEngine, type StudioSetti
 import { cameras, lighting, lightNames, palettes, pedestals, samples, type Camera, type Light, type LightName, type Pedestal, type Sample } from "./studio-presets";
 
 const choices = <T extends string>(record: Record<T, unknown>) => Object.keys(record) as T[];
-const accept = ".glb,.gltf,.stl,.png,.jpg,.jpeg,.webp,.svg,.bin";
+const accept = ".glb,.gltf,.stl,.usdz,.png,.jpg,.jpeg,.webp,.svg,.bin";
 const lightSliders = [
   ["azimuth", "Azimuth", -180, 180, 1, "°"],
   ["elevation", "Elevation", 0, 89, 1, "°"],
@@ -170,7 +170,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
                 void upload(Array.from(e.target.files ?? [])); e.target.value = "";
               }} />
               <Button startIcon={loading ? <CircularProgress size={16} /> : <FileUploadOutlined />} onClick={() => fileInput.current?.click()}>{loading ? "Loading asset…" : "Upload model or image"}</Button>
-              <small>Drop GLB, GLTF, STL or an image here. For GLTF, select any companion files together.</small>
+              <small>Drop GLB, GLTF, STL, USDZ (including iOS LiDAR exports), or an image here. For GLTF, select any companion files together.</small>
             </div>
             <Stack direction="row" gap={.75} flexWrap="wrap" aria-label="Built-in hardware models">
               {choices<Sample>(samples).map((sample) => <Chip clickable key={sample} label={samples[sample]} aria-pressed={current.sample === sample}
