@@ -21,6 +21,7 @@
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "SITE_URL": "https://promote.johnny-co.tech",
-    "ADMIN_EMAILS": "portal-admin@johnny-co.tech"
+    "ADMIN_EMAILS": "portal-admin@johnny-co.tech",
+    "VIDEO_BACKEND_URL": "https://video.47-237-92-84.sslip.io"
   }
 }

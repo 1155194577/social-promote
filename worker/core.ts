@@ -26,6 +26,8 @@ export interface Env {
   LINKEDIN_CLIENT_SECRET?: string;
   THREADS_CLIENT_ID?: string;
   THREADS_CLIENT_SECRET?: string;
+  VIDEO_BACKEND_URL?: string;
+  VIDEO_BACKEND_TOKEN?: string;
 }
 export interface User {
   id: string;
@@ -59,7 +61,7 @@ export const useDraftFixtures = (env: Env) => env.LOCAL_FIXTURES === "true"
   && (env.DRAFT_PROVIDER === "fixtures" || new URL(env.SITE_URL).hostname === "localhost");
 
 export class HttpError extends Error {
-  readonly status: 400 | 401 | 403 | 404 | 409 | 402 | 429 | 502 | 503;
+  readonly status: 400 | 401 | 403 | 404 | 409 | 402 | 413 | 415 | 422 | 429 | 502 | 503 | 504;
   constructor(status: HttpError["status"], message: string) {
     super(message);
     this.status = status;

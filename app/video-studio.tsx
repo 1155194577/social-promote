@@ -8,6 +8,7 @@ import { api, message, type Profile } from "./api";
 import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { composition, renderCommand } from "./video-composition";
+import { VideoProcessing } from "./video-processing";
 
 function downloadProject(project: VideoProject) {
   const archive = zipSync({
@@ -177,5 +178,6 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
         </> : <p>Your video will appear here after generation.</p>}
       </section>
     </div>
+    <VideoProcessing />
   </>;
 }
