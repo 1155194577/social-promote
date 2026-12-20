@@ -24,6 +24,9 @@ button, input { font: inherit; }
 .topbar { height: 63px; display: flex; justify-content: space-between; align-items: center; padding: 0 30px; background: #fff; border-bottom: 1px solid #e7e9f3; }
 .crumb, .account { display: flex; align-items: center; gap: 12px; color: #59647b; font-size: 13px; }
 .crumb strong { color: #172039; }
+.language-switcher { display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px; border: 1px solid #e6e8f1; border-radius: 8px; color: #47556d; }
+.language-switcher select { color: inherit; font: inherit; font-size: 14px; background: transparent; border: 0; cursor: pointer; min-height: 26px; }
+.auth-language { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .nav-toggle.MuiIconButton-root, .nav-scrim { display: none; }
 .content { max-width: 1350px; margin-inline: auto; padding: 32px clamp(20px, 4vw, 54px) 48px; }
 .page-heading { margin-bottom: 25px; }
@@ -188,6 +191,8 @@ button, input { font: inherit; }
 }
 @media (max-width: 540px) {
   .landing-wide { padding-inline: 15px; }
+  .landing-header > div { flex-wrap: wrap; gap: 8px; padding-block: 10px; }
+  .landing-actions { flex-wrap: wrap; }
   .landing-steps, .landing-platforms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .landing-hero { padding-block: 35px; }
   .landing-footer > div { flex-wrap: wrap; padding-block: 12px; }
@@ -196,9 +201,11 @@ button, input { font: inherit; }
   .launch-orbit { right: 18px; opacity: .21; }
   .plans, .stats-grid { gap: 8px; }
   .overview-tract { align-items: flex-start; flex-direction: column; }
-  .crumb { gap: 5px; }
+  .crumb { gap: 5px; min-width: 0; }
   .crumb > span { display: none; }
-  .account { gap: 5px; }
+  .crumb strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account { gap: 5px; flex-shrink: 0; }
+  .account .MuiChip-root { display: none; }
   .tutorial-trigger.MuiButton-root { min-width: 36px; }
   .tutorial-trigger > span:not(.MuiButton-startIcon) { display: none; }
   .tutorial-trigger .MuiButton-startIcon { margin: 0; }
