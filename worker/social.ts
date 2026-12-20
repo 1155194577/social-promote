@@ -4,6 +4,7 @@ import { draft, type Post } from "./campaigns";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Env } from "./core";
 import { pendingPage, recentActivity } from "./queue-list";
 import { needsRefresh } from "./credential-window";
+import { refreshCredential } from "./refresh-credential";
 
 type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
@@ -256,12 +257,18 @@ async function processJob(env: Env, id: string) {
     if (connection.expires_at <= now() + 40) {
       error = "Connection expired. Reconnect and try again.";
       if (!refresh) throw new Error(error);
-      const replacement = await exchange(config, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh }), refresh);
-      const sealed = await seal(env, replacement.secret, job.user_id, config.provider, job.account_id);
-      const updated = await db.prepare("UPDATE connections SET token = ?, expires_at = ? WHERE user_id = ? AND platform = ? AND token = ?")
-        .bind(sealed, replacement.expiration, job.user_id, config.provider, connection.token).run();
-      if (!updated.meta.changes) throw new Error(error);
-      access = replacement.secret.access;
+      const refreshToken = refresh;
+      access = await refreshCredential(async () => {
+        const replacement = await exchange(config, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }), refreshToken);
+        const sealed = await seal(env, replacement.secret, job.user_id, config.provider, job.account_id);
+        const updated = await db.prepare("UPDATE connections SET token = ?, expires_at = ? WHERE user_id = ? AND platform = ? AND token = ?")
+          .bind(sealed, replacement.expiration, job.user_id, config.provider, connection.token).run();
+        return updated.meta.changes ? replacement.secret.access : null;
+      }, async () => {
+        const latest = await db.prepare("SELECT * FROM connections WHERE user_id = ? AND platform = ? AND account_id = ? AND token <> ? AND expires_at > ?")
+          .bind(job.user_id, config.provider, job.account_id, connection.token, now() + 40).first<Connection>();
+        return latest ? (await open(env, latest)).access : null;
+      });
       error = "Publish failed. Check the social account before retrying.";
     }
     externalId = await publish(config.provider, job.account_id, access, draft(post, env.SITE_URL).copy);
