@@ -1,0 +1,185 @@
+import { StrictMode, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { Alert, Avatar, Box, Button, Chip, CircularProgress, CssBaseline, IconButton, Stack, TextField, ThemeProvider, createTheme } from "@mui/material";
+import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
+import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
+import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
+import BoltRounded from "@mui/icons-material/BoltRounded";
+import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
+import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
+import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
+import HubOutlined from "@mui/icons-material/HubOutlined";
+import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
+import MenuRounded from "@mui/icons-material/MenuRounded";
+import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
+import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
+import { plans, platformIds, platforms } from "../shared/catalog";
+import { api, ApiError, message, type Profile } from "./api";
+import { Landing } from "./landing";
+import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
+import "./style.css";
+
+const theme = createTheme({
+  palette: {
+    primary: { main: "#5940d2", contrastText: "#fff" },
+    background: { default: "#f7f8fc", paper: "#ffffff" },
+    text: { primary: "#172039", secondary: "#59647b" },
+  },
+  typography: {
+    fontFamily: '"Inter", "Segoe UI", system-ui, sans-serif',
+    button: { textTransform: "none", fontWeight: 700 },
+  },
+  shape: { borderRadius: 12 },
+  components: {
+    MuiButton: { defaultProps: { disableElevation: true }, styleOverrides: { root: { minHeight: 38 } } },
+    MuiTextField: { defaultProps: { size: "small" } },
+    MuiChip: { styleOverrides: { label: { fontWeight: 700 } } },
+  },
+});
+
+const sections = [
+  { path: "/", label: "Overview", icon: SpaceDashboardOutlined },
+  { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
+  { path: "/traction", label: "Traction", icon: BarChartOutlined },
+  { path: "/connections", label: "Connections", icon: HubOutlined },
+  { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
+  { path: "/billing", label: "Plans & billing", icon: CreditCardOutlined },
+  { path: "/admin", label: "Admin portal", icon: ShieldOutlined },
+];
+
+function navigate(path: string, event?: MouseEvent) {
+  if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)) return;
+  event?.preventDefault();
+  history.pushState(null, "", path);
+  dispatchEvent(new PopStateEvent("popstate"));
+  window.scrollTo(0, 0);
+}
+
+function Brand() {
+  return <a href="/" className="brand" onClick={(e) => navigate("/", e)}><span className="brand-icon"><BoltRounded /></span><span>Social<span className="brand-accent">Promote</span></span></a>;
+}
+
+function LinkButton({ href, children, variant = "outlined" }: { href: string; children: ReactNode; variant?: "contained" | "outlined" }) {
+  return <Button component="a" href={href} onClick={(e) => navigate(href, e)} variant={variant} endIcon={<NorthEastRounded />}>{children}</Button>;
+}
+
+function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile) => void; initialSignup: boolean }) {
+  const [signingUp, setSigningUp] = useState(initialSignup);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const { user } = await api<{ user: Profile }>(`/auth/${signingUp ? "signup" : "login"}`, "POST", Object.fromEntries(data));
+      onLogin(user);
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  return <main className="auth-page">
+    <section className="auth-story">
+      <Brand />
+      <div className="auth-pitch">
+        <span className="kicker"><AutoAwesomeOutlined fontSize="small" /> OPEN BETA</span>
+        <h1>One product.<br />Every channel.</h1>
+        <p>Generate posts written for each social platform, share them with trackable links, and see what actually drives traffic.</p>
+        <div className="auth-platforms">{platformIds.map((id) => <span key={id}>{platforms[id].name}</span>)}</div>
+      </div>
+      <small>SocialPromote · Campaigns and traction in one place</small>
+    </section>
+    <section className="auth-form-wrap">
+      <form className="auth-form" onSubmit={submit}>
+        <span className="eyebrow">{signingUp ? "GET STARTED" : "WELCOME BACK"}</span>
+        <h2>{signingUp ? "Join the free beta" : "Sign in to your workspace"}</h2>
+        <p>{signingUp ? "Start with free credits. No card required." : "Manage your campaigns and see how your posts perform."}</p>
+        <Stack spacing={2}>
+          <TextField label="Email" name="email" type="email" autoComplete="email" required />
+          <TextField label="Password" name="password" type="password" autoComplete={signingUp ? "new-password" : "current-password"} helperText={signingUp ? "At least 12 characters" : undefined} slotProps={{ htmlInput: { minLength: 12, maxLength: 128 } }} required />
+          {error && <Alert severity="error">{error}</Alert>}
+          <Button disabled={busy} variant="contained" type="submit" endIcon={<NorthEastRounded />}>{busy ? "Please wait…" : signingUp ? "Create my account" : "Sign in"}</Button>
+        </Stack>
+        <div className="auth-toggle">{signingUp ? "Already have an account?" : "New to SocialPromote?"} <Button size="small" onClick={() => { setSigningUp(!signingUp); setError(""); }}>{signingUp ? "Sign in" : "Join the beta"}</Button></div>
+      </form>
+    </section>
+  </main>;
+}
+
+function Overview({ user }: { user: Profile }) {
+  return <>
+    <div className="page-heading"><span className="eyebrow">WORKSPACE</span><h1>Overview</h1><p>Turn product ideas into social campaigns and see where they get traction.</p></div>
+    <section className="launch-card">
+      <div><span className="kicker"><AutoAwesomeOutlined fontSize="small" /> CAMPAIGN STUDIO</span><h2>Ready to launch?</h2><p>Create native drafts for 12 social channels, each with its own tracked link. Review the copy before sharing.</p><LinkButton href="/campaigns" variant="contained">Create a campaign</LinkButton></div>
+      <div className="launch-orbit" aria-hidden="true"><CampaignOutlined sx={{ fontSize: 84 }} /></div>
+    </section>
+    <div className="stats-grid">
+      <div className="tile"><BoltRounded className="stat-icon" /><div className="stat-label">Beta credits</div><strong>{user.credits}</strong><small>{user.plan === "beta" ? "1 credit per generation or queued post" : "Paid plans use included monthly allowances"}</small></div>
+      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Campaigns generated" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
+    </div>
+    <section className="panel overview-tract"><div><h2>How are your links doing?</h2><p>Open Traction for clicks, referrers, and the posts bringing in traffic.</p></div><LinkButton href="/traction">See traction</LinkButton></section>
+  </>;
+}
+
+function App() {
+  const [path, setPath] = useState(location.pathname);
+  const [user, setUser] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [authVersion, setAuthVersion] = useState(0);
+  async function refresh() {
+    const result = await api<{ user: Profile }>("/auth/me");
+    setUser(result.user);
+  }
+  useEffect(() => {
+    const route = () => { setPath(location.pathname); setMenu(false); };
+    window.addEventListener("popstate", route);
+    return () => window.removeEventListener("popstate", route);
+  }, []);
+  useEffect(() => {
+    let active = true;
+    api<{ user: Profile }>("/auth/me").then((data) => { if (active) setUser(data.user); }).catch((error) => {
+      if (active && (!(error instanceof ApiError) || error.status !== 401)) setError(message(error));
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [authVersion]);
+  async function logout() {
+    try { await api("/auth/logout", "POST"); setUser(null); navigate("/"); }
+    catch (error) { setError(message(error)); }
+  }
+  if (loading) return <div className="full-spinner"><CircularProgress aria-label="Checking session" /></div>;
+  if (!user && error) return <div className="full-spinner"><Alert severity="error" action={<Button onClick={() => { setError(""); setLoading(true); setAuthVersion((n) => n + 1); }}>Retry</Button>}>{error}</Alert></div>;
+  if (!user && path === "/") return <Landing brand={<Brand />} />;
+  if (!user) return <Auth initialSignup={path === "/signup"} onLogin={(profile) => {
+    setUser(profile);
+    const plan = new URLSearchParams(location.search).get("plan");
+    if (path === "/signup" || path === "/login") navigate(plan && plan !== "beta" && Object.hasOwn(plans, plan) ? `/billing?plan=${plan}` : "/");
+  }} />;
+  const section = sections.find((item) => item.path === path);
+  return <div className="workspace">
+    {menu && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
+    <aside className={`sidebar ${menu ? "open" : ""}`}>
+      <Brand />
+      <div className="sidebar-mid"><span className="eyebrow">WORKSPACE</span>
+        <nav aria-label="Workspace">{sections.filter((item) => item.path !== "/admin" || user.admin).map((item) => <a key={item.path} href={item.path} aria-current={path === item.path ? "page" : undefined} onClick={(e) => navigate(item.path, e)}><item.icon fontSize="small" />{item.label}</a>)}</nav>
+      </div>
+      <div className="side-credit"><span><BoltRounded fontSize="small" /> {plans[user.plan].name}</span><strong>{user.credits} beta credits</strong><a href="/billing" onClick={(e) => navigate("/billing", e)}>View plans <NorthEastRounded fontSize="inherit" /></a></div>
+    </aside>
+    <div className="main-wrap">
+      <header className="topbar">
+        <div className="crumb"><IconButton className="nav-toggle" aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || "Not found"}</strong></div>
+        <div className="account"><Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label="Sign out" onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton></div>
+      </header>
+      <Box component="main" className="content">
+        {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
+        {path === "/" || path === "/signup" || path === "/login" ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/queue" ? <Queue /> :
+          path === "/billing" ? <Billing user={user} /> : path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
+          <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}
+      </Box>
+    </div>
+  </div>;
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><ThemeProvider theme={theme}><CssBaseline /><App /></ThemeProvider></StrictMode>);

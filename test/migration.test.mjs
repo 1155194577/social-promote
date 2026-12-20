@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+
+const migration = readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8");
+function setup(credits = 2) {
+  const db = new DatabaseSync(":memory:");
+  db.exec(migration);
+  db.prepare("INSERT INTO users (id, email, password, credits) VALUES ('user', 'user@example.com', 'hash', ?)").run(credits);
+  const ledger = db.prepare("INSERT INTO usage (id, user_id, kind, month, quota, credit_delta) VALUES (?, 'user', ?, ?, ?, ?)");
+  const credit = () => db.prepare("SELECT credits FROM users WHERE id = 'user'").get().credits;
+  return { db, ledger, credit };
+}
+
+test("beta defaults to 50 signup credits and a grant updates the balance", () => {
+  const { db, ledger, credit } = setup(0);
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").get().value, 50);
+  ledger.run("grant", "grant", "2025-12", null, 50);
+  assert.equal(credit(), 50);
+  db.close();
+});
+
+test("campaigns and publishes share credits but not monthly quotas", () => {
+  const { db, ledger, credit } = setup();
+  ledger.run("generate", "generation", "2025-12", 1, -1);
+  assert.throws(() => ledger.run("again", "generation", "2025-12", 1, -1), /quota_exhausted/);
+  ledger.run("publish", "publishing", "2025-12", 1, -1);
+  assert.equal(credit(), 0);
+  assert.throws(() => ledger.run("publish-new-month", "publishing", "2026-01", 1, -1), /credits_exhausted/);
+  assert.throws(() => ledger.run("subtract", "adjustment", "2026-01", null, -1), /credits_exhausted/);
+  ledger.run("paid", "generation", "2026-01", 1, 0);
+  assert.equal(credit(), 0);
+  db.close();
+});
+
+test("discarded generations refund the credit and free monthly quota", () => {
+  const { db, ledger, credit } = setup(1);
+  ledger.run("failed", "generation", "2025-12", 1, -1);
+  db.prepare("DELETE FROM usage WHERE id = 'failed'").run();
+  assert.equal(credit(), 1);
+  ledger.run("retry", "generation", "2025-12", 1, -1);
+  assert.equal(credit(), 0);
+  db.close();
+});

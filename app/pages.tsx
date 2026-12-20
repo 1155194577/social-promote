@@ -1,0 +1,319 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from "@mui/material";
+import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
+import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
+import LinkOutlined from "@mui/icons-material/LinkOutlined";
+import RefreshRounded from "@mui/icons-material/RefreshRounded";
+import SendOutlined from "@mui/icons-material/SendOutlined";
+import { plans, platformIds, platforms, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { api, message, type Account, type Analytics, type Job, type Profile } from "./api";
+
+export function Heading({ label, title, children }: { label: string; title: string; children: ReactNode }) {
+  return <div className="page-heading"><span className="eyebrow">{label}</span><h1>{title}</h1><p>{children}</p></div>;
+}
+
+function useLoad<T>(path: string, interval?: number) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState("");
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const get = () => api<T>(path).then((data) => { if (active) { setData(data); setError(""); } }).catch((error) => { if (active) setError(message(error)); });
+    void get();
+    const timer = interval ? setInterval(get, interval) : undefined;
+    return () => { active = false; clearInterval(timer); };
+  }, [path, version, interval]);
+  return { data, error, refresh: () => setVersion((n) => n + 1) };
+}
+const loading = <CircularProgress size={22} aria-label="Loading" />;
+const nfmt = (n: number) => n.toLocaleString();
+const time = (value: number) => new Date(value * 1000).toLocaleString();
+
+export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
+  const list = useLoad<{ campaigns: Campaign[] }>("/campaigns");
+  const accounts = useLoad<{ platforms: Account[] }>("/social");
+  const [recent, setRecent] = useState<Campaign>();
+  const [selection, setSelection] = useState("");
+  const [channel, setChannel] = useState<Draft["platform"]>("x");
+  const [publish, setPublish] = useState<Draft>();
+  const [date, setDate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const campaigns = [...(recent ? [recent] : []), ...(list.data?.campaigns.filter((c) => c.id !== recent?.id) ?? [])];
+  const current = campaigns.find((c) => c.id === selection) ?? campaigns[0];
+  const post = current?.posts.find((p) => p.platform === channel);
+  const account = accounts.data?.platforms.find((a) => a.platform === channel);
+  async function generate(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", Object.fromEntries(new FormData(e.currentTarget)));
+      setRecent(campaign); setSelection(campaign.id); setChannel("x"); list.refresh();
+      setNotice("Campaign ready. Review each draft before sharing.");
+      await refresh();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  async function copy(text: string, label: string) {
+    try { await navigator.clipboard.writeText(text); setNotice(label); setError(""); }
+    catch { setError("Your browser blocked clipboard access. Select and copy the draft instead."); }
+  }
+  async function queue(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!publish) return;
+    setBusy(true);
+    try {
+      await api("/social/queue", "POST", { postId: publish.id, ...(date ? { scheduledAt: new Date(date).toISOString() } : {}) });
+      setNotice("Added to the publishing queue."); setError(""); setPublish(undefined); setDate("");
+      await refresh();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <Heading label="CAMPAIGN STUDIO" title="Campaigns">Give the AI your product details and get a native draft for each social channel.</Heading>
+    {(error || list.error || accounts.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error}</Alert>}
+    {notice && <Alert sx={{ mb: 2 }} onClose={() => setNotice("")} severity="success">{notice}</Alert>}
+    <div className="layout-2 studio">
+      <form className="panel" onSubmit={generate}>
+        <div className="section-head"><h2>New campaign</h2><Chip size="small" label={user.plan === "beta" ? "1 beta credit" : "1 generation"} /></div>
+        <Stack spacing={2}>
+          <TextField label="Product name" name="title" placeholder="e.g. Northstar Notes" slotProps={{ htmlInput: { maxLength: 100 } }} />
+          <TextField label="Product URL" name="url" type="url" placeholder="https://example.com/product" required slotProps={{ htmlInput: { maxLength: 2048 } }} />
+          <TextField label="Product description" name="description" multiline minRows={4} placeholder="Who is it for? What problem does it solve?" slotProps={{ htmlInput: { maxLength: 2400 } }} />
+          <div className="form-note">The URL is the destination for your tracked links. Add a description for more specific copy.</div>
+          <Button type="submit" variant="contained" disabled={busy} startIcon={busy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>{busy ? "Working…" : "Generate 12 drafts"}</Button>
+        </Stack>
+      </form>
+      <section className="panel" aria-label="Campaign drafts">
+        <div className="section-head"><h2>Drafts</h2>{current && <Chip size="small" label={`${current.posts.length} channels`} />}</div>
+        {!current ? (list.data ? <p>Your drafts will appear here after you generate a campaign.</p> : loading) :
+          <Stack spacing={1.5}>
+            <TextField label="Campaign" select value={current.id} onChange={(e) => setSelection(e.target.value)}>{campaigns.map((c) => <MenuItem value={c.id} key={c.id}>{c.title}</MenuItem>)}</TextField>
+            <TextField label="Channel" select value={channel} onChange={(e) => setChannel(e.target.value as Draft["platform"])}>{current.posts.map((post) => <MenuItem value={post.platform} key={post.id}>{platforms[post.platform].name}</MenuItem>)}</TextField>
+            {post && <>
+              <div className="copy-preview">{post.copy}</div>
+              <Stack direction="row" gap={1} flexWrap="wrap">
+                <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(post.copy, "Copy pack copied.")}>Copy pack</Button>
+                <Button variant="outlined" startIcon={<LinkOutlined />} onClick={() => copy(post.trackedUrl, "Tracked link copied.")}>Copy link</Button>
+                {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => { setError(""); setPublish(post); }}>Publish / schedule</Button>}
+              </Stack>
+              {(!account?.supported || !account.connected) && <div className="form-note">{account?.supported ? "Connect your account to publish or schedule from this workspace." : "Copy pack available · publish manually on this channel."}</div>}
+            </>}
+          </Stack>}
+      </section>
+    </div>
+    <Dialog open={Boolean(publish)} onClose={() => !busy && setPublish(undefined)} fullWidth maxWidth="xs">
+      <form onSubmit={queue}>
+        <DialogTitle>Publish to {publish && platforms[publish.platform].name}</DialogTitle>
+        <DialogContent><Stack pt={1} spacing={2}><TextField label="Schedule for (local time)" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Leave empty to publish now." />{error && <Alert severity="error">{error}</Alert>}</Stack></DialogContent>
+        <DialogActions><Button disabled={busy} onClick={() => setPublish(undefined)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">{date ? "Schedule post" : "Publish now"}</Button></DialogActions>
+      </form>
+    </Dialog>
+  </>;
+}
+
+export function Traction() {
+  const { data, error, refresh } = useLoad<Analytics>("/traction", 12000);
+  const dates = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10));
+  const counts = dates.map((day) => data?.timeline.find(({ date }) => date === day)?.clicks ?? 0);
+  const max = Math.max(...counts, 1);
+  return <>
+    <Heading label="ANALYTICS" title="Traction">See which platforms and posts drive clicks to your product.</Heading>
+    {error && <Alert severity="error">{error}</Alert>}
+    {!data ? (!error && loading) : <>
+      <div className="stats-grid">
+        <div className="tile"><div className="stat-label">Tracked clicks</div><strong>{nfmt(data.clicks)}</strong><small>All-time link visits</small></div>
+        <div className="tile"><div className="stat-label">Campaigns</div><strong>{nfmt(data.campaigns)}</strong><small>Draft sets generated</small></div>
+        <div className="tile"><div className="stat-label">Active channels</div><strong>{data.platforms.length}</strong><small>With at least one click</small></div>
+      </div>
+      <div className="rail">
+        <section className="panel"><div className="section-head"><div><h2>Clicks over time</h2><p>Last 14 days · UTC · refreshes automatically</p></div><Button onClick={refresh} startIcon={<RefreshRounded />}>Refresh</Button></div>
+          <div className="trend">{dates.map((day, i) => <div className="trend-cell" key={day} title={`${day}: ${counts[i]} clicks`}><div className="trend-bar" style={{ height: Math.max(2, counts[i] / max * 132) }} /><small>{day.slice(8)}</small></div>)}</div>
+        </section>
+        <div className="layout-2">
+          <List title="Clicks by platform" empty="No platform clicks yet." items={data.platforms.map((row) => [row.platform, platforms[row.platform].name, row.clicks])} />
+          <List title="Referrers" empty="Referrers will appear after your links get clicks." items={data.referrers.map((row) => [row.referrer, row.referrer, row.clicks])} />
+        </div>
+        <List title="Top posts" empty="Share a tracked link from your first campaign to see results here." items={data.posts.map((row) => [row.id, <><span>{row.title}: {row.hook}</span><div className="list-secondary">{platforms[row.platform].name}</div></>, row.clicks])} />
+      </div>
+    </>}
+  </>;
+}
+
+function List({ title, empty, items }: { title: string; empty: string; items: [string, ReactNode, ReactNode][] }) {
+  return <section className="panel"><div className="section-head"><h2>{title}</h2></div>{items.length ? <ul className="plain-list">{items.map(([key, left, right]) => <li key={key}><span className="list-primary wrap-any">{left}</span><strong>{right}</strong></li>)}</ul> : <p>{empty}</p>}</section>;
+}
+
+export function Connections() {
+  const result = useLoad<{ platforms: Account[] }>("/social");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const outcome = new URLSearchParams(location.search).get("oauth");
+  async function change(account: Account, remove = false) {
+    setBusy(account.platform); setError("");
+    try {
+      if (remove) { await api(`/social/${account.platform}/connection`, "DELETE"); result.refresh(); }
+      else window.location.assign((await api<{ url: string }>(`/social/${account.platform}/connect`, "POST")).url);
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(""); }
+  }
+  return <>
+    <Heading label="PUBLISHING" title="Connections">Connect an enabled account, or use copy packs to post manually.</Heading>
+    {(error || result.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error}</Alert>}
+    {outcome === "connected" && <Alert sx={{ mb: 2 }} severity="success">Account connected.</Alert>}
+    {outcome === "failed" && <Alert sx={{ mb: 2 }} severity="error">Connection could not be completed. Try again from this page.</Alert>}
+    {!result.data ? (!result.error && loading) : <div className="channel-grid">{result.data.platforms.map((account) => <section className="panel" key={account.platform}>
+      <div className="section-head"><h3>{platforms[account.platform].name}</h3><Chip size="small" label={!account.supported ? "Copy pack" : account.connected ? "Connected" : "Available"} color={account.supported && account.connected ? "success" : "default"} /></div>
+      {account.supported ? <Stack direction="row" flexWrap="wrap" gap={1}>
+        <Button disabled={Boolean(busy)} onClick={() => change(account)} variant="outlined">{account.connected ? "Reconnect" : "Connect account"}</Button>
+        {account.connected && <Button disabled={Boolean(busy)} color="error" onClick={() => change(account, true)}>Disconnect</Button>}
+      </Stack> : <p>Copy a ready-to-share draft from Campaigns.</p>}
+    </section>)}</div>}
+  </>;
+}
+
+export function Queue() {
+  const result = useLoad<{ queue: Job[] }>("/social/queue", 12000);
+  const [error, setError] = useState("");
+  async function cancel(id: string) {
+    try { await api(`/social/queue/${id}`, "DELETE"); setError(""); result.refresh(); }
+    catch (error) { setError(message(error)); }
+  }
+  return <>
+    <Heading label="PUBLISHING" title="Publishing queue">Track scheduled posts and delivery status for connected accounts.</Heading>
+    {(error || result.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error}</Alert>}
+    {!result.data ? (!result.error && loading) : <List title="Publishing activity" empty="No posts queued. Open a campaign draft for a connected channel to publish or schedule it." items={result.data.queue.map((job) => [job.id, <>
+      <div>{job.title}: {job.hook}</div><div className="list-secondary">{platforms[job.platform].name} · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
+    </>, <Stack direction="row" alignItems="center" gap={1}><Chip size="small" label={job.status} />{job.status === "queued" && <Button size="small" onClick={() => cancel(job.id)}>Cancel</Button>}</Stack>])} />}
+  </>;
+}
+
+export function PlanCards({ cta, current }: { cta: (plan: Plan) => ReactNode; current?: Plan }) {
+  return <div className="plans">{(Object.entries(plans) as [Plan, (typeof plans)[Plan]][]).map(([id, plan]) => <section className={`panel ${current === id ? "plan-active" : ""}`} key={id}>
+    <Stack spacing={1.25}><h3>{plan.name}</h3><p>{id === "beta" ? "Free to join" : "Monthly subscription"}</p><ul className="plain-list"><li><span>{nfmt(plan.generation)} campaigns / month</span></li><li><span>{nfmt(plan.publishing)} queued posts / month</span></li></ul>{cta(id)}</Stack>
+  </section>)}</div>;
+}
+
+export function Billing({ user }: { user: Profile }) {
+  const result = useLoad<{ mode: string; available: Plan[] }>("/billing");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  async function start(plan?: Plan) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const data = await api<{ url?: string; message?: string }>(`/billing/${plan ? "checkout" : "portal"}`, "POST", plan ? { plan } : undefined);
+      if (data.url) window.location.assign(data.url);
+      else setNotice(data.message ?? "Stripe is not available.");
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  const returned = new URLSearchParams(location.search).get("checkout") === "complete";
+  const selected = new URLSearchParams(location.search).get("plan");
+  return <>
+    <Heading label="ACCOUNT" title="Plans & billing">Compare monthly generation and publishing limits. Manage your subscription in Stripe.</Heading>
+    <Stack mb={2} spacing={1}>
+      {returned && <Alert severity="info">Checkout completed. Your plan updates after Stripe confirms the subscription.</Alert>}
+      {result.data?.mode === "demo" && <Alert severity="info">Billing is in demo mode. No payment will be taken.</Alert>}
+      {(result.error || error) && <Alert severity="error">{result.error || error}</Alert>}
+      {notice && <Alert severity="info">{notice}</Alert>}
+      <div><Button variant="outlined" disabled={busy} onClick={() => start()}>Open billing portal</Button></div>
+    </Stack>
+    <PlanCards current={user.plan} cta={(plan) => plan === user.plan ? <Chip label="Current plan" size="small" /> : plan === "beta" ? <p>Beta credit balance applies.</p> :
+      <Button variant={selected && selected !== plan ? "outlined" : "contained"} disabled={busy} onClick={() => start(plan)}>{result.data?.available.includes(plan) ? "Continue to Stripe" : "Try checkout"}</Button>} />
+  </>;
+}
+
+type AdminRow = { id: string; email: string; plan: Plan; plan_override: Plan | null; credits: number; generation_limit: number | null; publishing_limit: number | null; created_at: string };
+type AdminStats = Analytics & { users: number; usage: { kind: string; count: number; creditDelta: number }[]; queue: { status: string; count: number }[] };
+
+export function Admin() {
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState<number>();
+  const [editing, setEditing] = useState<AdminRow>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const people = useLoad<{ users: AdminRow[]; next: number | null }>(`/admin/users?${new URLSearchParams({ q: query, before: cursor?.toString() ?? "" })}`);
+  const settings = useLoad<{ betaCredits: number }>("/admin/settings");
+  const stats = useLoad<AdminStats>("/admin/stats", 15000);
+  const billing = useLoad<{ mode: string }>("/billing");
+  async function save(e: FormEvent<HTMLFormElement>, kind: "user" | "settings" | "demo") {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const limit = (name: string) => form.get(name) === "" ? null : Number(form.get(name));
+    setError(""); setNotice(""); setBusy(true);
+    try {
+      if (kind === "user" && editing) {
+        await api(`/admin/users/${editing.id}`, "PATCH", {
+          creditDelta: Number(form.get("creditDelta")), planOverride: form.get("planOverride") || null,
+          generation_limit: limit("generation_limit"), publishing_limit: limit("publishing_limit"),
+        });
+        setEditing(undefined); people.refresh();
+      } else if (kind === "settings") {
+        await api("/admin/settings", "PATCH", { betaCredits: Number(form.get("betaCredits")) }); settings.refresh();
+      } else if (kind === "demo") {
+        await api("/admin/demo-plan", "POST", Object.fromEntries(form)); people.refresh();
+      }
+      setNotice("Changes saved."); stats.refresh();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  const overview = stats.data;
+  return <>
+    <Heading label="ADMINISTRATION" title="Admin portal">Manage beta access, plan overrides, quotas, and platform-wide activity.</Heading>
+    {notice && <Alert sx={{ mb: 2 }} severity="success">{notice}</Alert>}
+    {(error || people.error || settings.error || stats.error) && <Alert sx={{ mb: 2 }} severity="error">{error || people.error || settings.error || stats.error}</Alert>}
+    {overview && <div className="stats-grid">{[["Registered users", overview.users], ["Campaigns generated", overview.campaigns], ["Tracked clicks", overview.clicks]].map(([label, value]) => <div className="tile" key={label}><span className="stat-label">{label}</span><strong>{value.toLocaleString()}</strong></div>)}</div>}
+    <div className="layout-2">
+      <div className="rail">
+        <section className="panel">
+          <div className="section-head"><h2>Users</h2></div>
+          <Stack component="form" direction="row" gap={1} mb={1.5} onSubmit={(e) => { e.preventDefault(); setCursor(undefined); setQuery(search); }}>
+            <TextField label="Find by email" value={search} fullWidth onChange={(e) => setSearch(e.target.value)} /><Button type="submit">Search</Button>
+          </Stack>
+          {!people.data ? (!people.error && loading) : <ul className="plain-list">{people.data.users.map((row) => <li key={row.id}><div className="wrap-any"><div className="list-primary">{row.email}</div><div className="list-secondary">{plans[row.plan_override ?? row.plan].name} · {row.credits} credits</div></div><Button onClick={() => { setError(""); setEditing(row); }} size="small" variant="outlined">Edit</Button></li>)}</ul>}
+          {people.data?.users.length === 0 && <p>No matching users.</p>}
+          {cursor && <Button onClick={() => setCursor(undefined)}>First page</Button>}
+          {people.data?.next != null && <Button onClick={() => setCursor(people.data!.next!)}>Next page</Button>}
+        </section>
+        {overview && <List title="Publishing activity" empty="No posts queued." items={overview.queue.map((row) => [row.status, row.status, row.count])} />}
+      </div>
+      <div className="rail">
+        <section className="panel"><div className="section-head"><h2>Beta settings</h2></div>
+          {settings.data && <Stack key={settings.data.betaCredits} component="form" direction="row" gap={1} onSubmit={(e) => save(e, "settings")}>
+            <TextField type="number" label="Credits on signup" name="betaCredits" defaultValue={settings.data.betaCredits} fullWidth required slotProps={{ htmlInput: { min: 0, max: 100000 } }} /><Button disabled={busy} type="submit" variant="contained">Save</Button>
+          </Stack>}
+          <p style={{ marginTop: 10 }}>Changes apply to new signups only.</p>
+        </section>
+        {billing.data?.mode === "demo" && <section className="panel"><div className="section-head"><h2>Simulate billing plan</h2></div>
+          <Stack component="form" spacing={1.5} onSubmit={(e) => save(e, "demo")}>
+            <TextField label="User email" name="email" type="email" required />
+            <TextField label="Demo plan" name="plan" select defaultValue="starter">{Object.entries(plans).map(([id, plan]) => <MenuItem key={id} value={id}>{plan.name}</MenuItem>)}</TextField>
+            <Button disabled={busy} type="submit" variant="outlined">Simulate plan change</Button>
+          </Stack>
+        </section>}
+        {overview && <>
+          <List title="Usage this month" empty="No usage yet." items={overview.usage.map((row) => [row.kind, row.kind, row.count])} />
+          <List title="Platform-wide clicks" empty="No tracked clicks yet." items={overview.platforms.map((row) => [row.platform, platforms[row.platform]?.name ?? row.platform, row.clicks])} />
+        </>}
+      </div>
+    </div>
+    <Dialog fullWidth maxWidth="xs" open={Boolean(editing)} onClose={() => !busy && setEditing(undefined)}>
+      {editing && <form key={editing.id} onSubmit={(e) => save(e, "user")}>
+        <DialogTitle>Edit user</DialogTitle>
+        <DialogContent><Stack pt={1} spacing={2}>
+          <p className="wrap-any">{editing.email}</p>
+          <TextField type="number" label="Add or subtract credits" name="creditDelta" defaultValue={0} required />
+          <TextField label="Plan override" name="planOverride" defaultValue={editing.plan_override ?? ""} select><MenuItem value="">Use billing plan</MenuItem>{Object.entries(plans).map(([id, plan]) => <MenuItem value={id} key={id}>{plan.name}</MenuItem>)}</TextField>
+          <TextField label="Generation quota" name="generation_limit" type="number" defaultValue={editing.generation_limit ?? ""} helperText="Blank uses plan default" slotProps={{ htmlInput: { min: 0, max: 100000 } }} />
+          <TextField label="Publishing quota" name="publishing_limit" type="number" defaultValue={editing.publishing_limit ?? ""} helperText="Blank uses plan default" slotProps={{ htmlInput: { min: 0, max: 100000 } }} />
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack></DialogContent>
+        <DialogActions><Button disabled={busy} onClick={() => setEditing(undefined)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">Save</Button></DialogActions>
+      </form>}
+    </Dialog>
+  </>;
+}
