@@ -101,7 +101,7 @@ test("resyncing a provider comment preserves the support ticket and its triage",
     INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code');
     INSERT INTO publications (id, post_id, variant) VALUES ('p', 'post', 'A');
     INSERT INTO engagement_comments (publication_id,id,author,body,source) VALUES ('p','comment','Pat','Hello','api');`);
-  db.exec(readFileSync(new URL("../migrations/0008_support_desk.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../migrations/0010_support_desk.sql", import.meta.url), "utf8"));
   db.exec(`UPDATE support_tickets SET status = 'escalated', draft = 'A reply';
     DELETE FROM engagement_comments WHERE publication_id = 'p';
     INSERT OR REPLACE INTO engagement_comments (publication_id,id,author,body,source) VALUES ('p','comment','Pat','Hello','api');`);
@@ -116,7 +116,7 @@ test("resyncing a provider comment preserves the support ticket and its triage",
 test("workspace X replies remain in engagement but do not create support tickets", () => {
   const { db } = setup();
   db.exec(readFileSync(new URL("../migrations/0005_traction.sql", import.meta.url), "utf8"));
-  db.exec(readFileSync(new URL("../migrations/0008_support_desk.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../migrations/0010_support_desk.sql", import.meta.url), "utf8"));
   db.exec(`INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('campaign','user','Product','https://example.com','');
     INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code');
     INSERT INTO publications (id, post_id, variant, oauth_account) VALUES ('p', 'post', 'A', '456');

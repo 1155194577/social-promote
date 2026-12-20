@@ -44,6 +44,24 @@ export type AnalyticsAccounts = { enabled: boolean; platforms: Platform[]; conne
 export interface Account { platform: Platform; connected: boolean; supported: boolean; expiresAt?: number }
 export interface Job { id: string; platform: Platform; variant: Variant; status: string; title: string; hook: string; scheduled_at: number; error: string | null }
 
+export type CrmStage = "new" | "contacted" | "qualified" | "won" | "lost";
+export type CrmItem = {
+  id: string; lead_id: string; title: string; stage: CrmStage; value_cents: number; currency: string;
+  name: string; email: string; company: string; lead_notes: string; campaign_title: string | null;
+  platform: string | null; variant: Variant | null; country: string | null; post_hook: string | null; post_code: string | null;
+  source: "form" | "webhook" | "manual";
+};
+export type CrmMoney = { currency: string; openPipelineCents: number; wonRevenueCents: number };
+type CrmBreakdown = { key: string; label: string; leads: number; byCurrency: CrmMoney[] };
+export type CrmPipeline = {
+  items: CrmItem[];
+  campaigns: { id: string; title: string }[];
+  summary: {
+    totalLeads: number; totalDeals: number; winRate: number; byStage: Record<CrmStage, number>; byCurrency: CrmMoney[];
+    byPlatform: CrmBreakdown[]; byPost: CrmBreakdown[]; byCountry: CrmBreakdown[];
+  };
+};
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }

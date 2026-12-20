@@ -22,7 +22,7 @@ const suite = [
   ["HyperFrames promo videos", "Generate a timed 15-second HyperFrames storyboard with an AI agent, or export a shareable promo video from the 3D Turntable Studio."],
   ["External AI agent MCP", "Connect Claude Code, Cursor, Codex, or OpenCode to create campaigns, draft content, schedule posts, or pull metrics."],
   ["Country & platform analytics", "See where clicks and conversions come from, track published engagement and comments, and compare two drafts with A/B testing."],
-  ["Built-in Leads / CRM", "Coming soon: follow leads from campaign interest through a revenue pipeline without leaving the workspace."],
+  ["Built-in Leads / CRM", "Capture leads and follow them from campaign interest through a revenue pipeline without leaving the workspace."],
   ["Unified AI comment & customer service desk", "Triage synced comments, logged DMs, and embeddable support tickets. Draft FAQ-grounded replies and hand off to a human."],
   ["Smart best-time auto-reposting", "Give proven winners a fresh AI hook. Repost based on clicks, engagement, or conversions during recommended windows for connected accounts."],
 ];

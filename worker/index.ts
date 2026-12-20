@@ -14,6 +14,7 @@ import { engagement, runEngagement } from "./engagement";
 import { experiments } from "./experiments";
 import { publicSupport, publicSupportPath, support } from "./support";
 import { evergreen, runEvergreen } from "./evergreen";
+import { crm, publicLeads } from "./crm";
 
 const app = new Hono<App>();
 app.onError((error, c) => {
@@ -27,7 +28,8 @@ app.use("/api/*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   const bearerEndpoint = c.req.path === "/api/v1" || c.req.path.startsWith("/api/v1/");
   const supportSubmission = ["POST", "OPTIONS"].includes(c.req.method) && publicSupportPath.test(c.req.path);
-  if (!bearerEndpoint && !supportSubmission && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
+  const captureEndpoint = c.req.path.startsWith("/api/public/leads/");
+  if (!bearerEndpoint && !supportSubmission && !captureEndpoint && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
     throw new HttpError(403, "This request must come from this portal.");
   }
   await next();
@@ -38,7 +40,8 @@ app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
 app.route("/api/studio/shared", sharedStudio);
 app.route("/api/public/support", publicSupport);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen"]) {
+app.route("/api/public/leads", publicLeads);
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -51,6 +54,7 @@ app.route("/api/engagement", engagement);
 app.route("/api/experiments", experiments);
 app.route("/api/support", support);
 app.route("/api/evergreen", evergreen);
+app.route("/api/crm", crm);
 app.route("/api/social", social);
 app.route("/api/billing", billing);
 app.route("/api/admin", admin);
