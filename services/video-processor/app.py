@@ -176,15 +176,20 @@ async def run_tool(tool, *args, cwd, capture=False, timeout=600):
     return stdout
 
 
-def positive_number(value, default=0):
+def finite_number(value, default=0):
     try:
         number = float(Fraction(str(value)))
-        return number if math.isfinite(number) and number > 0 else default
+        return number if math.isfinite(number) else default
     except (ValueError, ZeroDivisionError, OverflowError):
         return default
 
 
-async def probe_media(path):
+def positive_number(value, default=0):
+    number = finite_number(value)
+    return number if number > 0 else default
+
+
+async def probe_media(path, *, audio_timing=False):
     try:
         output = await run_tool("ffprobe", "-v", "quiet", "-print_format", "json",
                                 "-show_format", "-show_streams", *media_input, path,
@@ -197,6 +202,7 @@ async def probe_media(path):
                   and not s.get("disposition", {}).get("attached_pic")), {})
     audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
     container = data.get("format", {})
+    start = finite_number(container.get("start_time"))
     return {
         "valid": bool(video or audio),
         "duration": positive_number(container.get("duration"),
@@ -210,6 +216,8 @@ async def probe_media(path):
         "hasAudio": bool(audio),
         "sizeBytes": path.stat().st_size,
         "formatName": container.get("format_name"),
+        **({"audioOffset": finite_number(audio.get("start_time"), start)
+            - finite_number(video.get("start_time"), start)} if audio_timing else {}),
     }
 
 
@@ -220,12 +228,17 @@ def timestamp(seconds, separator):
     return f"{hours:02}:{minutes:02}:{seconds:02}{separator}{milliseconds:03}"
 
 
-def transcribe(wav, model_name, language):
+def transcribe(wav, model_name, language, offset):
     from faster_whisper import WhisperModel
 
     model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=2)
     segments, info = model.transcribe(str(wav), language=language or None)
-    captions = [{"start": s.start, "end": s.end, "text": s.text.strip()} for s in segments if s.text.strip()]
+    captions = []
+    for segment in segments:
+        start, end = max(0, segment.start + offset), segment.end + offset
+        text = segment.text.strip()
+        if text and end > start:
+            captions.append({"start": start, "end": end, "text": text})
 
     def cues(separator, numbered):
         return "".join(
@@ -236,7 +249,7 @@ def transcribe(wav, model_name, language):
         )
 
     return {
-        "language": info.language, "duration": info.duration,
+        "language": info.language, "duration": max(0, info.duration + offset),
         "text": " ".join(segment["text"] for segment in captions),
         "srt": cues(",", True), "vtt": "WEBVTT\n\n" + cues(".", False), "segments": captions,
     }
@@ -257,13 +270,13 @@ async def captions_for(path, probe, model="tiny", language=""):
         raise HTTPException(503, "faster-whisper is not installed.")
     wav = path.with_name("captions.wav")
     try:
-        await ffmpeg(path, "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+        await ffmpeg(path, "-map", "0:a:0", "-af", "asetpts=PTS-STARTPTS", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                      "-t", max_caption_seconds + 1, wav)
     except MediaCommandFailed as exc:
         raise HTTPException(422, "The audio track could not be decoded.") from exc
     if wav.stat().st_size > max_caption_seconds * 32000 + 1024:
         raise HTTPException(422, "Captioning supports up to 10 minutes of audio.")
-    transcription = asyncio.create_task(asyncio.to_thread(transcribe, wav, model, language))
+    transcription = asyncio.create_task(asyncio.to_thread(transcribe, wav, model, language, probe["audioOffset"]))
     try:
         return await asyncio.shield(transcription)
     except asyncio.CancelledError:
@@ -292,7 +305,7 @@ async def captions(request: Request):
             if language and not re.fullmatch("[a-z]{2,3}", language):
                 raise HTTPException(422, "Use a language code such as en, or omit it for auto-detection.")
             async with job():
-                return await captions_for(source, await probe_media(source), model, language)
+                return await captions_for(source, await probe_media(source, audio_timing=True), model, language)
 
 
 def flag(fields, name):
@@ -322,7 +335,7 @@ async def process_video(source, fields):
     end = seconds(fields, "endSec")
     if end is not None and end <= (start or 0):
         raise HTTPException(422, "endSec must be greater than startSec.")
-    metadata = await probe_media(source)
+    metadata = await probe_media(source, audio_timing=burn)
     if not metadata["hasVideo"]:
         raise HTTPException(422, "A readable video track is required.")
     if start is not None or end is not None:
@@ -338,7 +351,7 @@ async def process_video(source, fields):
         except MediaCommandFailed as exc:
             raise HTTPException(422, "The video could not be trimmed.") from exc
         source = trimmed
-        metadata = await probe_media(source)
+        metadata = await probe_media(source, audio_timing=burn)
         if not metadata["hasVideo"]:
             raise HTTPException(422, "The clip contains no video.")
     if remove_silence:
@@ -358,7 +371,7 @@ async def process_video(source, fields):
         if not edited.is_file():
             raise HTTPException(422, "Silence removal produced no video.")
         source = edited
-        metadata = await probe_media(source)
+        metadata = await probe_media(source, audio_timing=burn)
         if not metadata["hasVideo"]:
             raise HTTPException(422, "Silence removal produced no video.")
 

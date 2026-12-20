@@ -153,6 +153,27 @@ class VideoProcessorTest(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertNotIn("private error", response.text)
 
+    def test_captions_preserve_delayed_audio_timestamps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "delayed.mp4"
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=12",
+                "-itsoffset", "1.25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                "-t", "3", "-c:v", "libx264", "-c:a", "aac", str(path),
+            ], check=True)
+            with patch("faster_whisper.WhisperModel") as model:
+                model.return_value.transcribe.return_value = (
+                    iter([SimpleNamespace(start=0.25, end=0.75, text="Hello")]),
+                    SimpleNamespace(language="en", duration=1.75),
+                )
+                response = self.upload("captions", media=path.read_bytes())
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertAlmostEqual(result["segments"][0]["start"], 1.5, delta=0.05)
+        self.assertAlmostEqual(result["segments"][0]["end"], 2, delta=0.05)
+        self.assertIn("00:00:01,", result["srt"])
+        self.assertIn("00:00:01.", result["vtt"])
+
     def test_process_trims_reframes_burns_and_verifies_mp4(self):
         transcript = {"srt": "1\n00:00:00,000 --> 00:00:01,000\nHello!\n\n"}
         with patch.object(app, "captions_for", AsyncMock(return_value=transcript)) as generate:
