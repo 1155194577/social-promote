@@ -125,9 +125,44 @@ button, input { font: inherit; }
 .landing-footer span { color: #59647b; font-size: 13px; }
 .landing-footer .brand span { font-size: inherit; color: inherit; }
 .landing-footer .brand .brand-icon { color: white; }
+.turntable-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.turntable-sidebar { display: grid; gap: 16px; }
+.turntable-stage .section-head h2, .turntable-assets strong { overflow-wrap: anywhere; }
+.turntable-frame { width: min(100%, var(--frame-width)); aspect-ratio: var(--frame-ratio); margin: 12px auto 0; border-radius: 12px; background: #242032; overflow: hidden; }
+.turntable-frame canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.turntable-frame canvas[hidden] { display: none; }
+.turntable-stage > .form-note { margin-top: 8px; text-align: center; }
+.turntable-controls { display: grid; gap: 12px; min-inline-size: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.turntable-controls:disabled button:not(:disabled) { pointer-events: none; }
+.turntable-inline, .turntable-inline label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.turntable-inline > div { flex: 1; min-width: 100px; }
+.turntable-inline input[type=color] { width: 34px; height: 28px; padding: 2px; border: 1px solid #d9ddec; border-radius: 5px; background: #fff; }
+.turntable-swatch { width: 26px; height: 26px; border: 2px solid #fff; box-shadow: 0 0 0 1px #d9ddec; border-radius: 50%; cursor: pointer; }
+.turntable-swatch[aria-pressed=true] { box-shadow: 0 0 0 2px #5940d2; }
+.turntable-drop { text-align: center; border: 1px dashed #a99ed4; background: #f8f6ff; border-radius: 10px; padding: 8px 12px; }
+.turntable-drop[data-dragging=true] { border-color: #5940d2; background: #ede6ff; }
+.turntable-drop small, .turntable-preset small, .turntable-assets small { display: block; color: #59647b; }
+.turntable-presets, .turntable-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.turntable-preset { padding: 10px; text-align: left; color: inherit; border: 1px solid #e1dced; background: #faf9fe; border-radius: 9px; cursor: pointer; }
+.turntable-preset[aria-pressed=true] { border-color: #5940d2; background: #f1edff; }
+.turntable-preset:disabled, .turntable-swatch:disabled { cursor: default; opacity: .7; }
+.turntable-sliders span, .turntable-inline > div > span:first-child { font-size: 13px; }
+.turntable-video { display: grid; justify-items: start; gap: 8px; margin-top: 16px; }
+.turntable-video video { max-width: 100%; max-height: 540px; border-radius: 10px; background: #242032; }
+.turntable-assets { list-style: none; padding: 0; margin: 0; }
+.turntable-assets > li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 5px 12px; padding: 12px 0; border-top: 1px solid #e1dced; }
+.turntable-campaign { margin-top: 8px; padding-top: 10px; border-top: 1px solid #e1dced; }
+.turntable-share { max-width: min(92vw, 920px); margin: 35px auto; display: grid; justify-items: start; gap: 12px; }
+.turntable-share h1 { overflow-wrap: anywhere; margin: 0; }
+.landing-studio { display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 24px; }
+.landing-studio-art { position: relative; isolation: isolate; min-height: 215px; border-radius: 14px; overflow: hidden; background: radial-gradient(ellipse at 40% 0, #7d62aa, transparent 68%), #252032; }
+.landing-studio-art > div { position: absolute; z-index: 1; width: 96px; height: 96px; top: 26px; left: calc(50% - 48px); border: 9px solid #afb2da; border-radius: 48% 50%; transform: rotate(-22deg) skew(8deg); box-shadow: 9px 12px 0 #161628, inset 0 0 0 12px #111725, inset 0 0 35px #c9a4ff; background: radial-gradient(at 28% 24%, #e2baff, #54317b 42%, #17273e 69%); }
+.landing-studio-art > span { position: absolute; top: 107px; left: 20%; width: 60%; height: 46px; border-radius: 50%; background: linear-gradient(140deg, #b79ae4, #4d386c); box-shadow: 0 15px 0 #514168, 0 26px 20px #161020b0; }
+.landing-studio-art > small { position: absolute; bottom: 12px; left: 14px; color: #ebe0fc; letter-spacing: .16em; font-size: 10px; }
 @media (max-width: 1050px) {
   .plans, .channel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .launch-orbit { opacity: .55; }
+  .turntable-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 790px) {
   .landing-hero { grid-template-columns: minmax(0, 1fr); }
@@ -156,4 +191,5 @@ button, input { font: inherit; }
   .auth-story { min-height: 0; }
   .auth-form-wrap { padding: 34px 20px; }
   .trend-cell small { font-size: 8px; }
+  .landing-studio { grid-template-columns: minmax(0, 1fr); }
 }

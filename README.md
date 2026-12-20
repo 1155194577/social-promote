@@ -87,4 +87,6 @@ Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:adm
 
 Run `npm run typecheck`, `npm run build`, and `npm test` before opening a PR. For API E2E, set `BASE_URL`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run test:e2e` in a beta/demo environment. The script creates test accounts, generates campaigns, changes the beta grant temporarily, and restores the setting. Run it where those temporary changes and test data are acceptable. Never commit credentials or screenshots containing credentials.
 
+With the local worker running and all migrations applied, run `npm run test:studio-e2e` to exercise real WebGL and MediaRecorder in headless Chrome (override the browser with `CHROME_BIN`). It creates a new beta account and campaign, and deletes the recording after testing its share link. Use `BASE_URL` only to point it at an isolated test deployment.
+
 Licensed under the [MIT License](LICENSE).
