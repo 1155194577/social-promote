@@ -59,20 +59,27 @@ engagement.get("/", async (c) => {
   const owner = c.get("user").id;
   const id = c.req.query("publicationId") || "";
   const post = c.req.query("postId") || "";
+  const after = c.req.query("after");
+  const cursor = after?.match(/^(\d{1,12}):([0-9a-f-]{36})$/i);
+  if (after && !cursor) throw new HttpError(400, "Invalid publication page.");
   const filter = " WHERE c.user_id = ? AND (? = '' OR s.id = ?) AND (? = '' OR p.id = ?)";
   const comments = `SELECT m.id, m.parent_id, m.author, m.body, m.created_at, m.source,
     s.id AS publication_id, s.variant, p.platform, c.title FROM engagement_comments m
     JOIN publications s ON s.id = m.publication_id JOIN posts p ON p.id = s.post_id JOIN campaigns c ON c.id = p.campaign_id`;
-  const [totals, publications, feed] = await db.batch([
+  const [totals, publications, feed] = await db.batch<Record<string, unknown>>([
     db.prepare("SELECT SUM(s.likes) AS likes, SUM(s.comments) AS comments, SUM(s.shares) AS shares, SUM(s.views) AS views" + from + filter)
       .bind(owner, id, id, post, post),
     db.prepare(`SELECT s.id, s.post_id, s.variant, s.external_id, s.likes, s.comments, s.shares, s.views,
-      s.source, s.sync_status, s.updated_at, p.platform, c.title, COALESCE(e.hook, p.hook) AS hook${from}
-      LEFT JOIN experiments e ON s.variant = 'B' AND e.post_id = p.id${filter} ORDER BY s.created_at DESC, s.id LIMIT 60`)
-      .bind(owner, id, id, post, post),
+      s.source, s.sync_status, s.updated_at, s.created_at, p.platform, c.title, COALESCE(e.hook, p.hook) AS hook${from}
+      LEFT JOIN experiments e ON s.variant = 'B' AND e.post_id = p.id${filter}
+      ${cursor ? "AND (s.created_at, s.id) < (?, ?)" : ""} ORDER BY s.created_at DESC, s.id DESC LIMIT 61`)
+      .bind(owner, id, id, post, post, ...(cursor ? [Number(cursor[1]), cursor[2]] : [])),
     db.prepare(comments + filter + " ORDER BY m.created_at DESC, m.publication_id, m.id LIMIT 40").bind(owner, id, id, post, post),
   ]);
-  return c.json({ totals: totals.results[0], publications: publications.results, feed: feed.results });
+  const page = publications.results.slice(0, 60);
+  const last = page.at(-1);
+  return c.json({ totals: totals.results[0], publications: page, feed: feed.results,
+    next: last && publications.results.length > page.length ? `${last.created_at}:${last.id}` : null });
 });
 
 engagement.get("/accounts", async (c) => {

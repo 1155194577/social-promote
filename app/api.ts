@@ -33,7 +33,7 @@ export type Publication = Counts & {
   external_id: string | null; source: "manual" | "api" | null; sync_status: string; updated_at: number | null;
 };
 export type Engagement = {
-  totals: Counts; publications: Publication[];
+  totals: Counts; publications: Publication[]; next: string | null;
   feed: { id: string; parent_id: string | null; publication_id: string; variant: Variant; platform: Platform;
     title: string; author: string; body: string; created_at: number; source: "manual" | "api" }[];
 };

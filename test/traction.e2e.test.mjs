@@ -123,6 +123,21 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
   const thread = await json(`/api/engagement?publicationId=${entry.id}`, { cookie: owner }, 200);
   assert.equal(thread.feed.find((item) => item.id === "reply").parent_id, "top");
   assert.deepEqual((await json("/api/engagement", { cookie: other }, 200)).feed, []);
+  await db.batch(Array.from({ length: 60 }, (_, i) =>
+    db.prepare("INSERT INTO publications (id, post_id, variant, created_at) VALUES (?, ?, 'A', unixepoch() + 1)")
+      .bind(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, manual.id)));
+  const firstPage = await json("/api/engagement", { cookie: owner }, 200);
+  assert.equal(firstPage.publications.length, 60);
+  assert.ok(firstPage.publications.every((post) => post.id !== manualEntry.id));
+  const nextPage = await json(`/api/engagement?after=${encodeURIComponent(firstPage.next)}`, { cookie: owner }, 200);
+  assert.equal(nextPage.next, null);
+  assert.equal(nextPage.publications.length, 3);
+  assert.deepEqual(nextPage.totals, firstPage.totals);
+  assert.ok(nextPage.publications.some((post) => post.id === manualEntry.id));
+  await check(`/api/engagement/${manualEntry.id}`, { cookie: owner, method: "PATCH", data: { likes: 4 } }, 200);
+  const olderFeed = await json(`/api/engagement?publicationId=${manualEntry.id}`, { cookie: owner }, 200);
+  assert.equal(olderFeed.publications[0].likes, 4);
+  assert.equal(olderFeed.feed[0].body, "Manual note");
 
   const comparison = await json(`/api/experiments/${x.id}`, { cookie: owner }, 200);
   assert.deepEqual([comparison.a.clicks, comparison.a.visitors, comparison.a.converted], [2, 1, 1]);

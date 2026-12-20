@@ -276,7 +276,9 @@ const syncLabel: Record<string, string> = {
   unavailable: "Provider unavailable, expired token, or missing permissions", synced: "Synced metrics and comments", metrics_only: "Synced available metrics; comments unavailable",
 };
 function EngagementDashboard() {
-  const { data, error, refresh } = useLoad<Engagement>("/engagement", 25000);
+  const [pages, setPages] = useState<string[]>([]);
+  const after = pages.at(-1);
+  const { data, error, refresh } = useLoad<Engagement>(after ? `/engagement?after=${encodeURIComponent(after)}` : "/engagement", 25000);
   const [editing, setEditing] = useState<Publication>();
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("");
@@ -306,6 +308,10 @@ function EngagementDashboard() {
           {post.external_id && <Button size="small" disabled={Boolean(busy)} onClick={() => sync(post.id)}>Sync</Button>}
         </Stack>
       </li>)}</ul>
+      {(after || data.next) && <Stack direction="row" mt={1} gap={1} aria-label="Published posts pagination">
+        {after && <Button onClick={() => { setSelected(""); setPages((current) => current.slice(0, -1)); }}>Newer posts</Button>}
+        {data.next && <Button disabled={pages.includes(data.next)} onClick={() => { setSelected(""); setPages((current) => [...current, data.next!]); }}>Older posts</Button>}
+      </Stack>}
       <div className="section-head"><h3>Recent comments</h3></div>
       {data.publications.length > 0 && <TextField label="Comments for" select size="small" value={selected} onChange={(e) => setSelected(e.target.value)} sx={{ minWidth: 180 }}>
         <MenuItem value="">All published posts</MenuItem>
