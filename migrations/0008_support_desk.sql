@@ -45,6 +45,9 @@ CREATE TRIGGER support_import_comment AFTER INSERT ON engagement_comments BEGIN
         WHERE a.user_id = c.user_id AND a.platform = 'x' AND a.account_id = NEW.author_id)
     ))
     AND NOT EXISTS (SELECT 1 FROM support_tickets t WHERE t.id = 'comment:' || NEW.publication_id || ':' || NEW.source || ':' || NEW.id);
+  UPDATE support_tickets SET message = NEW.body, draft = NULL, updated_at = unixepoch()
+  WHERE id = 'comment:' || NEW.publication_id || ':' || NEW.source || ':' || NEW.id
+    AND NEW.source = 'api' AND NEW.body <> '' AND message <> NEW.body;
 END;
 
 INSERT OR IGNORE INTO support_tickets

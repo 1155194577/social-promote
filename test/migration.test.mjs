@@ -106,6 +106,10 @@ test("resyncing a provider comment preserves the support ticket and its triage",
     DELETE FROM engagement_comments WHERE publication_id = 'p';
     INSERT OR REPLACE INTO engagement_comments (publication_id,id,author,body,source) VALUES ('p','comment','Pat','Hello','api');`);
   assert.deepEqual(db.prepare("SELECT status, draft FROM support_tickets").all().map((row) => ({ ...row })), [{ status: "escalated", draft: "A reply" }]);
+  db.exec(`INSERT OR REPLACE INTO engagement_comments (publication_id,id,author,body,source)
+    VALUES ('p','comment','Pat','Actually this is an invoice question','api');`);
+  assert.deepEqual(db.prepare("SELECT status, draft, message FROM support_tickets").all().map((row) => ({ ...row })),
+    [{ status: "escalated", draft: null, message: "Actually this is an invoice question" }]);
   db.close();
 });
 

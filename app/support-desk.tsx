@@ -192,7 +192,7 @@ function ProductDesk({ campaign, refresh }: { campaign: string; refresh: () => P
       {statuses.map((item) => <MenuItem key={item} value={item}>{label(item)}</MenuItem>)}
     </TextField>
     {inbox?.tickets.length === 0 && <Alert severity="info">No tickets match this view. Synced comments, logged DMs and public form submissions appear here.</Alert>}
-    {inbox?.tickets.map((ticket) => <TicketCard key={ticket.id} base={base} ticket={ticket} reload={reload} refresh={refresh} />)}
+    {inbox?.tickets.map((ticket) => <TicketCard key={JSON.stringify([ticket.id, ticket.message])} base={base} ticket={ticket} reload={reload} refresh={refresh} />)}
     <Stack direction="row" gap={1}>
       {page > 0 && <Button onClick={() => { setPage(page - 1); setInbox(undefined); }}>Previous page</Button>}
       {inbox?.more && <Button onClick={() => { setPage(page + 1); setInbox(undefined); }}>Next page</Button>}
