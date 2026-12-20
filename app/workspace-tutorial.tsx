@@ -42,7 +42,12 @@ export function WorkspaceTutorial({ step, navigationLabel, onStep, onDismiss }: 
         <Typography id="workspace-tutorial-title" variant="h5" component="h2" fontWeight={800} sx={{ mb: 1 }}>{title}</Typography>
         <Typography id="workspace-tutorial-description" color="text.secondary">{description}</Typography>
         {navigationLabel && <Chip icon={<MenuRounded />} label={`Workspace menu › ${navigationLabel}`} color="primary" variant="outlined" size="small"
-          sx={{ mt: 2, "@media (min-width: 791px)": { display: "none" } }} />}
+          sx={{
+            mt: 2, height: "auto", minHeight: 24,
+            "& .MuiChip-icon": { flexShrink: 0 },
+            "& .MuiChip-label": { whiteSpace: "normal", overflowWrap: "anywhere", py: 0.25 },
+            "@media (min-width: 791px)": { display: "none" },
+          }} />}
       </Box>
     </DialogContent>
     <DialogActions sx={{ px: 3, pb: 2.5, pt: 2 }}>

@@ -51,7 +51,7 @@ try {
   await tutorial(page).waitFor({ state: "hidden" });
   console.log("✓ Signup auto-opens, steps spotlight navigation, Skip survives reload, and the header replays from step one");
 
-  const freshBrowser = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 1, hasTouch: true });
+  const freshBrowser = await browser.newPage({ baseURL, viewport: { width: 320, height: 720 }, isMobile: true, deviceScaleFactor: 1, hasTouch: true });
   await signIn(freshBrowser, first);
   await button(freshBrowser, "Tutorial").waitFor();
   assert.equal(await tutorial(freshBrowser).count(), 0);
@@ -64,14 +64,18 @@ try {
   await setup.close();
   await signIn(freshBrowser, second);
   await tutorial(freshBrowser).getByText("Step 1 of 5").waitFor();
+  assert.ok(await freshBrowser.evaluate(() => matchMedia("(width: 320px)").matches));
   for (const [heading, section] of [
     ["Create a campaign", "Campaigns"], ["Connect your social accounts", "Connections"],
     ["Check your publishing queue", "Publishing queue"], ["See what gets traction", "Traction"],
   ]) {
     await button(freshBrowser, "Next").click();
     await tutorial(freshBrowser).getByRole("heading", { name: heading }).waitFor();
-    await tutorial(freshBrowser).getByText(`Workspace menu › ${section}`, { exact: true }).waitFor();
-    if (section === "Campaigns") await capture(freshBrowser, "tutorial-mobile-navigation.png");
+    const destination = tutorial(freshBrowser).getByText(`Workspace menu › ${section}`, { exact: true });
+    await destination.waitFor();
+    assert.ok(await destination.evaluate((label) =>
+      label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight), `${section} is clipped`);
+    if (section === "Connections") await capture(freshBrowser, "tutorial-mobile-navigation-320.png");
   }
   await dismiss(freshBrowser, "Done");
   await freshBrowser.reload();
@@ -82,7 +86,7 @@ try {
   await button(freshBrowser, "Close tutorial").click();
   await tutorial(freshBrowser).waitFor({ state: "hidden" });
   console.log("✓ Dismissal follows the account into a fresh browser; a different account auto-opens on sign-in and Done survives reload");
-  console.log("✓ Phone viewport shows the real workspace menu destination in each step without opening the sidebar");
+  console.log("✓ At 320 CSS px, each workspace menu destination is visible without clipping or opening the sidebar");
 } finally {
   await browser.close();
 }
