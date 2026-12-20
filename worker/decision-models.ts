@@ -105,10 +105,10 @@ export function triageTicket(subject: string, message: string, dealValue: number
   const question = normalize(message).replace(/^(hi|hello|hey|please) /, "").replace(/ (thanks|thank you)$/, "");
   const frustrated = /\b(frustrat\w*|unacceptable|furious|fed up|angry|ridiculous|outraged|terrible|again and again)\b/.test(text);
   const negative = /\b(broken|wrong|not working|doesn t work|cannot|can t|failed|disappointed|bad|unhappy|hate)\b/.test(text);
-  const urgencyPattern = /\b(?:(not|no|isn t|aren t|wasn t|weren t)\s+(?:(?:an?|that|very|really)\s+)*)?(urgent(?: right now)?|asap|emergency|immediately|security|breach|hacked|outage|locked out|right now)\b/g;
-  const urgentMarkers = [subject, message].flatMap((part) => part.split(/[,.!?;:\n]/))
-    .flatMap((clause) => [...normalize(clause).matchAll(urgencyPattern)].flatMap(([, negated, marker]) => negated ? [] : [marker]));
-  const urgent = urgentMarkers.length > 0;
+  const accountRisk = /\b(security|breach|hacked|locked out)\b/.test(text);
+  const urgencyPattern = /\b(?:(not|no|isn t|aren t|wasn t|weren t)\s+(?:(?:an?|that|very|really)\s+)*)?(?:urgent(?: right now)?|asap|emergency|immediately|right now)\b/g;
+  const urgent = accountRisk || /\boutage\b/.test(text) || [subject, message].some((part) => part.split(/[,.!?;:\n]/)
+    .some((clause) => [...normalize(clause).matchAll(urgencyPattern)].some(([, negated]) => !negated)));
   const billing = /\b(refunds?|charg(?:e|ed|es)|invoices?|payment|cancel\w*|fraud)\b/.test(text);
   const sentiment = frustrated ? "frustrated" : negative ? "negative" : /\b(love|great|excellent|helpful|awesome)\b/.test(text) ? "positive" : "neutral";
   const urgency = urgent ? "urgent" : billing || frustrated ? "high" : "normal";
@@ -125,8 +125,7 @@ export function triageTicket(subject: string, message: string, dealValue: number
   ];
   const queued = Boolean(match && !reasons.length);
   return {
-    intent: billing ? "Billing" : urgentMarkers.some((marker) => ["security", "breach", "hacked", "locked out"].includes(marker))
-      ? "Account access / security" : topic?.intent ?? "General support",
+    intent: billing ? "Billing" : accountRisk ? "Account access / security" : topic?.intent ?? "General support",
     sentiment, urgency, faq: match?.question ?? null, confidence,
     disposition: queued ? "auto_queued" : "human_escalation", reasons, reply: queued && match ? match.reply : null,
   };

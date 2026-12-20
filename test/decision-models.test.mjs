@@ -65,3 +65,16 @@ test("Negated urgency does not block a valid FAQ, but other urgent markers still
   assert.equal(classify("Not urgent, but I am locked out").urgency, "urgent");
   assert.equal(classify("Not urgent", "Please respond ASAP.").disposition, "human_escalation");
 });
+
+test("Negation never suppresses account security or payment risk", () => {
+  const faq = "Can I publish directly to LinkedIn?";
+  const security = triageTicket("No security code when connecting LinkedIn", faq, 0, 0.5);
+  assert.equal(security.intent, "Account access / security");
+  assert.equal(security.urgency, "urgent");
+  assert.equal(security.disposition, "human_escalation");
+  assert.equal(security.reply, null);
+  const payment = triageTicket("Not urgent, no payment confirmation", faq, 0, 0.5);
+  assert.equal(payment.intent, "Billing");
+  assert.equal(payment.urgency, "high");
+  assert.equal(payment.disposition, "human_escalation");
+});
