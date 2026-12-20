@@ -55,8 +55,23 @@ export async function run({ afterChecks } = {}) {
   assert.equal((await member.write("/api/auth/login", account)).user.email, email);
   console.log("✓ Public landing served; beta signup grants credits; cookie, logout, login, access controls and origin enforcement");
 
+  const preferences = {
+    name: title, url, category: description, goal: "signups", platforms: ["linkedin", "xiaohongshu", "wechat"],
+    audience: "small creative teams", regions: "worldwide", tone: "conversational", frequency: "weekly",
+  };
+  assert.equal((await member.get("/api/onboarding")).status, "pending");
+  assert.equal((await member.write("/api/onboarding/skip")).status, "skipped");
+  await member.write("/api/onboarding", { ...preferences, platforms: ["unknown"] }, 400, "PUT");
+  assert.equal((await member.write("/api/onboarding", preferences, 200, "PUT")).status, "completed");
+  await member.write("/api/onboarding", { ...preferences, frequency: "several" }, 200, "PUT");
+  assert.equal((await member.get("/api/onboarding")).preferences.frequency, "several");
+  assert.equal((await member.write("/api/onboarding/skip")).status, "completed");
+  console.log("✓ Onboarding can be skipped, completed and edited; saved preferences survive reload");
+
   const initial = await member.get("/api/traction");
-  const { campaign } = await member.write("/api/campaigns", product, 201);
+  const { campaign } = await member.write("/api/campaigns", {}, 201);
+  assert.equal(campaign.title, title);
+  assert.equal(campaign.url, url);
   assert.deepEqual(campaign.posts.map(({ platform }) => platform), expectedPlatforms);
   for (const post of campaign.posts) {
     assert.ok(post.hook && post.body && post.copy.includes(post.trackedUrl), post.platform);
@@ -105,7 +120,7 @@ export async function run({ afterChecks } = {}) {
 
   const auth = await admin.write("/api/auth/login", { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
   assert.equal(auth.user.admin, true);
-  assert.ok((await admin.get(`/api/admin/users?q=${encodeURIComponent(email)}`)).users.some((row) => row.id === id));
+  assert.ok((await admin.get(`/api/admin/users?q=${encodeURIComponent(email)}`)).users.some((row) => row.id === id && row.onboarding_status === "completed"));
   const adjust = (data) => admin.write(`/api/admin/users/${id}`, data, 200, "PATCH");
   await adjust({ creditDelta: 2, generation_limit: 1, publishing_limit: 0, planOverride: "pro" });
   let user = (await member.get("/api/auth/me")).user;
@@ -127,6 +142,7 @@ export async function run({ afterChecks } = {}) {
     await admin.write("/api/admin/settings", { betaCredits: initialCredits + 7 }, 200, "PATCH");
     assert.equal((await another.write("/api/auth/signup", { email: `e2e-${token().slice(0, 8)}@example.com`, password: token() }, 201)).user.credits, initialCredits + 7);
     assert.equal((await another.get("/api/traction")).clicks, 0);
+    assert.deepEqual(await another.get("/api/onboarding"), { status: "pending", preferences: null });
     await another.write("/api/social/queue", { postId: sample.id }, 404);
   } finally {
     await admin.write("/api/admin/settings", settings, 200, "PATCH");

@@ -8,8 +8,9 @@ export const admin = new Hono<App>();
 admin.get("/users", async (c) => {
   const email = (c.req.query("q") || "").trim().toLowerCase().slice(0, 254);
   const cursor = c.req.query("before") || "";
-  const result = await c.env.DB.prepare(`SELECT id, email, plan, plan_override, credits, generation_limit, publishing_limit, created_at, rowid AS cursor
-    FROM users WHERE (? = '' OR instr(email, ?) > 0) AND (? = '' OR rowid < CAST(? AS INTEGER)) ORDER BY rowid DESC LIMIT 51`)
+  const result = await c.env.DB.prepare(`SELECT u.id, u.email, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.created_at, u.rowid AS cursor,
+    COALESCE(o.status, 'pending') AS onboarding_status FROM users u LEFT JOIN onboarding o ON o.user_id = u.id
+    WHERE (? = '' OR instr(u.email, ?) > 0) AND (? = '' OR u.rowid < CAST(? AS INTEGER)) ORDER BY u.rowid DESC LIMIT 51`)
     .bind(email, email, cursor, cursor).all<User & { created_at: string; cursor: number }>();
   const users = result.results.slice(0, 50);
   return c.json({ users, next: result.results.length > 50 ? users.at(-1)!.cursor : null });

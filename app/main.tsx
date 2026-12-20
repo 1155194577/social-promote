@@ -11,11 +11,13 @@ import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { Landing } from "./landing";
+import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
 import { PlatformLabel } from "./platform-icon";
 import "./style.css";
@@ -45,6 +47,7 @@ const sections = [
   { path: "/connections", label: "Connections", icon: HubOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
   { path: "/billing", label: "Plans & billing", icon: CreditCardOutlined },
+  { path: "/settings", label: "Preferences", icon: SettingsOutlined },
   { path: "/admin", label: "Admin portal", icon: ShieldOutlined },
 ];
 
@@ -64,7 +67,7 @@ function LinkButton({ href, children, variant = "outlined" }: { href: string; ch
   return <Button component="a" href={href} onClick={(e) => navigate(href, e)} variant={variant} endIcon={<NorthEastRounded />}>{children}</Button>;
 }
 
-function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile) => void; initialSignup: boolean }) {
+function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: boolean) => void; initialSignup: boolean }) {
   const [signingUp, setSigningUp] = useState(initialSignup);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -75,7 +78,7 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile) => void; in
     setError("");
     try {
       const { user } = await api<{ user: Profile }>(`/auth/${signingUp ? "signup" : "login"}`, "POST", Object.fromEntries(data));
-      onLogin(user);
+      onLogin(user, signingUp);
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
@@ -152,12 +155,18 @@ function App() {
   if (loading) return <div className="full-spinner"><CircularProgress aria-label="Checking session" /></div>;
   if (!user && error) return <div className="full-spinner"><Alert severity="error" action={<Button onClick={() => { setError(""); setLoading(true); setAuthVersion((n) => n + 1); }}>Retry</Button>}>{error}</Alert></div>;
   if (!user && path === "/") return <Landing brand={<Brand />} />;
-  if (!user) return <Auth initialSignup={path === "/signup"} onLogin={(profile) => {
+  if (!user) return <Auth initialSignup={path === "/signup"} onLogin={(profile, signingUp) => {
     setUser(profile);
     const plan = new URLSearchParams(location.search).get("plan");
-    if (path === "/signup" || path === "/login") navigate(plan && plan !== "beta" && Object.hasOwn(plans, plan) ? `/billing?plan=${plan}` : "/");
+    const paid = plan && plan !== "beta" && Object.hasOwn(plans, plan) ? `?plan=${plan}` : "";
+    if (signingUp) navigate(`/onboarding${paid}`);
+    else if (path === "/signup" || path === "/login") navigate(paid ? `/billing${paid}` : "/");
   }} />;
   const section = sections.find((item) => item.path === path);
+  function finishSetup() {
+    const plan = new URLSearchParams(location.search).get("plan");
+    navigate(plan && plan !== "beta" && Object.hasOwn(plans, plan) ? `/billing?plan=${plan}` : "/");
+  }
   return <div className="workspace">
     {menu && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
     <aside className={`sidebar ${menu ? "open" : ""}`}>
@@ -169,14 +178,15 @@ function App() {
     </aside>
     <div className="main-wrap">
       <header className="topbar">
-        <div className="crumb"><IconButton className="nav-toggle" aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || "Not found"}</strong></div>
+        <div className="crumb"><IconButton className="nav-toggle" aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || (path === "/onboarding" ? "Getting started" : "Not found")}</strong></div>
         <div className="account"><Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label="Sign out" onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton></div>
       </header>
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {path === "/" || path === "/signup" || path === "/login" ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
           path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/queue" ? <Queue /> :
-          path === "/billing" ? <Billing user={user} /> : path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
+          path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} /> :
+          path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}
       </Box>
     </div>

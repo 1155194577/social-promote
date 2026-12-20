@@ -6,6 +6,7 @@ import { campaigns } from "./campaigns";
 import { HttpError, site, type App, type Env } from "./core";
 import { redirects, traction } from "./traction";
 import { social, runQueue } from "./social";
+import { onboarding } from "./onboarding";
 
 const app = new Hono<App>();
 app.onError((error, c) => {
@@ -26,12 +27,13 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 app.get("/api/beta", async (c) => c.json({ betaCredits: await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").first<number>("value") }));
 app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
-for (const path of ["campaigns", "traction", "social", "billing", "admin"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
 app.use("/api/admin/*", authorizeAdmin);
 app.route("/api/campaigns", campaigns);
+app.route("/api/onboarding", onboarding);
 app.get("/api/traction", async (c) => c.json(await traction(c.env.DB, c.get("user").id)));
 app.route("/api/social", social);
 app.route("/api/billing", billing);

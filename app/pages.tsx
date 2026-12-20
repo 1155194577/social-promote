@@ -6,6 +6,7 @@ import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import type { OnboardingState } from "../shared/onboarding";
 import { api, message, type Account, type Analytics, type Job, type Profile } from "./api";
 import { PlatformLabel } from "./platform-icon";
 
@@ -33,9 +34,15 @@ const time = (value: number) => new Date(value * 1000).toLocaleString();
 export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
   const list = useLoad<{ campaigns: Campaign[] }>("/campaigns");
   const accounts = useLoad<{ platforms: Account[] }>("/social");
+  const onboarding = useLoad<OnboardingState>("/onboarding");
+  const preferences = onboarding.data?.preferences;
+  const [title, setTitle] = useState<string>();
+  const [url, setUrl] = useState<string>();
+  const [description, setDescription] = useState<string>();
   const [recent, setRecent] = useState<Campaign>();
   const [selection, setSelection] = useState("");
-  const [channel, setChannel] = useState<Draft["platform"]>("x");
+  const [channelChoice, setChannel] = useState<Draft["platform"]>();
+  const channel = channelChoice ?? preferences?.platforms[0] ?? "x";
   const [publish, setPublish] = useState<Draft>();
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,7 +57,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     setBusy(true); setError(""); setNotice("");
     try {
       const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", Object.fromEntries(new FormData(e.currentTarget)));
-      setRecent(campaign); setSelection(campaign.id); setChannel("x"); list.refresh();
+      setRecent(campaign); setSelection(campaign.id); setChannel(undefined); list.refresh();
       setNotice("Campaign ready. Review each draft before sharing.");
       await refresh();
     } catch (error) { setError(message(error)); }
@@ -73,15 +80,15 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   }
   return <>
     <Heading label="CAMPAIGN STUDIO" title="Campaigns">Give the AI your product details and get a native draft for each social channel.</Heading>
-    {(error || list.error || accounts.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error}</Alert>}
+    {(error || list.error || accounts.error || onboarding.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error || onboarding.error}</Alert>}
     {notice && <Alert sx={{ mb: 2 }} onClose={() => setNotice("")} severity="success">{notice}</Alert>}
     <div className="layout-2 studio">
       <form className="panel" onSubmit={generate}>
         <div className="section-head"><h2>New campaign</h2><Chip size="small" label={user.plan === "beta" ? "1 beta credit" : "1 generation"} /></div>
         <Stack spacing={2}>
-          <TextField label="Product name" name="title" placeholder="e.g. Northstar Notes" slotProps={{ htmlInput: { maxLength: 100 } }} />
-          <TextField label="Product URL" name="url" type="url" placeholder="https://example.com/product" required slotProps={{ htmlInput: { maxLength: 2048 } }} />
-          <TextField label="Product description" name="description" multiline minRows={4} placeholder="Who is it for? What problem does it solve?" slotProps={{ htmlInput: { maxLength: 2400 } }} />
+          <TextField label="Product name" name="title" value={title ?? preferences?.name ?? ""} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Northstar Notes" slotProps={{ htmlInput: { maxLength: 100 } }} />
+          <TextField label="Product URL" name="url" value={url ?? preferences?.url ?? ""} onChange={(e) => setUrl(e.target.value)} type="url" placeholder="https://example.com/product" required slotProps={{ htmlInput: { maxLength: 2048 } }} />
+          <TextField label="Product description" name="description" value={description ?? preferences?.category ?? ""} onChange={(e) => setDescription(e.target.value)} multiline minRows={4} placeholder="Who is it for? What problem does it solve?" slotProps={{ htmlInput: { maxLength: 2400 } }} />
           <div className="form-note">The URL is the destination for your tracked links. Add a description for more specific copy.</div>
           <Button type="submit" variant="contained" disabled={busy} startIcon={busy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>{busy ? "Working…" : "Generate 12 drafts"}</Button>
         </Stack>
@@ -233,7 +240,7 @@ export function Billing({ user }: { user: Profile }) {
   </>;
 }
 
-type AdminRow = { id: string; email: string; plan: Plan; plan_override: Plan | null; credits: number; generation_limit: number | null; publishing_limit: number | null; created_at: string };
+type AdminRow = { id: string; email: string; plan: Plan; plan_override: Plan | null; credits: number; generation_limit: number | null; publishing_limit: number | null; created_at: string; onboarding_status: OnboardingState["status"] };
 type AdminStats = Analytics & { users: number; usage: { kind: string; count: number; creditDelta: number }[]; queue: { status: string; count: number }[] };
 
 export function Admin() {
@@ -314,6 +321,7 @@ export function Admin() {
         <DialogTitle>Edit user</DialogTitle>
         <DialogContent><Stack pt={1} spacing={2}>
           <p className="wrap-any">{editing.email}</p>
+          <div><Chip size="small" label={`Onboarding: ${editing.onboarding_status}`} /></div>
           <TextField type="number" label="Add or subtract credits" name="creditDelta" defaultValue={0} required />
           <TextField label="Plan override" name="planOverride" defaultValue={editing.plan_override ?? ""} select><MenuItem value="">Use billing plan</MenuItem>{Object.entries(plans).map(([id, plan]) => <MenuItem value={id} key={id}>{plan.name}</MenuItem>)}</TextField>
           <TextField label="Generation quota" name="generation_limit" type="number" defaultValue={editing.generation_limit ?? ""} helperText="Blank uses plan default" slotProps={{ htmlInput: { min: 0, max: 100000 } }} />

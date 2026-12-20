@@ -28,6 +28,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 ## What you can do
 
 - **Draft for 12 channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, and WhatsApp.
+- **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows clicks, referrers, channel breakdowns, trends, and top posts.
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
 - **Start free, upgrade later.** Free Beta grants 50 starter credits by default. A generation creates all 12 drafts for one credit. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
