@@ -6,7 +6,7 @@ import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;
 const cookieOptions = (c: Ctx) => ({ path: "/", secure: new URL(site(c)).protocol === "https:", httpOnly: true, sameSite: "Lax" as const });
-const userColumns = "u.id, u.email, u.admin_provisioned, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
+export const userColumns = "u.id, u.email, u.admin_provisioned, u.plan, u.plan_override, u.credits, u.generation_limit, u.publishing_limit, u.stripe_customer, u.stripe_subscription";
 
 export const authenticate: MiddlewareHandler<App> = async (c, next) => {
   const value = getCookie(c, cookie(c));

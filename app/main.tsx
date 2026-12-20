@@ -11,11 +11,13 @@ import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
+import { ConnectAgent } from "./connect-agent";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
@@ -45,6 +47,7 @@ const sections = [
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
+  { path: "/connect-agent", label: "Connect AI Agent", icon: SmartToyOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
   { path: "/billing", label: "Plans & billing", icon: CreditCardOutlined },
   { path: "/settings", label: "Preferences", icon: SettingsOutlined },
@@ -179,6 +182,8 @@ function App() {
   const [error, setError] = useState("");
   const [menu, setMenu] = useState(false);
   const [authVersion, setAuthVersion] = useState(0);
+  const overview = path === "/" || path === "/signup" || path === "/login";
+  const userId = user?.id;
   async function refresh() {
     const result = await api<{ user: Profile }>("/auth/me");
     setUser(result.user);
@@ -195,6 +200,19 @@ function App() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [authVersion]);
+  useEffect(() => {
+    if (!overview || !userId) return;
+    let request = 0;
+    const refreshUsage = () => {
+      const current = ++request;
+      api<{ user: Profile }>("/auth/me").then(({ user: fresh }) => {
+        if (current === request) setUser((previous) => previous?.id === fresh.id ? fresh : previous);
+      }).catch(() => {});
+    };
+    refreshUsage();
+    window.addEventListener("focus", refreshUsage);
+    return () => { request++; window.removeEventListener("focus", refreshUsage); };
+  }, [overview, userId]);
   async function logout() {
     try { await api("/auth/logout", "POST"); setUser(null); navigate("/"); }
     catch (error) { setError(message(error)); }
@@ -230,8 +248,8 @@ function App() {
       </header>
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
-        {path === "/" || path === "/signup" || path === "/login" ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
-          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/queue" ? <Queue /> :
+        {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}

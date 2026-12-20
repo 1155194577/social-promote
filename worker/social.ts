@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog";
 import { draft, type Post } from "./campaigns";
-import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Env } from "./core";
+import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core";
 import { pendingPage, recentActivity } from "./queue-list";
 import { needsRefresh } from "./credential-window";
 import { refreshCredential } from "./refresh-credential";
@@ -174,8 +174,7 @@ social.get("/queue", async (c) => {
   });
 });
 
-social.post("/queue", async (c) => {
-  const data = await json(c);
+export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   const user = c.get("user");
   const db = c.env.DB;
   const timestamp = data.scheduledAt === undefined ? now() : typeof data.scheduledAt === "string" ? Math.floor(new Date(data.scheduledAt).getTime() / 1000) : NaN;
@@ -200,8 +199,10 @@ social.post("/queue", async (c) => {
     usageFailure(error);
   }
   if (timestamp <= now()) c.executionCtx.waitUntil(processJob(c.env, id));
-  return c.json({ id, status: "queued", scheduledAt: timestamp }, 202);
-});
+  return { id, status: "queued", scheduledAt: timestamp };
+}
+
+social.post("/queue", async (c) => c.json(await schedulePost(c, await json(c)), 202));
 
 social.delete("/queue/:id", async (c) => {
   const db = c.env.DB;

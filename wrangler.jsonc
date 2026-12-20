@@ -10,7 +10,7 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/r/*"]
+    "run_worker_first": ["/api/*", "/r/*", "/mcp", "/openapi.json"]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "social-promote-db", "database_id": "64088dc7-0dd0-46b9-83a0-8a25cc8c31dc" }],
   "ai": { "binding": "AI" },
