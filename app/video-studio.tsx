@@ -80,6 +80,7 @@ function VideoPreview({ project, scene }: { project: VideoProject; scene: number
         setPlaying(!playing);
       }}>{playing ? "Pause" : "Play"}</Button>
       <Slider aria-label="Preview position" min={0} max={duration} step={.1} value={position}
+        sx={playing ? { "& .MuiSlider-thumb": { transitionProperty: "box-shadow" }, "& .MuiSlider-track": { transition: "none" } } : undefined}
         onChange={(_, value) => { setPlaying(false); seek(value); }} />
       <span className="video-time">{position.toFixed(1)} / {duration}s</span>
     </Stack>

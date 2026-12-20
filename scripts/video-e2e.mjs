@@ -42,7 +42,18 @@ try {
   assert.equal(await preview.locator("#promo").getAttribute("data-height"), "1080");
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const slider = page.getByRole("slider", { name: "Preview position" });
-  await page.waitForFunction(() => Number(document.querySelector('[aria-label="Preview position"]').value) > 0);
+  await page.waitForFunction(() => Number(document.querySelector('[aria-label="Preview position"]').value) >= 2);
+  const playback = await slider.evaluate((input) => {
+    const root = input.closest(".MuiSlider-root");
+    const rail = root.querySelector(".MuiSlider-rail").getBoundingClientRect();
+    const thumb = root.querySelector(".MuiSlider-thumb").getBoundingClientRect();
+    const track = root.querySelector(".MuiSlider-track").getBoundingClientRect();
+    return { position: input.valueAsNumber / Number(input.max), thumb: (thumb.x + thumb.width / 2 - rail.x) / rail.width, track: track.width / rail.width };
+  });
+  assert.ok(playback.position < 1, "Inspect the slider before playback ends.");
+  for (const part of ["thumb", "track"]) {
+    assert.ok(Math.abs(playback[part] - playback.position) < 0.03, `Slider ${part} does not follow playback: ${JSON.stringify(playback)}`);
+  }
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await slider.press("End");
   await preview.getByText("example.com/northstar", { exact: true }).waitFor();
