@@ -11,7 +11,9 @@ export async function traction(db: D1Database, owner?: string) {
     bind("SELECT COUNT(*) AS clicks, COUNT(DISTINCT a.visitor) AS visitors, COUNT(a.visitor) AS measured" + base + filter),
     bind("SELECT COALESCE(a.platform, p.platform) AS platform, COUNT(*) AS clicks" + base + filter + " GROUP BY 1 ORDER BY clicks DESC, 1"),
     bind("SELECT a.referrer, COUNT(*) AS clicks" + base + filter + " GROUP BY a.referrer ORDER BY clicks DESC, a.referrer LIMIT 12"),
-    bind("SELECT p.id, p.platform, p.hook, c.title, p.code, COUNT(*) AS clicks" + base + filter + " GROUP BY p.id ORDER BY clicks DESC, p.id LIMIT 12"),
+    bind(`SELECT p.id, p.platform, a.variant, COALESCE(e.hook, p.hook) AS hook, c.title, COALESCE(e.code, p.code) AS code,
+      COUNT(*) AS clicks${base} LEFT JOIN experiments e ON e.post_id = p.id AND a.variant = 'B'${filter}
+      GROUP BY p.id, a.variant ORDER BY clicks DESC, p.id, a.variant LIMIT 12`),
     bind("SELECT date(a.created_at) AS date, COUNT(*) AS clicks" + base + filter + (owner ? " AND" : " WHERE") + " a.created_at >= date('now', '-13 days') GROUP BY date ORDER BY date"),
     bind("SELECT COUNT(*) AS campaigns FROM campaigns c" + filter),
     ...["country", "device", "os", "browser"].map((column) => bind(`SELECT COALESCE(a.${column}, 'Unknown') AS label, COUNT(*) AS clicks` + base + filter + " GROUP BY 1 ORDER BY clicks DESC, 1 LIMIT 20")),

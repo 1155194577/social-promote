@@ -364,7 +364,7 @@ export function Traction() {
           <BreakdownList title="Browsers" items={data.browsers} />
           <List title="Referrers" empty="Referrers will appear after your links get clicks." items={data.referrers.map((row) => [row.referrer, row.referrer, row.clicks])} />
         </div>
-        <List title="Top posts" empty="Share a tracked link from your first campaign to see results here." items={data.posts.map((row) => [row.id, <><span>{row.title}: {row.hook}</span><div className="list-secondary"><PlatformLabel platform={row.platform} /></div></>, row.clicks])} />
+        <List title="Top posts" empty="Share a tracked link from your first campaign to see results here." items={data.posts.map((row) => [`${row.id}:${row.variant}`, <><span>{row.title}: {row.hook}</span><div className="list-secondary"><PlatformLabel platform={row.platform} />{row.variant === "B" && " · Variant B"}</div></>, row.clicks])} />
       </div>
     </>}
     <Box sx={{ mt: 3 }}><EngagementDashboard /></Box>

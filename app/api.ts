@@ -17,7 +17,7 @@ export interface Analytics {
   conversions: number;
   platforms: { platform: Platform; clicks: number }[];
   referrers: { referrer: string; clicks: number }[];
-  posts: { id: string; platform: Platform; title: string; hook: string; clicks: number }[];
+  posts: { id: string; platform: Platform; variant: Variant; title: string; hook: string; clicks: number }[];
   timeline: { date: string; clicks: number }[];
   hourly: Analytics["timeline"];
   countries: Breakdown[];

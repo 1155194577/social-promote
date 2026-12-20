@@ -92,6 +92,10 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
   assert.equal(stats.browsers[0].label, "Chrome");
   assert.equal(stats.hourly[0].clicks, 3);
   assert.equal(stats.timeline[0].clicks, 3);
+  assert.deepEqual(stats.posts.map(({ variant, hook, code, clicks }) => ({ variant, hook, code, clicks })), [
+    { variant: "A", hook: x.hook, code: aLink.split("/").at(-1), clicks: 2 },
+    { variant: "B", hook: "Different", code: bLink.split("/").at(-1), clicks: 1 },
+  ]);
   const csv = await (await check("/api/traction/export.csv", { cookie: owner }, 200)).text();
   assert.match(csv, /"JP","Tokyo","Tokyo","source\.example","Mobile","Android","Chrome","0","1"/);
   assert.doesNotMatch(csv, /secret=omit|sp_click/);
