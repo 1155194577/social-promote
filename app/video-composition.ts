@@ -1,6 +1,15 @@
-import { sceneLabels, sceneSeconds, videoPresets, videoThemes, type VideoProject } from "../shared/video";
+import { displayUrlPart, sceneLabels, sceneSeconds, videoPresets, videoThemes, type VideoProject } from "../shared/video";
 
 const html = (text: string) => text.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
+
+const linkLabelLimit = 80;
+
+function linkLabel(href: string) {
+  const { host, pathname } = new URL(href);
+  const label = host + (pathname === "/" ? "" : displayUrlPart(pathname));
+  const characters = Array.from(label);
+  return characters.length > linkLabelLimit ? characters.slice(0, linkLabelLimit - 1).join("") + "…" : label;
+}
 
 export const renderCommand = "npx hyperframes render --output promo.mp4";
 
@@ -45,7 +54,7 @@ ${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${i
       <p class="label">0${index + 1} / ${sceneLabels[index]}</p>
       <h1${title.length > 36 ? ' class="long"' : ""}>${html(title)}</h1>
       ${copy ? `<p class="copy">${html(copy)}</p>` : ""}
-      ${href ? `<p class="copy"><a href="${html(href)}" target="_blank" rel="noopener noreferrer">Open link</a></p>` : ""}
+      ${href ? `<p class="copy"><a href="${html(href)}" target="_blank" rel="noopener noreferrer">${html(linkLabel(href))}</a></p>` : ""}
     </div>
   </section>`).join("\n")}
   <div class="progress" aria-hidden="true"><div></div></div>

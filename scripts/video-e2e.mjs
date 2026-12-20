@@ -71,7 +71,7 @@ try {
   }
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await slider.press("End");
-  const cta = preview.getByRole("link", { name: "Open link", exact: true });
+  const cta = preview.locator("#scene-3 a");
   await preview.getByText(destination, { exact: true }).waitFor({ timeout: 5000 });
   assert.equal(await cta.getAttribute("href"), productUrl);
   await page.getByRole("button", { name: "Call to action", exact: true }).click();
@@ -82,6 +82,7 @@ try {
   await preview.getByText(`Visit ${destination}`, { exact: true }).waitFor();
   assert.equal(await cta.getAttribute("href"), productUrl);
   const editedUrl = "https://192.0.2.42/featured%20product!";
+  const editedLabel = "192.0.2.42/featured product!";
   for (const invalidUrl of ["http://example.com", "https://someone@example.com", "https://localhost"]) {
     await linkField.fill(invalidUrl);
     assert.equal(await linkField.getAttribute("aria-invalid"), "true");
@@ -122,6 +123,14 @@ try {
   const exportedCtaCopy = "Visit our featured product!";
   await page.getByLabel("Scene copy").fill(exportedCtaCopy);
   await preview.getByText(exportedCtaCopy, { exact: true }).waitFor();
+  const longLink = `https://example.com/${"product".repeat(20)}?ref=promo`;
+  await linkField.fill(longLink);
+  const shortenedCta = preview.getByRole("link", { name: /^example\.com\/product.*…$/ });
+  await shortenedCta.waitFor();
+  assert.equal(await shortenedCta.getAttribute("href"), longLink);
+  assert.ok((await shortenedCta.textContent()).length < new URL(longLink).pathname.length);
+  await linkField.fill(editedUrl);
+  await preview.getByRole("link", { name: editedLabel, exact: true }).waitFor();
   assert.equal(await cta.getAttribute("href"), editedUrl);
 
   const longTitle = "新機能のご紹介".repeat(titleLimit).slice(0, titleLimit);
@@ -148,6 +157,7 @@ try {
   const exported = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await exported.setContent(source);
   const exportedCta = exported.locator("#scene-3 a");
+  assert.equal(await exportedCta.textContent(), editedLabel);
   assert.equal(await exportedCta.getAttribute("href"), editedUrl);
   assert.equal(await exported.locator("#scene-3 .copy").first().textContent(), exportedCtaCopy);
   await exported.getByText(longCopy, { exact: true }).waitFor();

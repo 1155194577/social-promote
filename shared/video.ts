@@ -21,6 +21,14 @@ export const titleLimit = 80;
 export const copyLimit = 180;
 export const videoUrlLimit = 2048;
 
+export function displayUrlPart(value: string) {
+  try {
+    return decodeURI(value);
+  } catch {
+    return value;
+  }
+}
+
 export function parseVideoUrl(value: string) {
   const input = value.trim();
   if (input.length > videoUrlLimit) return;

@@ -1,16 +1,8 @@
 import { Hono } from "hono";
-import { copyLimit, parseVideoUrl, titleLimit, videoPresets, videoUrlLimit, type VideoPreset, type VideoProject } from "../shared/video";
+import { copyLimit, displayUrlPart, parseVideoUrl, titleLimit, videoPresets, videoUrlLimit, type VideoPreset, type VideoProject } from "../shared/video";
 import { charge, HttpError, json, str, usageFailure, type App } from "./core";
 
 export const videos = new Hono<App>();
-
-function displayUrlPart(value: string) {
-  try {
-    return decodeURI(value);
-  } catch {
-    return value;
-  }
-}
 
 videos.post("/", async (c) => {
   const data = await json(c);
