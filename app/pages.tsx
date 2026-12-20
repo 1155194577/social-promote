@@ -7,6 +7,7 @@ import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { platformIds, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import type { OnboardingState } from "../shared/onboarding";
+import type { StudioAsset } from "../shared/studio";
 import { api, message, type Account, type Analytics, type Job, type Profile } from "./api";
 import { PlatformLabel } from "./platform-icon";
 
@@ -26,6 +27,15 @@ function useLoad<T>(path: string, interval?: number) {
     return () => { active = false; clearInterval(timer); };
   }, [path, version, interval]);
   return { data, error, refresh: () => setVersion((n) => n + 1) };
+}
+
+function CampaignVideos({ id }: { id: string }) {
+  const { data, error } = useLoad<{ assets: StudioAsset[] }>(`/studio/assets?campaignId=${encodeURIComponent(id)}`);
+  return <section className="turntable-campaign">
+    <div className="section-head"><h3>Studio videos</h3><Button href={`/studio?campaign=${encodeURIComponent(id)}`} size="small">Open 3D Studio</Button></div>
+    {error ? <Alert severity="error">{error}</Alert> : !data ? loading : !data.assets.length ? <p>No studio videos attached to this campaign.</p> :
+      <ul className="turntable-assets">{data.assets.map((asset) => <li key={asset.id}><strong>{asset.title}</strong><Button href={asset.shareUrl} size="small">View video</Button></li>)}</ul>}
+  </section>;
 }
 const loading = <CircularProgress size={22} aria-label="Loading" />;
 const nfmt = (n: number) => n.toLocaleString();
@@ -113,6 +123,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
               </Stack>
               {(!account?.supported || !account.connected) && <div className="form-note">{account?.supported ? "Connect your account to publish or schedule from this workspace." : "Copy pack available · publish manually on this channel."}</div>}
             </div>}
+            <CampaignVideos key={current.id} id={current.id} />
           </Stack>}
       </section>
     </div>
@@ -209,7 +220,7 @@ export function Queue() {
 
 export function PlanCards({ cta, current }: { cta: (plan: Plan) => ReactNode; current?: Plan }) {
   return <div className="plans">{(Object.entries(plans) as [Plan, (typeof plans)[Plan]][]).map(([id, plan]) => <section className={`panel ${current === id ? "plan-active" : ""}`} key={id}>
-    <Stack spacing={1.25}><h3>{plan.name}</h3><p>{id === "beta" ? "Free to join" : "Monthly subscription"}</p><ul className="plain-list"><li><span>{nfmt(plan.generation)} campaigns / month</span></li><li><span>{nfmt(plan.publishing)} queued posts / month</span></li></ul>{cta(id)}</Stack>
+    <Stack spacing={1.25}><h3>{plan.name}</h3><p>{id === "beta" ? "Free to join" : "Monthly subscription"}</p><ul className="plain-list"><li><span>{nfmt(plan.generation)} campaigns or studio exports / month</span></li><li><span>{nfmt(plan.publishing)} queued posts / month</span></li></ul>{cta(id)}</Stack>
   </section>)}</div>;
 }
 
