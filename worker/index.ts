@@ -18,6 +18,7 @@ import { brandDNA } from "./brand-dna.ts";
 import { decisions } from "./decisions.ts";
 import { publicSupport, publicSupportPath, support } from "./support.ts";
 import { evergreen, runEvergreen } from "./evergreen.ts";
+import { assets, publicAssets } from "./assets.ts";
 
 export const app = new Hono<App>();
 app.onError((error, c) => {
@@ -44,7 +45,8 @@ app.route("/api/auth", auth);
 app.route("/api/studio/shared", sharedStudio);
 app.route("/api/public/support", publicSupport);
 app.route("/api/public/leads", publicLeads);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions"]) {
+app.route("/api/public/assets", publicAssets);
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions", "assets"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -53,6 +55,7 @@ app.route("/api/campaigns", campaigns);
 app.route("/api/videos", videos);
 app.route("/api/onboarding", onboarding);
 app.route("/api/brand-dna", brandDNA);
+app.route("/api/assets", assets);
 app.route("/api/studio", studio);
 app.route("/api/traction", analytics);
 app.route("/api/engagement", engagement);

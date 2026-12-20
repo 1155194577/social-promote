@@ -166,11 +166,11 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   const env = { DATABASE_URL: connectionString, SITE_URL: origin, CRON_SECRET: "test-cron-secret", ADMIN_EMAILS: "pg-admin@example.com",
     SOCIAL_TOKEN_KEY: "fixture", X_CLIENT_ID: "fixture", X_CLIENT_SECRET: "fixture" };
   let cookie;
-  const call = async (path, status, { data, method = data === undefined ? "GET" : "POST", authorization, headers } = {}) => {
+  const call = async (path, status, { data, form, method = data === undefined && !form ? "GET" : "POST", authorization, headers } = {}) => {
     const response = await handleVercelRequest(new Request(origin + path, {
       method, headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(authorization ? { Authorization: authorization } : {}),
         ...(data === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
-      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      ...(form ? { body: form } : data === undefined ? {} : { body: JSON.stringify(data) }),
     }), env);
     assert.equal(response.status, status, path + (response.status === status ? "" : ": " + await response.clone().text()));
     return response;
@@ -187,6 +187,7 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   assert.deepEqual(await (await call("/api/beta", 200)).json(), { betaCredits: 50 });
   const signup = await call("/api/auth/signup", 201, { data: { email: "pg@example.com", password: "test-password-strong" } });
   cookie = signup.headers.get("set-cookie").split(";", 1)[0];
+  assert.equal((await (await call("/api/auth/me", 200)).json()).user.tutorialSeen, false);
   await call("/api/auth/signup", 409, { data: { email: "pg@example.com", password: "test-password-strong" } });
   const brandInput = { consent: true, website: "https://product.demo" };
   await call("/api/brand-dna/scan", 400, { data: brandInput });
@@ -201,6 +202,17 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   } })).json();
   const post = campaign.posts.find(({ platform }) => platform === "x");
   assert.ok(post);
+  const assetBytes = Uint8Array.of(0, 255, 17, 128);
+  const form = new FormData();
+  form.set("file", new File([assetBytes], "clip.webm", { type: "video/webm" }));
+  form.set("campaignId", campaign.id);
+  const { asset } = await (await call("/api/assets", 201, { form })).json();
+  await call(`/api/campaigns/posts/${post.id}/asset`, 200, { method: "PATCH", data: { assetId: asset.id } });
+  const { campaigns } = await (await call("/api/campaigns", 200)).json();
+  assert.deepEqual(campaigns[0].posts.find(({ id }) => id === post.id).asset, asset);
+  const assetPath = new URL(asset.url).pathname;
+  assert.deepEqual(new Uint8Array(await (await call(assetPath, 200)).arrayBuffer()), assetBytes);
+  assert.deepEqual(new Uint8Array(await (await call(assetPath, 206, { headers: { Range: "bytes=1-2" } })).arrayBuffer()), Uint8Array.of(255, 17));
   const tracked = await call(new URL(post.trackedUrl).pathname, 302, { headers: {
     "x-vercel-ip-country": "BR", "x-vercel-ip-country-region": "SP", "x-vercel-ip-city": "S%C3%A3o%20Paulo",
   } });

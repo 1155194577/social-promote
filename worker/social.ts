@@ -1,22 +1,41 @@
 import { Hono } from "hono";
 import twitterText from "twitter-text";
-import { platformIds, type Platform } from "../shared/catalog.ts";
+import type { Asset } from "../shared/assets.ts";
+import { platformIds, platforms, type Platform } from "../shared/catalog.ts";
 import { alternate, draft, findPost, type Post } from "./campaigns.ts";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core.ts";
 import { pendingPage, recentActivity } from "./queue-list.ts";
 import { needsRefresh } from "./credential-window.ts";
 import { refreshCredential } from "./refresh-credential.ts";
+import { findAsset, loadAssetBytes, requireAsset, withAssetUrl } from "./assets.ts";
 
 type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
 type Config = { authorize: string; exchange: string; scope: string; pkce?: boolean; basic?: boolean };
 type Connection = { user_id: string; platform: Provider; account_id: string; token: string; expires_at: number };
-type Queued = { id: string; user_id: string; post_id: string; variant: "A" | "B"; account_id: string; status: string; scheduled_at: number; external_id: string | null; error: string | null; repost_hook: string | null };
+type Queued = { id: string; user_id: string; post_id: string; variant: "A" | "B"; account_id: string; status: string; scheduled_at: number; external_id: string | null; error: string | null; repost_hook: string | null; media_ref: string | null; media_attempts: number };
 const providers: Record<Provider, Config> = {
-  x: { authorize: "https://x.com/i/oauth2/authorize", exchange: "https://api.x.com/2/oauth2/token", scope: "tweet.read tweet.write users.read offline.access", pkce: true, basic: true },
+  x: { authorize: "https://x.com/i/oauth2/authorize", exchange: "https://api.x.com/2/oauth2/token", scope: "tweet.read tweet.write users.read offline.access media.write", pkce: true, basic: true },
   linkedin: { authorize: "https://www.linkedin.com/oauth/v2/authorization", exchange: "https://www.linkedin.com/oauth/v2/accessToken", scope: "openid profile w_member_social" },
   threads: { authorize: "https://threads.net/oauth/authorize", exchange: "https://graph.threads.net/oauth/access_token", scope: "threads_basic,threads_content_publish" },
 };
+
+const mediaTypes: Record<Provider, readonly string[]> = {
+  threads: ["video/mp4", "video/quicktime", "image/jpeg", "image/png"],
+  linkedin: ["video/mp4", "image/jpeg", "image/png", "image/gif"],
+  x: ["video/mp4", "video/quicktime", "image/jpeg", "image/png", "image/webp", "image/gif"],
+};
+const maxXImageBytes = 5 * 1024 * 1024;
+
+function publishingMediaError(platform: Provider, asset: Pick<Asset, "category" | "mime_type" | "size_bytes"> | null | undefined) {
+  if (!asset) return;
+  if (!mediaTypes[platform].includes(asset.mime_type)) {
+    return `${asset.mime_type} is not supported for automatic publishing on ${platforms[platform].name}. Replace or detach the file, or publish it manually.`;
+  }
+  if (platform === "x" && asset.category === "image" && asset.mime_type !== "image/gif" && asset.size_bytes > maxXImageBytes) {
+    return "X images must be 5 MB or smaller. Replace or detach the image before publishing.";
+  }
+}
 
 function configuration(env: Env, platform: Platform) {
   if (!Object.hasOwn(providers, platform) || !env.SOCIAL_TOKEN_KEY) return null;
@@ -212,13 +231,20 @@ export async function schedulePost(c: Ctx, data: Record<string, unknown>) {
   if (!Number.isFinite(timestamp) || timestamp < now() - 60 || timestamp > now() + 90 * 86400) throw new HttpError(400, "Schedule within the next 90 days.");
   const post = await findPost(db, data.postId, user.id);
   if (!post) throw new HttpError(404, "Post not found.");
+  const asset = data.assetId === undefined ? undefined : await requireAsset(db, data.assetId, user.id);
   const variant = data.variant ?? "A";
   if (variant !== "A" && (variant !== "B" || !await alternate(db, post))) throw new HttpError(400, "Variant not found.");
+  const config = configuration(c.env, post.platform);
+  if (!config) throw new HttpError(409, "Use the copy pack to publish this channel.");
+  const currentAsset = asset === undefined && post.asset_id ? await findAsset(db, post.asset_id, user.id) : asset;
+  const mediaError = publishingMediaError(config.provider, currentAsset);
+  if (mediaError) throw new HttpError(400, mediaError);
   const connection = await publishingAccount(c.env, user.id, post.platform, timestamp);
   const id = crypto.randomUUID();
   try {
     await db.batch([
       charge(db, user.id, "publishing", id),
+      ...(asset !== undefined ? [db.prepare("UPDATE posts SET asset_id = ? WHERE id = ?").bind(asset?.id ?? null, post.id)] : []),
       db.prepare("INSERT INTO queue (id, user_id, post_id, variant, account_id, scheduled_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, user.id, post.id, variant, connection.account_id, timestamp),
     ]);
   } catch (error) {
@@ -249,21 +275,114 @@ social.delete("/queue/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-async function publish(platform: Provider, account: string, access: string, text: string, replyTo?: string) {
+class MediaPending extends Error {
+  readonly mediaId: string;
+  readonly providerId: string;
+  readonly delay: number;
+
+  constructor(mediaId: string, providerId: string, delay = 60) {
+    super("Media is processing");
+    this.mediaId = mediaId;
+    this.providerId = providerId;
+    this.delay = delay;
+  }
+}
+
+type XMedia = { data?: { id?: string; processing_info?: { state: string; check_after_secs?: number } } };
+
+async function uploadX(db: D1Database, access: string, media: Asset, previousId: string | null) {
+  const endpoint = "https://api.x.com/2/media/upload";
+  const headers = bearer(access);
+  const finish = (id: string, result: XMedia) => {
+    const processing = result.data?.processing_info;
+    if (!processing || processing.state === "succeeded") return id;
+    if (processing.state === "pending" || processing.state === "in_progress") {
+      throw new MediaPending(media.id, id, processing.check_after_secs);
+    }
+    throw new Error("X could not process the upload");
+  };
+  if (previousId) {
+    const result = await (await request(`${endpoint}?media_id=${encodeURIComponent(previousId)}`, { headers })).json<XMedia>();
+    return finish(previousId, result);
+  }
+  const bytes = await loadAssetBytes(db, media.id);
+  const initialized = await (await request(`${endpoint}/initialize`, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ media_type: media.mime_type, total_bytes: bytes.length, media_category: media.category === "video" ? "tweet_video" : media.mime_type === "image/gif" ? "tweet_gif" : "tweet_image" }),
+  })).json<XMedia>();
+  const id = initialized.data?.id;
+  if (!id) throw new Error("No X media ID");
+  const url = `${endpoint}/${encodeURIComponent(id)}`;
+  const chunkSize = 4 * 1024 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const body = new FormData();
+    body.set("segment_index", String(offset / chunkSize));
+    body.set("media", new Blob([bytes.subarray(offset, offset + chunkSize)], { type: media.mime_type }), "media");
+    await request(`${url}/append`, { method: "POST", headers, body });
+  }
+  const result = await (await request(`${url}/finalize`, { method: "POST", headers })).json<XMedia>();
+  return finish(id, result);
+}
+
+async function uploadLinkedIn(db: D1Database, author: string, access: string, media: Asset, previousId: string | null) {
+  const video = media.category === "video";
+  const recipe = video ? "urn:li:digitalmediaRecipe:feedshare-video" : "urn:li:digitalmediaRecipe:feedshare-image";
+  const headers = { ...bearer(access), "X-Restli-Protocol-Version": "2.0.0" };
+  if (previousId) {
+    const assetId = previousId.split(":").at(-1);
+    if (!assetId) throw new Error("No LinkedIn media ID");
+    const info = await (await request(`https://api.linkedin.com/v2/assets/${encodeURIComponent(assetId)}`, { headers }))
+      .json<{ recipes?: { recipe: string; status: string }[] }>();
+    const status = info.recipes?.find((entry) => entry.recipe === recipe)?.status;
+    if (status === "AVAILABLE") return previousId;
+    if (status === "NEW" || status === "PROCESSING") throw new MediaPending(media.id, previousId);
+    throw new Error("LinkedIn could not process the upload");
+  }
+  const registered = await (await request("https://api.linkedin.com/v2/assets?action=registerUpload", {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ registerUploadRequest: {
+      owner: author,
+      recipes: [recipe],
+      serviceRelationships: [{ relationshipType: "OWNER", identifier: "urn:li:userGeneratedContent" }],
+      supportedUploadMechanism: [video ? "SINGLE_REQUEST_UPLOAD" : "SYNCHRONOUS_UPLOAD"],
+    } }),
+  })).json<{ value?: { asset?: string; uploadMechanism?: { "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"?: { uploadUrl: string } } } }>();
+  const asset = registered.value?.asset;
+  const uploadUrl = registered.value?.uploadMechanism?.["com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"]?.uploadUrl;
+  if (!asset || !uploadUrl) throw new Error("No LinkedIn upload registration");
+  const url = new URL(uploadUrl);
+  if (url.protocol !== "https:" || !(url.hostname.endsWith(".linkedin.com") || url.hostname.endsWith(".licdn.com"))) {
+    throw new Error("Invalid LinkedIn upload destination");
+  }
+  await request(url.href, {
+    method: "PUT", headers: video ? { "Content-Type": "application/octet-stream" } : { ...bearer(access), "Content-Type": media.mime_type },
+    body: await loadAssetBytes(db, media.id),
+  });
+  if (video) throw new MediaPending(media.id, asset);
+  return asset;
+}
+
+async function publish(db: D1Database, platform: Provider, account: string, access: string, text: string, media: Asset | null, previousId: string | null, replyTo?: string) {
   if (platform === "x") {
+    const mediaId = media && await uploadX(db, access, media, previousId);
     const data = await (await request("https://api.x.com/2/tweets", {
       method: "POST", headers: { ...bearer(access), "Content-Type": "application/json" },
-      body: JSON.stringify({ text, ...(replyTo ? { reply: { in_reply_to_tweet_id: replyTo } } : {}) }),
+      body: JSON.stringify({ text, ...(replyTo && { reply: { in_reply_to_tweet_id: replyTo } }), ...(mediaId && { media: { media_ids: [mediaId] } }) }),
     })).json<{ data?: { id: string } }>();
     if (!data.data?.id) throw new Error("No published post ID");
     return data.data.id;
   }
   if (platform === "linkedin") {
+    const author = `urn:li:person:${account}`;
+    const mediaId = media && await uploadLinkedIn(db, author, access, media, previousId);
     const result = await request("https://api.linkedin.com/v2/ugcPosts", {
       method: "POST", headers: { ...bearer(access), "Content-Type": "application/json", "X-Restli-Protocol-Version": "2.0.0" },
       body: JSON.stringify({
-        author: `urn:li:person:${account}`, lifecycleState: "PUBLISHED",
-        specificContent: { "com.linkedin.ugc.ShareContent": { shareCommentary: { text }, shareMediaCategory: "NONE" } },
+        author, lifecycleState: "PUBLISHED",
+        specificContent: { "com.linkedin.ugc.ShareContent": {
+          shareCommentary: { text }, shareMediaCategory: media?.category.toUpperCase() ?? "NONE",
+          ...(mediaId && { media: [{ status: "READY", media: mediaId }] }),
+        } },
         visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
       }),
     });
@@ -271,9 +390,21 @@ async function publish(platform: Provider, account: string, access: string, text
   }
   const base = `https://graph.threads.net/v1.0/${encodeURIComponent(account)}`;
   const post = (path: string, body: URLSearchParams) => request(base + path, { method: "POST", headers: bearer(access), body });
-  const container = await (await post("/threads", new URLSearchParams({ media_type: "TEXT", text }))).json<{ id?: string }>();
-  if (!container.id) throw new Error("No Threads container");
-  const result = await (await post("/threads_publish", new URLSearchParams({ creation_id: container.id }))).json<{ id?: string }>();
+  let containerId = previousId;
+  if (!containerId) {
+    const params = new URLSearchParams({ media_type: media?.category.toUpperCase() ?? "TEXT", text });
+    if (media) params.set(media.category === "video" ? "video_url" : "image_url", media.url);
+    const container = await (await post("/threads", params)).json<{ id?: string }>();
+    if (!container.id) throw new Error("No Threads container");
+    containerId = container.id;
+  }
+  if (media) {
+    const url = `https://graph.threads.net/v1.0/${encodeURIComponent(containerId)}?fields=status`;
+    const { status } = await (await request(url, { headers: bearer(access) })).json<{ status?: string }>();
+    if (status === "IN_PROGRESS") throw new MediaPending(media.id, containerId);
+    if (status !== "FINISHED") throw new Error("Threads could not process the upload");
+  }
+  const result = await (await post("/threads_publish", new URLSearchParams({ creation_id: containerId }))).json<{ id?: string }>();
   if (!result.id) throw new Error("No Threads post ID");
   return result.id;
 }
@@ -288,7 +419,7 @@ export async function replyToX(env: Env, owner: string, account: string, comment
   if (!access) throw new HttpError(409, "Reconnect the original X account or copy the reply.");
   await claim();
   try {
-    await publish("x", account, access, text, comment);
+    await publish(env.DB, "x", account, access, text, null, null, comment);
   } catch {
     throw new HttpError(502, "Delivery was not confirmed. Check X before sending again.");
   }
@@ -296,8 +427,9 @@ export async function replyToX(env: Env, owner: string, account: string, comment
 
 async function processJob(env: Env, id: string) {
   const db = env.DB;
-  const job = await db.prepare("UPDATE queue SET status = 'processing', started_at = ? WHERE id = ? AND status = 'queued' AND scheduled_at <= ? RETURNING *")
-    .bind(now(), id, now()).first<Queued>();
+  const time = now();
+  const job = await db.prepare("UPDATE queue SET status = 'processing', started_at = ? WHERE id = ? AND status = 'queued' AND scheduled_at <= ? AND (media_poll_after IS NULL OR media_poll_after <= ?) RETURNING *")
+    .bind(time, id, time, time).first<Queued>();
   if (!job) return;
   let error = "Publish failed. Check the social account before retrying.";
   let externalId: string;
@@ -313,11 +445,35 @@ async function processJob(env: Env, id: string) {
     if (connection.expires_at <= now() + 40) error = "Connection expired. Reconnect and try again.";
     const access = await activeCredential(env, config, connection);
     error = "Publish failed. Check the social account before retrying.";
+    const asset = post.asset_id ? await findAsset(db, post.asset_id, job.user_id) : null;
+    const origin = new URL(env.SITE_URL).origin;
+    if (post.asset_id && !asset) throw new Error("The attached asset is unavailable");
+    const mediaError = publishingMediaError(config.provider, asset);
+    if (mediaError) {
+      error = mediaError;
+      throw new Error(error);
+    }
+    const key = asset && `${asset.id}:`;
+    const previousId = key && job.media_ref?.startsWith(key) ? job.media_ref.slice(key.length) : null;
+    if (job.media_ref && !asset) {
+      error = "The attachment was removed while its upload was processing. Check the draft before retrying.";
+      throw new Error(error);
+    }
     const copy = job.repost_hook
-      ? draft({ ...post, hook: job.repost_hook }, env.SITE_URL, `${env.SITE_URL}/r/evergreen/${job.id}`).copy
+      ? draft({ ...post, hook: job.repost_hook }, env.SITE_URL, undefined, `${env.SITE_URL}/r/evergreen/${job.id}`).copy
       : draft(post, env.SITE_URL).copy;
-    externalId = await publish(config.provider, job.account_id, access, copy);
-  } catch {
+    externalId = await publish(db, config.provider, job.account_id, access, copy, asset && withAssetUrl(asset, origin), previousId);
+  } catch (cause) {
+    if (cause instanceof MediaPending) {
+      const ref = `${cause.mediaId}:${cause.providerId}`;
+      const attempts = ref === job.media_ref ? job.media_attempts + 1 : 1;
+      if (attempts <= 5) {
+        await db.prepare("UPDATE queue SET status = 'queued', started_at = NULL, media_ref = ?, media_poll_after = ?, media_attempts = ? WHERE id = ? AND status = 'processing'")
+          .bind(ref, now() + Math.max(1, Math.min(cause.delay, 300)), attempts, id).run();
+        return;
+      }
+      error = "The social platform did not finish processing the attachment. Check the file before retrying.";
+    }
     await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ? AND status = 'processing'").bind(error, id).run();
     return;
   }
@@ -332,6 +488,6 @@ export async function runQueue(env: Env) {
   const time = now();
   const db = env.DB;
   await db.prepare("UPDATE queue SET status = 'failed', error = 'Delivery unconfirmed. Check the social account before retrying.' WHERE status = 'processing' AND started_at < ?").bind(time - 600).run();
-  const jobs = (await db.prepare("SELECT id FROM queue WHERE status = 'queued' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 10").bind(time).all<{ id: string }>()).results;
+  const jobs = (await db.prepare("SELECT id FROM queue WHERE status = 'queued' AND scheduled_at <= ? AND (media_poll_after IS NULL OR media_poll_after <= ?) ORDER BY scheduled_at LIMIT 10").bind(time, time).all<{ id: string }>()).results;
   for (const job of jobs) await processJob(env, job.id);
 }
