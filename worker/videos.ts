@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { copyLimit, titleLimit, videoPresets, type VideoPreset, type VideoProject } from "../shared/video";
+import { copyLimit, parseVideoUrl, titleLimit, videoPresets, videoUrlLimit, type VideoPreset, type VideoProject } from "../shared/video";
 import { charge, HttpError, json, str, usageFailure, type App } from "./core";
 
 export const videos = new Hono<App>();
@@ -20,20 +20,16 @@ videos.post("/", async (c) => {
   }
   const name = str(data.name, titleLimit, "product name", true);
   const pitch = str(data.pitch, copyLimit, "product pitch", true);
-  const value = str(data.url, 2048, "product URL", true);
+  const value = str(data.url, videoUrlLimit, "product URL", true);
   let hostname = "";
   let destination = "";
   let href: string | undefined;
   if (value) {
-    try {
-      const url = new URL(value);
-      if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".")) throw new Error();
-      hostname = url.hostname.replace(/^www\./, "");
-      destination = url.host + (url.pathname === "/" ? "" : displayUrlPart(url.pathname)) + displayUrlPart(url.search) + displayUrlPart(url.hash);
-      href = url.href;
-    } catch {
-      throw new HttpError(400, "Enter a public HTTPS product URL.");
-    }
+    const url = parseVideoUrl(value);
+    if (!url) throw new HttpError(400, "Enter a public HTTPS product URL.");
+    hostname = url.hostname.replace(/^www\./, "");
+    destination = url.host + (url.pathname === "/" ? "" : displayUrlPart(url.pathname)) + displayUrlPart(url.search) + displayUrlPart(url.hash);
+    href = url.href;
     if (destination.length > copyLimit) {
       throw new HttpError(400, `Use a product URL that displays at most ${copyLimit} characters after https:// so it fits in the video.`);
     }

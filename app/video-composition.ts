@@ -1,12 +1,6 @@
-import { sceneLabels, sceneSeconds, videoPresets, videoThemes, type VideoProject, type VideoScene } from "../shared/video";
+import { sceneLabels, sceneSeconds, videoPresets, videoThemes, type VideoProject } from "../shared/video";
 
 const html = (text: string) => text.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
-
-function sceneCopy({ copy, href, linkRange = [0, copy.length] }: VideoScene) {
-  if (!href) return html(copy);
-  const [start, end] = linkRange;
-  return `${html(copy.slice(0, start))}<a href="${html(href)}" target="_blank" rel="noopener noreferrer">${html(copy.slice(start, end))}</a>${html(copy.slice(end))}`;
-}
 
 export const renderCommand = "npx hyperframes render --output promo.mp4";
 
@@ -45,12 +39,13 @@ export function composition(project: VideoProject, preview = false) {
 </head>
 <body>
 <main id="promo" data-composition-id="promo" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}" data-no-timeline>
-${project.scenes.map((scene, index) => `  <section id="scene-${index + 1}" class="clip" data-start="${index * sceneSeconds}" data-duration="${sceneSeconds}" data-track-index="0">
+${project.scenes.map(({ title, copy, href }, index) => `  <section id="scene-${index + 1}" class="clip" data-start="${index * sceneSeconds}" data-duration="${sceneSeconds}" data-track-index="0">
     <div class="rings" data-layout-allow-overflow></div>
     <div class="content">
       <p class="label">0${index + 1} / ${sceneLabels[index]}</p>
-      <h1${scene.title.length > 36 ? ' class="long"' : ""}>${html(scene.title)}</h1>
-      ${scene.copy ? `<p class="copy">${sceneCopy(scene)}</p>` : ""}
+      <h1${title.length > 36 ? ' class="long"' : ""}>${html(title)}</h1>
+      ${copy ? `<p class="copy">${html(copy)}</p>` : ""}
+      ${href ? `<p class="copy"><a href="${html(href)}" target="_blank" rel="noopener noreferrer">Open link</a></p>` : ""}
     </div>
   </section>`).join("\n")}
   <div class="progress" aria-hidden="true"><div></div></div>

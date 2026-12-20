@@ -12,10 +12,22 @@ export const videoThemes = {
 
 export type VideoPreset = keyof typeof videoPresets;
 export type VideoTheme = keyof typeof videoThemes;
-export type VideoScene = { title: string; copy: string; href?: string; linkRange?: [start: number, end: number] };
+export type VideoScene = { title: string; copy: string; href?: string };
 export type VideoProject = { preset: VideoPreset; theme: VideoTheme; scenes: VideoScene[] };
 
 export const sceneLabels = ["Intro", "Pitch", "Call to action"];
 export const sceneSeconds = 4;
 export const titleLimit = 80;
 export const copyLimit = 180;
+export const videoUrlLimit = 2048;
+
+export function parseVideoUrl(value: string) {
+  const input = value.trim();
+  if (input.length > videoUrlLimit) return;
+  try {
+    const url = new URL(input);
+    if (url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".")) return url;
+  } catch {
+    return undefined;
+  }
+}

@@ -3,27 +3,10 @@ import { Alert, Button, Chip, MenuItem, Slider, Stack, TextField, ToggleButton, 
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
 import { strToU8, zipSync } from "fflate";
-import { find as findLinks, test as isLink } from "linkifyjs";
-import { copyLimit, sceneLabels, sceneSeconds, titleLimit, videoPresets, videoThemes, type VideoPreset, type VideoProject, type VideoScene, type VideoTheme } from "../shared/video";
+import { copyLimit, parseVideoUrl, sceneLabels, sceneSeconds, titleLimit, videoPresets, videoThemes, videoUrlLimit, type VideoPreset, type VideoProject, type VideoScene, type VideoTheme } from "../shared/video";
 import { api, message, type Profile } from "./api";
 import { Heading } from "./pages";
 import { composition, renderCommand } from "./video-composition";
-
-function ctaLink(copy: string): Pick<VideoScene, "href" | "linkRange"> {
-  for (const match of findLinks(copy, "url", { defaultProtocol: "https" })) {
-    const { start } = match;
-    const href = match.href.replace(/[…。！？、]+$/u, "");
-    const end = match.end - (match.href.length - href.length);
-    if (start > 0 && !/[\s([{"“‘]/u.test(copy[start - 1])) continue;
-    if (!/^[.,!?;:…。、！？)\]}"”’']*(?:\s|$)/u.test(copy.slice(end))) continue;
-    if (href.includes("\\")) continue;
-    const url = URL.parse(href);
-    if (url?.protocol !== "https:" || url.username || url.password) continue;
-    const host = href.match(/^https:\/\/([^/:?#]+)/i)?.[1];
-    if (host && isLink(host, "url")) return { href: url.href, linkRange: [start, end] };
-  }
-  return { href: undefined, linkRange: undefined };
-}
 
 function downloadProject(project: VideoProject) {
   const archive = zipSync({
@@ -107,10 +90,12 @@ function VideoPreview({ project, scene }: { project: VideoProject; scene: number
 export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
   const [preset, setPreset] = useState<VideoPreset>("9:16");
   const [project, setProject] = useState<VideoProject>();
+  const [link, setLink] = useState("");
   const [scene, setScene] = useState(0);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const invalidLink = Boolean(link.trim() && !project?.scenes.at(-1)?.href);
 
   async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,6 +105,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
     try {
       const result = await api<{ project: VideoProject }>("/videos", "POST", { ...Object.fromEntries(new FormData(event.currentTarget)), preset });
       setProject(result.project);
+      setLink(result.project.scenes.at(-1)?.href ?? "");
       setScene(0);
       setRevision((n) => n + 1);
       await refresh();
@@ -132,13 +118,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
 
   function editScene(update: Partial<VideoScene>) {
     setProject((current) => current && {
-      ...current, scenes: current.scenes.map((item, index) => {
-        if (index !== scene) return item;
-        const edited = { ...item, ...update };
-        return index === current.scenes.length - 1 && edited.copy !== item.copy
-          ? { ...edited, ...ctaLink(edited.copy) }
-          : edited;
-      }),
+      ...current, scenes: current.scenes.map((item, index) => index === scene ? { ...item, ...update } : item),
     });
   }
 
@@ -150,7 +130,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
         <form className="panel" onSubmit={generate}>
           <div className="section-head"><h2>New promo video</h2><Chip size="small" label={user.plan === "beta" ? "1 beta credit" : "1 generation"} /></div>
           <Stack spacing={2}>
-            <TextField name="url" label="Product URL" placeholder="https://example.com/product" slotProps={{ htmlInput: { maxLength: 2048 } }} />
+            <TextField name="url" label="Product URL" placeholder="https://example.com/product" slotProps={{ htmlInput: { maxLength: videoUrlLimit } }} />
             <TextField name="name" label="Product name (optional)" slotProps={{ htmlInput: { maxLength: titleLimit } }} />
             <TextField name="pitch" label="Product pitch" multiline minRows={2} helperText="Enter a URL, a pitch, or both." slotProps={{ htmlInput: { maxLength: copyLimit } }} />
             <TextField label="Aspect ratio" select value={preset} onChange={(event) => setPreset(event.target.value as VideoPreset)}>
@@ -173,6 +153,14 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
               slotProps={{ htmlInput: { maxLength: titleLimit } }} />
             <TextField label="Scene copy" multiline minRows={2} value={project.scenes[scene].copy} onChange={(event) => editScene({ copy: event.target.value })}
               slotProps={{ htmlInput: { maxLength: copyLimit } }} />
+            {scene === project.scenes.length - 1 && <TextField label="Link" type="url" value={link} error={invalidLink}
+              helperText={invalidLink ? "Enter a public HTTPS URL." : "Optional. Leave blank to remove the link."}
+              slotProps={{ htmlInput: { maxLength: videoUrlLimit } }}
+              onChange={(event) => {
+                const value = event.target.value;
+                setLink(value);
+                editScene({ href: parseVideoUrl(value)?.href });
+              }} />}
           </Stack>
         </section>}
       </div>
@@ -180,7 +168,7 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
         <div className="section-head"><h2 id="video-preview-heading">Live preview</h2>{project && <Chip size="small" label={project.preset} />}</div>
         {project ? <>
           <VideoPreview key={revision} project={project} scene={scene} />
-          <Button variant="contained" startIcon={<DownloadOutlined />} onClick={() => downloadProject(project)}>Download HyperFrames project</Button>
+          <Button variant="contained" disabled={invalidLink} startIcon={<DownloadOutlined />} onClick={() => downloadProject(project)}>Download HyperFrames project</Button>
           <p>For MP4, unzip the project and run this command with Node.js and FFmpeg installed:</p>
           <code className="wrap-any">{renderCommand}</code>
         </> : <p>Your video will appear here after generation.</p>}

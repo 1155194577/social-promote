@@ -39,7 +39,7 @@ try {
   await page.goto("/");
   await page.getByRole("link", { name: "Video Studio" }).click();
   await page.getByRole("heading", { name: "Video Studio", exact: true }).waitFor();
-  const destination = `example.com/${"新商品".repeat(20)}?item=42&variant=blue#details`;
+  const destination = `example.com/${"新商品".repeat(20)} featured?item=42&variant=blue#details`;
   const productUrl = new URL(`https://${destination}`).href;
   assert.ok(productUrl.length > copyLimit && destination.length < copyLimit);
   await page.getByLabel("Product URL").fill(productUrl);
@@ -71,31 +71,35 @@ try {
   }
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await slider.press("End");
-  const cta = preview.getByRole("link", { name: destination, exact: true });
-  await cta.waitFor({ timeout: 5000 });
+  const cta = preview.getByRole("link", { name: "Open link", exact: true });
+  await preview.getByText(destination, { exact: true }).waitFor({ timeout: 5000 });
   assert.equal(await cta.getAttribute("href"), productUrl);
   await page.getByRole("button", { name: "Call to action", exact: true }).click();
-  const editedDestination = "shop.example.com/商品?item=7#details";
-  const editedUrl = new URL(`https://${editedDestination}`).href;
-  await page.getByLabel("Scene copy").fill(editedDestination);
-  const editedCta = preview.getByRole("link", { name: editedDestination, exact: true });
-  assert.equal(await editedCta.getAttribute("href"), editedUrl);
-  await page.getByLabel("Scene copy").fill("Shop the new collection");
-  await preview.getByText("Shop the new collection", { exact: true }).waitFor();
-  assert.equal(await preview.locator("#scene-3 a").count(), 0);
-  for (const copy of ["Shop.", "Visit example.com.invalid.", "https://example.invalid/path"]) {
-    await page.getByLabel("Scene copy").fill(copy);
-    await preview.getByText(copy, { exact: true }).waitFor();
-    assert.equal(await preview.locator("#scene-3 a").count(), 0, `Unexpected CTA link for ${copy}`);
+  const linkField = page.getByRole("textbox", { name: "Link", exact: true });
+  const downloadButton = page.getByRole("button", { name: "Download HyperFrames project" });
+  assert.equal(await linkField.inputValue(), productUrl);
+  await page.getByLabel("Scene copy").fill(`Visit ${destination}`);
+  await preview.getByText(`Visit ${destination}`, { exact: true }).waitFor();
+  assert.equal(await cta.getAttribute("href"), productUrl);
+  const editedUrl = "https://192.0.2.42/featured%20product!";
+  for (const invalidUrl of ["http://example.com", "https://someone@example.com", "https://localhost"]) {
+    await linkField.fill(invalidUrl);
+    assert.equal(await linkField.getAttribute("aria-invalid"), "true");
+    assert.ok(await downloadButton.isDisabled());
   }
-  await page.getByLabel("Scene copy").fill("Visit example.com.");
-  assert.equal(await preview.getByRole("link", { name: "example.com", exact: true }).getAttribute("href"), "https://example.com/");
-  assert.equal(await preview.locator("#scene-3 .copy").textContent(), "Visit example.com.");
-  const fullUrl = "https://shop.example.com/new?item=7#details";
-  await page.getByLabel("Scene copy").fill(fullUrl);
-  assert.equal(await preview.getByRole("link", { name: fullUrl, exact: true }).getAttribute("href"), fullUrl);
-  await page.getByLabel("Scene copy").fill(editedDestination);
-  await editedCta.waitFor();
+  await linkField.fill("");
+  assert.equal(await linkField.getAttribute("aria-invalid"), "false");
+  await cta.waitFor({ state: "detached" });
+  assert.ok(await downloadButton.isEnabled());
+  await linkField.fill(editedUrl);
+  await preview.locator(`a[href="${editedUrl}"]`).waitFor();
+  for (const copy of ["Shop.", "Visit example.com.", "https://shop.example.com/new?item=7#details"]) {
+    await page.getByLabel("Scene copy").fill(copy);
+    const renderedCopy = preview.getByText(copy, { exact: true });
+    await renderedCopy.waitFor();
+    assert.equal(await renderedCopy.evaluate((element) => element.closest("a")), null);
+    assert.equal(await cta.getAttribute("href"), editedUrl);
+  }
   await page.getByRole("button", { name: "Pitch", exact: true }).click();
   await preview.getByText("Organize team decisions in one place.").waitFor();
   const edited = "From <ideas> & action to decisions";
@@ -108,9 +112,10 @@ try {
   if (process.env.VIDEO_E2E_SCREENSHOT) await page.screenshot({ path: process.env.VIDEO_E2E_SCREENSHOT, fullPage: true });
 
   await page.getByRole("button", { name: "Call to action", exact: true }).click();
-  const exportedCtaCopy = `Visit ${editedDestination}.`;
+  const exportedCtaCopy = "Visit our featured product!";
   await page.getByLabel("Scene copy").fill(exportedCtaCopy);
-  await editedCta.waitFor();
+  await preview.getByText(exportedCtaCopy, { exact: true }).waitFor();
+  assert.equal(await cta.getAttribute("href"), editedUrl);
 
   const longTitle = "新機能のご紹介".repeat(titleLimit).slice(0, titleLimit);
   const longCopy = "チームの意思決定をひとつの場所にまとめます。".repeat(copyLimit).slice(0, copyLimit);
@@ -122,7 +127,7 @@ try {
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download HyperFrames project" }).click(),
+    downloadButton.click(),
   ]);
   assert.equal(download.suggestedFilename(), "hyperframes-promo.zip");
   if (process.env.VIDEO_E2E_BUNDLE) await download.saveAs(process.env.VIDEO_E2E_BUNDLE);
@@ -136,15 +141,13 @@ try {
   const exported = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await exported.setContent(source);
   const exportedCta = exported.locator("#scene-3 a");
-  assert.equal(await exportedCta.textContent(), editedDestination);
   assert.equal(await exportedCta.getAttribute("href"), editedUrl);
-  assert.equal(await exported.locator("#scene-3 .copy").textContent(), exportedCtaCopy);
+  assert.equal(await exported.locator("#scene-3 .copy").first().textContent(), exportedCtaCopy);
   await exported.getByText(longCopy, { exact: true }).waitFor();
   await assertSceneTextFits(exported.getByRole("heading", { name: longTitle }));
   await exported.close();
   console.log("✓ Full-length Japanese scene title and copy fit in the preview and downloaded composition");
-  console.log("✓ Localized CTA displays the decoded URL, and preview and export link to the full encoded target after editing");
-  console.log("✓ CTA edits distinguish sentence punctuation from valid bare and full HTTPS links");
+  console.log("✓ CTA Link is prefilled, validates HTTPS URLs, and independently updates preview and export without parsing scene copy");
   const after = await profile();
   assert.equal(after.credits, before.credits - 1);
   assert.equal(after.usage.generation.used, before.usage.generation.used + 1);
