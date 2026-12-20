@@ -133,7 +133,8 @@ export const openapi = (c: Ctx) => c.json({
   },
 });
 
-const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const batchVersion = "2025-03-26";
+const versions = ["2025-11-25", "2025-06-18", batchVersion];
 export const mcp = new Hono<App>();
 mcp.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
@@ -147,25 +148,42 @@ mcp.on(["GET", "DELETE"], "/", (c) => {
   c.header("Allow", "POST");
   return c.body(null, 405);
 });
+const rpcFailure = (code: number, message: string, id: string | number | null = null, status: 200 | 400 = 200) =>
+  { return { body: { jsonrpc: "2.0", id, error: { code, message } }, status }; };
+
 mcp.post("/", async (c) => {
-  const failure = (code: number, message: string, id: string | number | null = null, status: 200 | 400 = 200) =>
-    c.json({ jsonrpc: "2.0", id, error: { code, message } }, status);
-  const version = c.req.header("MCP-Protocol-Version");
-  if (version !== undefined && !versions.includes(version)) return failure(-32600, "Unsupported MCP protocol version.", null, 400);
-  if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return failure(-32600, "Send a JSON request.", null, 400);
+  const version = c.req.header("MCP-Protocol-Version") ?? batchVersion;
+  if (!versions.includes(version)) return c.json(rpcFailure(-32600, "Unsupported MCP protocol version.").body, 400);
+  if (c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return c.json(rpcFailure(-32600, "Send a JSON request.").body, 400);
   const raw = await readRequestText(c.req.raw, 25000);
-  if (raw === null) return failure(-32600, "Request too large.", null, 400);
+  if (raw === null) return c.json(rpcFailure(-32600, "Request too large.").body, 400);
   let packet: unknown;
   try { packet = JSON.parse(raw); }
-  catch { return failure(-32700, "Invalid JSON.", null, 400); }
+  catch { return c.json(rpcFailure(-32700, "Invalid JSON.").body, 400); }
+  if (Array.isArray(packet)) {
+    if (version !== batchVersion) return c.json(rpcFailure(-32600, "JSON-RPC batches are not supported by this protocol version.").body, 400);
+    if (!packet.length) return c.json(rpcFailure(-32600, "Invalid JSON-RPC message.").body, 400);
+    const responses = [];
+    for (const message of packet) {
+      const response = await dispatch(c, message);
+      if (response) responses.push(response.body);
+    }
+    return responses.length ? c.json(responses) : c.body(null, 202);
+  }
+  const response = await dispatch(c, packet);
+  return response ? c.json(response.body, response.status) : c.body(null, 202);
+});
+
+async function dispatch(c: Ctx, packet: unknown) {
+  const failure = rpcFailure;
   if (!record(packet) || packet.jsonrpc !== "2.0") return failure(-32600, "Invalid JSON-RPC message.", null, 400);
   const { id, method, params } = packet;
   const response = !Object.hasOwn(packet, "method") && (Object.hasOwn(packet, "result") !== Object.hasOwn(packet, "error"));
-  if (response && (typeof id === "string" || typeof id === "number")) return c.body(null, 202);
+  if (response && (typeof id === "string" || typeof id === "number")) return null;
   if (typeof method !== "string" || (id !== undefined && typeof id !== "string" && typeof id !== "number")) return failure(-32600, "Invalid JSON-RPC message.", null, 400);
-  if (id === undefined) return c.body(null, 202);
+  if (id === undefined) return null;
   if (params !== undefined && !record(params)) return failure(-32602, "Expected an object for params.", id);
-  const ok = (result: Data) => c.json({ jsonrpc: "2.0", id, result });
+  const ok = (result: Data) => ({ body: { jsonrpc: "2.0", id, result }, status: 200 as const });
   switch (method) {
     case "initialize": {
       const requested = params?.protocolVersion;
@@ -193,4 +211,4 @@ mcp.post("/", async (c) => {
     }
     default: return failure(-32601, "Method not found.", id);
   }
-});
+}

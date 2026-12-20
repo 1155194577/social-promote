@@ -78,6 +78,24 @@ async function verifyAgentAccess(member, other, admin, product) {
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     "create_campaign", "generate_hyperframe_video", "generate_posts", "get_quota_status", "get_traction_metrics", "list_campaigns", "schedule_post",
   ]);
+  const legacy = { ...headers, "MCP-Protocol-Version": "2025-03-26" };
+  const notification = { jsonrpc: "2.0", method: "notifications/initialized" };
+  const ping = { jsonrpc: "2.0", id: "batch-ping", method: "ping" };
+  const discovery = { jsonrpc: "2.0", id: "batch-list", method: "tools/list" };
+  const batch = [ping, notification, null, discovery];
+  const { body: batchResult } = await visitor.request("/mcp", { method: "POST", headers: legacy, data: batch });
+  assert.deepEqual(batchResult, [
+    { jsonrpc: "2.0", id: ping.id, result: {} },
+    { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC message." } },
+    { jsonrpc: "2.0", id: discovery.id, result: { tools } },
+  ]);
+  const noReplies = await visitor.request("/mcp", { method: "POST", headers: legacy, data: [notification, notification], status: 202 });
+  assert.equal(noReplies.body, "");
+  for (const [batchHeaders, data] of [[headers, [ping]], [legacy, []]]) {
+    const rejected = await visitor.request("/mcp", { method: "POST", headers: batchHeaders, data, status: 400 });
+    assert.equal(rejected.body.error.code, -32600);
+  }
+  console.log("✓ MCP 2025-03-26 batch replies omit notifications; notification-only batches return 202");
   const baseline = await call("get_quota_status");
   const { campaign } = await call("create_campaign", product);
   assert.deepEqual(campaign.posts, []);
