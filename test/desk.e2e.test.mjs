@@ -26,11 +26,12 @@ test("Worker E2E: public tickets, social inbox, metered FAQ replies and evergree
         `INSERT INTO connections VALUES ('${user}', 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4);
          INSERT INTO clicks (post_id, referrer, created_at) VALUES ('${post}', '', date('now', '-1 day') || ' 03:10:00');`]);
     },
-    async publishFixture(job) {
+    async publishFixture(job, status) {
       assert.match(job, /^[a-f0-9-]{36}$/);
+      assert.ok(["published", "failed"].includes(status));
       await exec(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", "--persist-to", liveState, "--command",
-        `UPDATE queue SET status = 'published' WHERE id = '${job}';
-          INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = '${job}';`]);
+        `UPDATE queue SET status = '${status}' WHERE id = '${job}';
+          INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = '${job}' AND status = 'published';`]);
     },
   } : await localWorker(t);
   const call = async (path, { method = "GET", data, cookie, origin = base, status = 200 } = {}) => {
@@ -99,10 +100,10 @@ async function localWorker(t) {
       await db.prepare("INSERT INTO connections VALUES (?, 'x', 'fixture-account', 'fixture-token', unixepoch() + 86400 * 4)").bind(user).run();
       await db.prepare("INSERT INTO clicks (post_id, referrer, created_at) VALUES (?, '', date('now', '-1 day') || ' 03:10:00')").bind(post).run();
     },
-    async publishFixture(job) {
+    async publishFixture(job, status) {
       await db.batch([
-        db.prepare("UPDATE queue SET status = 'published' WHERE id = ?").bind(job),
-        db.prepare("INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = ?").bind(job),
+        db.prepare("UPDATE queue SET status = ? WHERE id = ?").bind(status, job),
+        db.prepare("INSERT INTO publications (id, post_id, variant, likes) SELECT id, post_id, variant, 8 FROM queue WHERE id = ? AND status = 'published'").bind(job),
       ]);
     },
   };
@@ -177,11 +178,14 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   assert.equal(rules[0].next_check - queue[0].scheduled_at, 7 * 86400);
   const experimentPath = `/api/experiments/${post.id}`;
   const original = (await (await call(experimentPath, { cookie })).json()).a;
-  await publishFixture(queue[0].id);
-  const link = await call(`/r/evergreen/${queue[0].id}`, { status: 302 });
+  const repostLink = `/r/evergreen/${queue[0].id}`;
+  await call(repostLink, { status: 404 });
+  await publishFixture(queue[0].id, "failed");
+  const link = await call(repostLink, { status: 302 });
   const target = new URL(link.headers.get("Location"));
   assert.equal(target.searchParams.get("utm_content"), queue[0].id);
   await call(`/r/conversion.gif?click=${target.searchParams.get("sp_click")}`);
+  await publishFixture(queue[0].id, "published");
   assert.deepEqual((await (await call(experimentPath, { cookie })).json()).a, original);
   const traction = await (await call("/api/traction", { cookie })).json();
   assert.equal(traction.conversions, 1);

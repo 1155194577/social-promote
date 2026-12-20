@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog";
 import { hash, HttpError, json, token, type App, type Ctx } from "./core";
 import { readRequestText } from "./request-body";
+import { availableRepostLink } from "./repost-links";
 
 export async function traction(db: D1Database, owner?: string) {
   const filter = owner ? " WHERE c.user_id = ?" : "";
@@ -128,7 +129,7 @@ async function trackRedirect(c: Ctx) {
   const db = c.env.DB;
   const source = repost ? db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, q.variant
     FROM queue q JOIN posts p ON p.id = q.post_id JOIN campaigns c ON c.id = p.campaign_id
-    WHERE q.id = ? AND q.repost_hook IS NOT NULL AND q.status IN ('processing', 'published')`).bind(code)
+    WHERE q.id = ? AND ${availableRepostLink}`).bind(code)
     : db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, 'A' AS variant
     FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE p.code = ?
     UNION ALL SELECT p.id, p.platform, c.id, c.url, c.title, 'B' FROM experiments e JOIN posts p ON p.id = e.post_id
