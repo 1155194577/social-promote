@@ -429,6 +429,46 @@ ALTER TABLE decision_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE decision_tickets ENABLE ROW LEVEL SECURITY;
 `;
 
+const tutorialSchema = `
+ALTER TABLE users ADD COLUMN tutorial_seen INTEGER NOT NULL DEFAULT 0 CHECK (tutorial_seen IN (0, 1));
+UPDATE users SET tutorial_seen = 1;
+`;
+
+const assetSchema = `
+CREATE TABLE assets (
+  rowid BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES campaigns(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('video', 'model3d', 'image', 'other')),
+  mime_type TEXT NOT NULL,
+  file_ext TEXT NOT NULL DEFAULT '',
+  size_bytes INTEGER NOT NULL,
+  share_code TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))
+);
+CREATE INDEX assets_user_created ON assets(user_id, created_at);
+CREATE INDEX assets_campaign ON assets(campaign_id);
+
+CREATE TABLE asset_parts (
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL,
+  bytes BYTEA NOT NULL,
+  PRIMARY KEY (asset_id, part)
+);
+
+ALTER TABLE posts ADD COLUMN asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL;
+CREATE INDEX posts_asset ON posts(asset_id);
+
+ALTER TABLE queue ADD COLUMN media_ref TEXT;
+ALTER TABLE queue ADD COLUMN media_poll_after BIGINT;
+ALTER TABLE queue ADD COLUMN media_attempts INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE assets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE asset_parts ENABLE ROW LEVEL SECURITY;
+`;
+
 export function ensurePostgresSchema(pool: Pool): Promise<void> {
   const previous = bootstraps.get(pool);
   if (previous) return previous;
@@ -455,6 +495,14 @@ export function ensurePostgresSchema(pool: Pool): Promise<void> {
     if (!applied.has(3)) {
       await client.query(decisionSchema);
       await client.query("INSERT INTO social_promote_migrations (version) VALUES (3)");
+    }
+    if (!applied.has(4)) {
+      await client.query(tutorialSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (4)");
+    }
+    if (!applied.has(5)) {
+      await client.query(assetSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (5)");
     }
   }, "READ COMMITTED").catch((error) => {
     bootstraps.delete(pool);

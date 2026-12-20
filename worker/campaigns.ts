@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { Asset } from "../shared/assets.ts";
 import type { BrandDNA } from "../shared/brand-dna.ts";
 import { platformIds, platforms, type Campaign, type Draft, type Platform } from "../shared/catalog.ts";
 import { frequencies, goals, tones, type Preferences } from "../shared/onboarding.ts";
@@ -8,6 +9,7 @@ import { getOnboarding } from "./onboarding.ts";
 import { chineseDraftPenalty, chineseGrounding, chineseGuidance, formatChineseBody, isChinesePlatform } from "./chinese-drafts.ts";
 import { readDraftResponse, repairDrafts } from "./draft-repair.ts";
 import { getBrandDNA } from "./brand-dna.ts";
+import { assetFields, requireAsset, withAssetUrl, type AssetRow } from "./assets.ts";
 
 export interface Post {
   id: string;
@@ -17,11 +19,12 @@ export interface Post {
   hashtags: string;
   code: string;
   campaign_id: string;
+  asset_id: string | null;
 }
 type Generated = { platform: Platform; hook: string; body: string; hashtags: string[] };
 type CampaignRow = Omit<Campaign, "posts">;
 
-export function draft(post: Post, origin: string): Draft {
+export function draft(post: Post, origin: string, asset?: Asset | null): Draft {
   const trackedUrl = `${origin}/r/${post.code}`;
   const hashtags = JSON.parse(post.hashtags) as string[];
   const format = (value: string) => [value, hashtags.join(" "), trackedUrl].filter(Boolean).join("\n\n");
@@ -31,7 +34,7 @@ export function draft(post: Post, origin: string): Draft {
   } else if (post.platform === "threads" && format(body).length > 500) {
     body = body.slice(0, 499 - format("").length - 2).trimEnd() + "…";
   }
-  return { id: post.id, platform: post.platform, hook: post.hook, body: post.body, hashtags, trackedUrl, copy: format(body) };
+  return { id: post.id, platform: post.platform, hook: post.hook, body: post.body, hashtags, trackedUrl, copy: format(body), assetId: post.asset_id, ...(asset !== undefined && { asset }) };
 }
 
 async function requestDrafts(env: Env, channels: Platform[], instruction: string, context: string, title: string, attempt: number): Promise<Generated[]> {
@@ -131,22 +134,38 @@ export async function alternate(db: D1Database, post: Post) {
 export async function listCampaigns(c: Ctx) {
   const db = c.env.DB;
   const user = c.get("user");
-  const result = await db.batch<CampaignRow | Post>([
+  const result = await db.batch<CampaignRow | Post | AssetRow>([
     db.prepare("SELECT id, title, url FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40").bind(user.id),
     db.prepare("SELECT * FROM posts WHERE campaign_id IN (SELECT id FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40)").bind(user.id),
     db.prepare(`SELECT e.post_id AS id, e.code, e.hook, e.body FROM experiments e JOIN posts p ON p.id = e.post_id
       WHERE p.campaign_id IN (SELECT id FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40)`).bind(user.id),
+    db.prepare(`SELECT ${assetFields} FROM assets WHERE user_id = ? AND id IN (
+      SELECT asset_id FROM posts WHERE campaign_id IN (SELECT id FROM campaigns WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40)
+    )`).bind(user.id, user.id),
   ]);
   const rows = result[0].results as CampaignRow[];
   const posts = result[1].results as Post[];
   const variants = new Map((result[2].results as Post[]).map((post) => [post.id, post]));
   const origin = site(c);
+  const assets = new Map((result[3].results as AssetRow[]).map((asset) => [asset.id, withAssetUrl(asset, origin)]));
   return { campaigns: rows.map((row) => ({ ...row, posts: platformIds.flatMap((platform) =>
     posts.filter((p) => p.campaign_id === row.id && p.platform === platform).map((p) => {
       const other = variants.get(p.id);
-      return { ...draft(p, origin), ...(other && { alternate: draft({ ...p, ...other }, origin) }) };
+      const asset = assets.get(p.asset_id ?? "") ?? null;
+      return { ...draft(p, origin, asset), ...(other && { alternate: draft({ ...p, ...other }, origin, asset) }) };
     })) })) };
 }
+
+campaigns.patch("/posts/:id/asset", async (c) => {
+  const db = c.env.DB;
+  const owner = c.get("user").id;
+  const post = await findPost(db, c.req.param("id"), owner);
+  if (!post) throw new HttpError(404, "Post not found.");
+  const { assetId } = await json(c);
+  const asset = await requireAsset(db, assetId, owner);
+  await db.prepare("UPDATE posts SET asset_id = ? WHERE id = ?").bind(asset?.id ?? null, post.id).run();
+  return c.json({ post: draft({ ...post, asset_id: asset?.id ?? null }, site(c), asset && withAssetUrl(asset, site(c))) });
+});
 
 campaigns.post("/:postId/experiment", async (c) => {
   const db = c.env.DB;
@@ -204,7 +223,7 @@ async function generateCampaign(c: Ctx, id: string, { title, url, description, p
   } catch {
     throw new HttpError(502, "The AI could not produce a complete campaign. No credit was used. Try again.");
   }
-  const posts = generated.map((post) => ({ ...post, campaign_id: id, id: crypto.randomUUID(), code: token(9), hashtags: JSON.stringify(post.hashtags) }));
+  const posts = generated.map((post) => ({ ...post, campaign_id: id, asset_id: null, id: crypto.randomUUID(), code: token(9), hashtags: JSON.stringify(post.hashtags) }));
   await db.batch([
     charge(db, c.get("user").id, "generation", id),
     ...(insert ? [insert] : []),

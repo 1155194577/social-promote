@@ -1,5 +1,7 @@
 import type { Plan, Platform } from "../shared/catalog";
 
+import { assetSizeError, type Asset } from "../shared/assets";
+
 export interface Profile {
   id: string;
   email: string;
@@ -81,3 +83,26 @@ export async function api<T>(path: string, method = "GET", data?: unknown): Prom
 }
 
 export const message = (error: unknown) => error instanceof Error ? error.message : "The request failed.";
+
+export async function uploadAsset(file: File, options: { name?: string; campaignId?: string; onProgress?: (percent: number) => void } = {}) {
+  const validation = assetSizeError(file.size);
+  if (validation) throw new Error(validation);
+  const form = new FormData();
+  form.set("file", file);
+  if (options.name?.trim()) form.set("name", options.name.trim());
+  if (options.campaignId) form.set("campaignId", options.campaignId);
+  return new Promise<Asset>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/assets");
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) options.onProgress?.(Math.round(event.loaded / event.total * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status === 201 && xhr.response?.asset) resolve(xhr.response.asset);
+      else reject(new ApiError(xhr.status, xhr.response?.error || "The asset could not be uploaded."));
+    };
+    xhr.onerror = () => reject(new Error("The upload failed. Check your connection and try again."));
+    xhr.send(form);
+  });
+}

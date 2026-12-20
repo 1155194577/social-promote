@@ -12,6 +12,7 @@ import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HelpOutlineRounded from "@mui/icons-material/HelpOutlineRounded";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import InsightsOutlined from "@mui/icons-material/InsightsOutlined";
+import PermMediaOutlined from "@mui/icons-material/PermMediaOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
 import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
@@ -22,6 +23,7 @@ import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
 import ViewInArOutlined from "@mui/icons-material/ViewInArOutlined";
 import { plans, platformIds } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
+import { AssetLibrary } from "./assets";
 import { ConnectAgent } from "./connect-agent";
 import { DecisionEngine } from "./decisions";
 import { LanguageProvider, LanguageSwitcher, useLanguage } from "./i18n";
@@ -58,6 +60,7 @@ const theme = createTheme({
 const sections = [
   { path: "/", label: "nav.overview", icon: SpaceDashboardOutlined },
   { path: "/campaigns", label: "nav.campaigns", icon: CampaignOutlined },
+  { path: "/assets", label: "nav.assets", icon: PermMediaOutlined },
   { path: "/videos", label: "nav.video", icon: MovieCreationOutlined },
   { path: "/studio", label: "nav.studio", icon: ViewInArOutlined },
   { path: "/traction", label: "nav.traction", icon: BarChartOutlined },
@@ -291,6 +294,7 @@ function App() {
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+          path === "/assets" ? <AssetLibrary /> :
           path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio user={user} refresh={refresh} /></Suspense> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingCrm")} />}><Crm /></Suspense> :

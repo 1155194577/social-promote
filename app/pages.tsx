@@ -5,10 +5,12 @@ import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
+import { canPreviewAsset, type Asset } from "../shared/assets";
 import { platformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import type { OnboardingState } from "../shared/onboarding";
 import type { StudioAsset } from "../shared/studio";
 import { api, message, type Account, type Analytics, type AnalyticsAccounts, type Breakdown, type Counts, type Engagement, type Experiment, type Job, type Profile, type Publication, type Variant } from "./api";
+import { PostAsset } from "./assets";
 import { useLanguage } from "./i18n";
 import { PlatformLabel } from "./platform-icon";
 
@@ -27,7 +29,7 @@ export function useLoad<T>(path: string, interval?: number) {
     const timer = interval ? setInterval(get, interval) : undefined;
     return () => { active = false; clearInterval(timer); };
   }, [path, version, interval]);
-  return { data, error, refresh: () => setVersion((n) => n + 1) };
+  return { data, setData, error, refresh: () => setVersion((n) => n + 1) };
 }
 
 function CampaignVideos({ id }: { id: string }) {
@@ -45,6 +47,7 @@ const time = (value: number) => new Date(value * 1000).toLocaleString();
 export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
   const { t } = useLanguage();
   const list = useLoad<{ campaigns: Campaign[] }>("/campaigns");
+  const library = useLoad<{ assets: Asset[] }>("/assets");
   const accounts = useLoad<{ platforms: Account[] }>("/social");
   const onboarding = useLoad<OnboardingState>("/onboarding");
   const preferences = onboarding.data?.preferences;
@@ -88,11 +91,24 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     if (!publish) return;
     setBusy(true);
     try {
-      await api("/social/queue", "POST", { postId: publish.post.id, variant: publish.variant, ...(date ? { scheduledAt: new Date(date).toISOString() } : {}) });
+      await api("/social/queue", "POST", { postId: publish.post.id, variant: publish.variant, assetId: publish.post.assetId, ...(date ? { scheduledAt: new Date(date).toISOString() } : {}) });
       setNotice("Added to the publishing queue."); setError(""); setPublish(undefined); setDate("");
       await refresh();
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
+  }
+  async function attach(postId: string, assetId: string | null, uploaded?: Asset) {
+    if (uploaded) {
+      library.setData((previous) => previous && { assets: [uploaded, ...previous.assets] });
+      library.refresh();
+    }
+    const { post } = await api<{ post: Draft }>(`/campaigns/posts/${postId}/asset`, "PATCH", { assetId });
+    const media = { asset: post.asset, assetId: post.assetId };
+    const update = (campaign: Campaign) => ({ ...campaign, posts: campaign.posts.map((draft) => draft.id === postId
+      ? { ...draft, ...media, ...(draft.alternate && { alternate: { ...draft.alternate, ...media } }) } : draft) });
+    setRecent((previous) => previous && update(previous));
+    list.setData((previous) => previous && { campaigns: previous.campaigns.map(update) });
+    list.refresh();
   }
   function publishDraft(post: Draft, variant: Variant) { setError(""); setDate(""); setPublish({ post, variant }); }
   const tracked = (draft: Draft, variant: Variant) => <Stack direction="row" gap={1} flexWrap="wrap">
@@ -101,6 +117,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => publishDraft(draft, variant)}>Publish / schedule</Button>}
     <Button onClick={() => setTrack({ post: draft, variant })}>Track published post</Button>
   </Stack>;
+  const publishingMedia = publish?.post.asset;
   return <>
     <Heading label={t("overview.studio")} title={t("nav.campaigns")}>{t("campaigns.description")}</Heading>
     {(error || list.error || accounts.error || onboarding.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error || onboarding.error}</Alert>}
@@ -125,6 +142,9 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
               {current.posts.map((post) => <Tab key={post.id} id={`channel-${post.platform}`} aria-controls={`draft-${post.platform}`} value={post.platform} label={<PlatformLabel platform={post.platform} />} />)}
             </Tabs>
             {post && <div role="tabpanel" id={`draft-${channel}`} aria-labelledby={`channel-${channel}`} tabIndex={0}>
+              <PostAsset key={post.id} asset={post.asset} assets={library.data?.assets} assetError={library.error} campaignId={current.id}
+                automatic={Boolean(account?.supported && account.connected) && Boolean(post.asset && canPreviewAsset(post.asset.mime_type))}
+                onAttach={(id, uploaded) => attach(post.id, id, uploaded)} />
               {post.alternate && <h3>Variant A · Original</h3>}
               <div className="copy-preview">{post.copy}</div>
               {tracked(post, "A")}
@@ -143,7 +163,16 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     <Dialog open={Boolean(publish)} onClose={() => !busy && setPublish(undefined)} fullWidth maxWidth="xs">
       <form onSubmit={queue}>
         <DialogTitle>Publish {publish?.variant} to {publish && <PlatformLabel platform={publish.post.platform} />}</DialogTitle>
-        <DialogContent><Stack pt={1} spacing={2}><TextField label="Schedule for (local time)" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Leave empty to publish now." />{error && <Alert severity="error">{error}</Alert>}</Stack></DialogContent>
+        <DialogContent><Stack pt={1} spacing={2}>
+          {publishingMedia && (canPreviewAsset(publishingMedia.mime_type)
+            ? <div className="form-note">Attached media: {publishingMedia.name}. The draft’s attachment at publish time is used.</div>
+            : <Alert severity="warning">{["image", "video"].includes(publishingMedia.category)
+              ? "Replace or detach this file before publishing automatically. You can download it to publish manually."
+              : "This attachment will not be included automatically. Download it and publish manually to include it."}</Alert>)}
+          {publishingMedia && publish?.post.platform === "x" && canPreviewAsset(publishingMedia.mime_type) && <div className="form-note">If you connected X before media uploads were available, reconnect X to grant upload permission.</div>}
+          <TextField label="Schedule for (local time)" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Leave empty to publish now." />
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack></DialogContent>
         <DialogActions><Button disabled={busy} onClick={() => setPublish(undefined)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">{date ? "Schedule post" : "Publish now"}</Button></DialogActions>
       </form>
     </Dialog>

@@ -1,3 +1,5 @@
+import type { Asset } from "./assets.ts";
+
 export const platforms = {
   x: { name: "X", strategy: "Conversational and direct, with a strong first line", max: 280 },
   linkedin: { name: "LinkedIn", strategy: "Lead with a professional insight and invite discussion", max: 1800 },
@@ -32,6 +34,8 @@ export interface Draft {
   hashtags: string[];
   trackedUrl: string;
   copy: string;
+  assetId?: string | null;
+  asset?: Asset | null;
   alternate?: Draft;
 }
 export interface Campaign {
