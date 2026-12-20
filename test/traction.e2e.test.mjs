@@ -29,7 +29,9 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
       if (url.pathname.endsWith("/videos")) return Response.json({ items: [{ statistics: { likeCount: "12", commentCount: "2", viewCount: "500" } }] });
       return Response.json({ items: [{
         snippet: { topLevelComment: { id: "top", snippet: { authorDisplayName: "Alex", textOriginal: "Great video", publishedAt: "2025-11-04T01:00:00Z" } } },
-        replies: { comments: [{ id: "reply", snippet: { authorDisplayName: "Rae", textOriginal: "Thanks!", publishedAt: "2025-11-05T01:00:00Z" } }] },
+        replies: { comments: [{ id: "reply", snippet: { authorDisplayName: "Rae",
+          textDisplay: url.searchParams.get("textFormat") === "plainText" ? "Thanks & welcome!" : "Thanks &amp; welcome!",
+          publishedAt: "2025-11-05T01:00:00Z" } }] },
       }] });
     },
   }));
@@ -122,6 +124,7 @@ test("Worker E2E: traction, CSV, conversions, engagement and A/B tracking", { ti
   assert.ok(engagement.feed.some((item) => item.body === "Manual note"));
   const thread = await json(`/api/engagement?publicationId=${entry.id}`, { cookie: owner }, 200);
   assert.equal(thread.feed.find((item) => item.id === "reply").parent_id, "top");
+  assert.equal(thread.feed.find((item) => item.id === "reply").body, "Thanks & welcome!");
   assert.deepEqual((await json("/api/engagement", { cookie: other }, 200)).feed, []);
   await db.batch(Array.from({ length: 60 }, (_, i) =>
     db.prepare("INSERT INTO publications (id, post_id, variant, created_at) VALUES (?, ?, 'A', unixepoch() + 1)")

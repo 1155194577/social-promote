@@ -63,7 +63,7 @@ export async function fetchEngagement(platform: SyncPlatform, externalId: string
       if (!video) throw new Error("Video not found");
       const stats = row(video.statistics);
       snapshot = counts(stats.likeCount, stats.commentCount, undefined, stats.viewCount);
-      const comments = await optional(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&order=time&maxResults=12&videoId=${id}`);
+      const comments = await optional(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&textFormat=plainText&order=time&maxResults=12&videoId=${id}`);
       const parse = (item: Row, parent?: unknown) => {
         const snippet = row(item.snippet);
         return comment(item.id, snippet.authorDisplayName, snippet.textOriginal ?? snippet.textDisplay, snippet.publishedAt, parent);
