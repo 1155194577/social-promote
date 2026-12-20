@@ -49,7 +49,7 @@ publicSupport.post("/:campaignId", async (c) => {
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `support:${ip}` })).success) {
     throw new HttpError(429, "Too many requests. Try again in a minute.");
   }
-  const data = await json(c, 6000);
+  const data = await json(c);
   const { id } = await product(c);
   const author = str(data.name, 100, "name");
   const email = contact(data.email);

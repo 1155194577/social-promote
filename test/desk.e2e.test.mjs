@@ -117,8 +117,11 @@ async function verifyDesk(call, campaign, cookie, other) {
   await call(publicUrl, { method: "OPTIONS", origin: external, status: 204 });
   assert.deepEqual(await (await call(publicUrl, { origin: external })).json(), { title: "Atlas" });
   await call(publicUrl, { method: "POST", origin: external, data: { name: "Pat", email: "bad", message: "Question" }, status: 400 });
+  const question = "Can I get an invoice?";
+  const message = question + "票".repeat(3000 - question.length);
+  await call(publicUrl, { method: "POST", origin: external, data: { name: "Pat", email: "pat@example.com", message: message + "票" }, status: 400 });
   const submission = await call(publicUrl, {
-    method: "POST", origin: external, data: { name: "Pat", email: "pat@example.com", category: "billing", message: "Can I get an invoice?" }, status: 201,
+    method: "POST", origin: external, data: { name: "Pat", email: "pat@example.com", category: "billing", message }, status: 201,
   });
   assert.equal(submission.headers.get("Access-Control-Allow-Origin"), "*");
   const { id } = await submission.json();
@@ -138,6 +141,7 @@ async function verifyDesk(call, campaign, cookie, other) {
   const inbox = (await (await call(support, { cookie })).json()).tickets;
   assert.deepEqual(inbox.map((ticket) => ticket.source).sort(), ["comment", "dm", "form"]);
   const ticket = inbox.find((ticket) => ticket.id === id);
+  assert.equal(ticket.message, message);
   assert.equal(ticket.draft, answer);
   assert.equal(ticket.status, "escalated");
   assert.equal(ticket.category, "billing");
