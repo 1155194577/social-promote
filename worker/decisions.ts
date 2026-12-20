@@ -33,11 +33,15 @@ decisions.get("/bandits", async (c) => {
     db.prepare(`SELECT p.id AS postId, a.variant, ${counts} ${events} JOIN experiments e ON e.post_id = p.id
       WHERE ${filters} AND a.repost_job_id IS NULL AND a.created_at >= e.created_at GROUP BY p.id, a.variant`).bind(campaignId),
     db.prepare(`SELECT COALESCE(a.platform, p.platform) AS id, ${counts} ${events} WHERE ${filters} GROUP BY 1`).bind(campaignId),
-    db.prepare(`SELECT CAST(CAST(strftime('%H', (
+    db.prepare(`SELECT CAST(CAST(strftime('%H', CASE WHEN a.repost_job_id IS NOT NULL THEN (
       SELECT s.published_at FROM publications s
-      WHERE s.post_id = p.id AND s.variant = a.variant AND s.published_at <= unixepoch(a.created_at)
+      WHERE s.id = a.repost_job_id AND s.post_id = p.id AND s.variant = a.variant
+    ) ELSE (
+      SELECT s.published_at FROM publications s
+      LEFT JOIN queue q ON q.id = s.id
+      WHERE s.post_id = p.id AND s.variant = a.variant AND s.published_at <= unixepoch(a.created_at) AND q.repost_hook IS NULL
       ORDER BY s.published_at DESC LIMIT 1
-    ), 'unixepoch') AS INTEGER) / 6 AS TEXT) AS id, ${counts} ${events} WHERE ${filters} GROUP BY 1`).bind(campaignId),
+    ) END, 'unixepoch') AS INTEGER) / 6 AS TEXT) AS id, ${counts} ${events} WHERE ${filters} GROUP BY 1`).bind(campaignId),
   ]);
   const experiments = posts.results.filter((post) => post.experiment).map(({ id, platform }) => ({
     postId: id, label: platformName(platform),
