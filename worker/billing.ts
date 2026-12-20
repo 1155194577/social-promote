@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { plans, type Plan } from "../shared/catalog";
 import { HttpError, json, site, type App, type Env } from "./core";
 import { readRequestText } from "./request-body";
+import { startCheckout } from "./checkout";
 
 const paid = ["starter", "pro", "growth"] as const;
 type Paid = (typeof paid)[number];
@@ -31,21 +32,24 @@ billing.post("/checkout", async (c) => {
   await c.env.DB.prepare("UPDATE users SET stripe_customer = ? WHERE id = ?").bind(customer, user.id).run();
   const subscriptions = await api.subscriptions.list({ customer, status: "all", limit: 20 });
   if (subscriptions.data.some((s) => active(s) || s.status === "unpaid" || s.status === "paused")) throw new HttpError(409, "Manage your existing subscription in the billing portal.");
-  const existing = await api.checkout.sessions.list({ customer, status: "open", limit: 20 });
-  for (const item of existing.data) {
-    if (item.metadata?.plan === plan && item.url) return c.json({ mode: "stripe", url: item.url });
-    await api.checkout.sessions.expire(item.id);
+  try {
+    const session = await startCheckout(api.checkout.sessions, customer, plan as Paid, {
+      mode: "subscription",
+      customer,
+      client_reference_id: user.id,
+      line_items: [{ price, quantity: 1 }],
+      metadata: { plan: plan as Paid },
+      success_url: `${site(c)}/billing?checkout=complete`,
+      cancel_url: `${site(c)}/billing`,
+    });
+    return c.json({ mode: "stripe", url: session.url });
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeIdempotencyError ||
+        (error instanceof Stripe.errors.StripeError && error.code === "idempotency_key_in_use")) {
+      throw new HttpError(409, "Another checkout is in progress. Close it or try again.");
+    }
+    throw error;
   }
-  const session = await api.checkout.sessions.create({
-    mode: "subscription",
-    customer,
-    client_reference_id: user.id,
-    line_items: [{ price, quantity: 1 }],
-    metadata: { plan: plan as Paid },
-    success_url: `${site(c)}/billing?checkout=complete`,
-    cancel_url: `${site(c)}/billing`,
-  }, { idempotencyKey: `checkout-${user.id}-${plan}-${Math.floor(Date.now() / 60000)}` });
-  return c.json({ mode: "stripe", url: session.url });
 });
 
 billing.post("/portal", async (c) => {
