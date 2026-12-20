@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Tab, Tabs, TextField } from "@mui/material";
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, MenuItem, Stack, Tab, Tabs, TextField, Tooltip } from "@mui/material";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
-import { platformIds, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { platformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import type { OnboardingState } from "../shared/onboarding";
 import type { StudioAsset } from "../shared/studio";
-import { api, message, type Account, type Analytics, type Job, type Profile } from "./api";
+import { api, message, type Account, type Analytics, type AnalyticsAccounts, type Breakdown, type Counts, type Engagement, type Experiment, type Job, type Profile, type Publication, type Variant } from "./api";
 import { PlatformLabel } from "./platform-icon";
 
 export function Heading({ label, title, children }: { label: string; title: string; children: ReactNode }) {
@@ -53,12 +53,13 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const [selection, setSelection] = useState("");
   const [channelChoice, setChannel] = useState<Draft["platform"]>();
   const preferredChannel = channelChoice ?? preferences?.platforms[0] ?? "x";
-  const [publish, setPublish] = useState<Draft>();
+  const [publish, setPublish] = useState<{ post: Draft; variant: Variant }>();
+  const [track, setTrack] = useState<{ post: Draft; variant: Variant }>();
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const campaigns = [...(recent ? [recent] : []), ...(list.data?.campaigns.filter((c) => c.id !== recent?.id) ?? [])];
+  const campaigns = [...(recent && !list.data?.campaigns.some((c) => c.id === recent.id) ? [recent] : []), ...(list.data?.campaigns ?? [])];
   const current = campaigns.find((c) => c.id === selection) ?? campaigns[0];
   const post = current?.posts.find((p) => p.platform === preferredChannel) ?? current?.posts[0];
   const channel = post?.platform ?? false;
@@ -85,12 +86,19 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     if (!publish) return;
     setBusy(true);
     try {
-      await api("/social/queue", "POST", { postId: publish.id, ...(date ? { scheduledAt: new Date(date).toISOString() } : {}) });
+      await api("/social/queue", "POST", { postId: publish.post.id, variant: publish.variant, ...(date ? { scheduledAt: new Date(date).toISOString() } : {}) });
       setNotice("Added to the publishing queue."); setError(""); setPublish(undefined); setDate("");
       await refresh();
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
+  function publishDraft(post: Draft, variant: Variant) { setError(""); setDate(""); setPublish({ post, variant }); }
+  const tracked = (draft: Draft, variant: Variant) => <Stack direction="row" gap={1} flexWrap="wrap">
+    <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(draft.copy, "Copy pack copied.")}>Copy pack</Button>
+    <Button variant="outlined" startIcon={<LinkOutlined />} onClick={() => copy(draft.trackedUrl, "Tracked link copied.")}>Copy link</Button>
+    {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => publishDraft(draft, variant)}>Publish / schedule</Button>}
+    <Button onClick={() => setTrack({ post: draft, variant })}>Track published post</Button>
+  </Stack>;
   return <>
     <Heading label="CAMPAIGN STUDIO" title="Campaigns">Give the AI your product details and get a native draft for each social channel.</Heading>
     {(error || list.error || accounts.error || onboarding.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error || onboarding.error}</Alert>}
@@ -115,53 +123,251 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
               {current.posts.map((post) => <Tab key={post.id} id={`channel-${post.platform}`} aria-controls={`draft-${post.platform}`} value={post.platform} label={<PlatformLabel platform={post.platform} />} />)}
             </Tabs>
             {post && <div role="tabpanel" id={`draft-${channel}`} aria-labelledby={`channel-${channel}`} tabIndex={0}>
+              {post.alternate && <h3>Variant A · Original</h3>}
               <div className="copy-preview">{post.copy}</div>
-              <Stack direction="row" gap={1} flexWrap="wrap">
-                <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(post.copy, "Copy pack copied.")}>Copy pack</Button>
-                <Button variant="outlined" startIcon={<LinkOutlined />} onClick={() => copy(post.trackedUrl, "Tracked link copied.")}>Copy link</Button>
-                {account?.supported && account.connected && <Button variant="outlined" startIcon={<SendOutlined />} onClick={() => { setError(""); setDate(""); setPublish(post); }}>Publish / schedule</Button>}
-              </Stack>
+              {tracked(post, "A")}
               {(!account?.supported || !account.connected) && <div className="form-note">{account?.supported ? "Connect your account to publish or schedule from this workspace." : "Copy pack available · publish manually on this channel."}</div>}
+              {post.alternate ? <>
+                <h3>Variant B · Challenger</h3><div className="copy-preview">{post.alternate.copy}</div>
+                {tracked(post.alternate, "B")}
+                <Comparison key={post.id} postId={post.id} />
+              </> : <CreateExperiment key={post.id} post={post} onSave={list.refresh} />}
             </div>}
-            <CampaignVideos key={current.id} id={current.id} />
+            <CampaignVideos key={`videos-${current.id}`} id={current.id} />
+            <ConversionKey key={`conversion-${current.id}`} campaignId={current.id} />
           </Stack>}
       </section>
     </div>
     <Dialog open={Boolean(publish)} onClose={() => !busy && setPublish(undefined)} fullWidth maxWidth="xs">
       <form onSubmit={queue}>
-        <DialogTitle>Publish to {publish && <PlatformLabel platform={publish.platform} />}</DialogTitle>
+        <DialogTitle>Publish {publish?.variant} to {publish && <PlatformLabel platform={publish.post.platform} />}</DialogTitle>
         <DialogContent><Stack pt={1} spacing={2}><TextField label="Schedule for (local time)" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Leave empty to publish now." />{error && <Alert severity="error">{error}</Alert>}</Stack></DialogContent>
         <DialogActions><Button disabled={busy} onClick={() => setPublish(undefined)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">{date ? "Schedule post" : "Publish now"}</Button></DialogActions>
+      </form>
+    </Dialog>
+    {track && <LogEngagement draft={track.post} variant={track.variant} onClose={() => setTrack(undefined)}
+      onSave={() => { setTrack(undefined); setNotice("Published post tracked. Find its metrics and comments in Traction."); }} />}
+  </>;
+}
+
+const metricNames = { likes: "Likes", comments: "Comments", shares: "Shares / reposts", views: "Views" } as const;
+const metricKeys = Object.keys(metricNames) as (keyof Counts)[];
+const number = (value: number | null) => value === null ? "—" : nfmt(value);
+const percent = (value: number | null, scale = 1) => value === null ? "—" : `${(value * scale).toFixed(1)}%`;
+
+function CreateExperiment({ post, onSave }: { post: Draft; onSave: () => void }) {
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      await api(`/campaigns/${post.id}/experiment`, "POST", Object.fromEntries(new FormData(e.currentTarget)));
+      setShow(false); onSave();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <Button sx={{ mt: 1 }} onClick={() => setShow(true)}>Start A/B test</Button>
+    <Dialog open={show} onClose={() => !busy && setShow(false)} fullWidth maxWidth="sm">
+      <form onSubmit={save}>
+        <DialogTitle>Create Variant B · {platforms[post.platform].name}</DialogTitle>
+        <DialogContent><Stack pt={1} spacing={2}>
+          <div>Variant A keeps its current copy and link. Change the hook, copy, or call to action for B and publish it using its own link.</div>
+          <TextField label="Variant B hook" name="hook" defaultValue={post.hook} required slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField label="Variant B body / CTA" name="body" defaultValue={post.body} required multiline minRows={3} slotProps={{ htmlInput: { maxLength: platforms[post.platform].max } }} />
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack></DialogContent>
+        <DialogActions><Button disabled={busy} onClick={() => setShow(false)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">Create variant</Button></DialogActions>
       </form>
     </Dialog>
   </>;
 }
 
+function Comparison({ postId }: { postId: string }) {
+  const { data, error } = useLoad<Experiment>(`/experiments/${postId}`, 12000);
+  return <Box component="section" sx={{ mt: 2 }} aria-label="A/B variant comparison">
+    <h3>A/B results</h3>
+    {error && <Alert severity="error">{error}</Alert>}
+    {!data ? (!error && loading) : <>
+      <div className="layout-2">{(["a", "b"] as const).map((key) => {
+        const sample = data[key];
+        const variant = key.toUpperCase();
+        return <section className="tile" key={key}>
+          <h4>Variant {variant} {data.result.winner === variant && <Chip size="small" color="success" label="Winner" />}</h4>
+          <div>{nfmt(sample.clicks)} clicks · {nfmt(sample.visitors)} unique</div>
+          <div>{nfmt(sample.converted)} converted · {percent(key === "a" ? data.result.rateA : data.result.rateB, 100)} conversion rate</div>
+          <Stack mt={1}>{metricKeys.map((name) => <small key={name}>{metricNames[name]}: {number(sample.metrics[name])}</small>)}</Stack>
+        </section>;
+      })}</div>
+      <p>B vs A lift: {percent(data.result.lift)} · Confidence: {percent(data.result.confidence)}</p>
+      <div className="form-note">{data.overlap ? "No winner declared: at least one visitor clicked both variants." : data.result.confidence === null ?
+        "Confidence needs at least five converted and five non-converted unique visitors per variant." : !data.result.winner ? "No winner at 95% confidence yet." : "Winner at 95% confidence."}
+        {" "}Use separate, randomly assigned audiences when possible. Links do not split traffic automatically.</div>
+    </>}
+  </Box>;
+}
+
+function ConversionKey({ campaignId }: { campaignId: string }) {
+  const [key, setKey] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function generate() {
+    setBusy(true); setError("");
+    try { setKey((await api<{ key: string }>("/traction/conversion-key", "POST", { campaignId })).key); }
+    catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  return <Box component="details" sx={{ mt: 1 }}>
+    <summary>Conversion tracking setup</summary>
+    <p>Keep the <code>sp_click</code> query value through checkout. On your success page, send it to <code>/r/conversion.gif?click=…</code> on this portal, or use the authenticated <code>POST /r/conversion</code> webhook with JSON <code>{'{"click":"…"}'}</code>.</p>
+    <Button disabled={busy} onClick={generate}>Generate / rotate webhook key</Button>
+    <div className="form-note">Rotating invalidates the previous key. Keep it on your server; it is shown only once.</div>
+    {key && <TextField label="Campaign webhook bearer key" fullWidth margin="dense" value={key} slotProps={{ input: { readOnly: true } }} />}
+    {error && <Alert severity="error">{error}</Alert>}
+  </Box>;
+}
+
+const remoteHints: Partial<Record<Draft["platform"], string>> = {
+  youtube: "YouTube video ID", reddit: "Reddit post ID", x: "X post ID", linkedin: "LinkedIn urn:li:share:… or urn:li:ugcPost:…",
+  threads: "Threads numeric post ID", instagram: "Instagram numeric media ID", facebook: "Facebook pageId_postId",
+  tiktok: "TikTok video ID", discord: "Discord channelId/messageId",
+};
+function LogEngagement({ draft, variant, publication, onClose, onSave }: {
+  draft?: Draft; variant?: Variant; publication?: Publication; onClose: () => void; onSave: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const hint = draft && remoteHints[draft.platform];
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setError("");
+    const form = new FormData(e.currentTarget);
+    const values = Object.fromEntries(metricKeys.flatMap((metric) => {
+      const value = form.get(metric);
+      return typeof value === "string" && value !== "" ? [[metric, Number(value)]] : [];
+    }));
+    const data = { ...values, author: form.get("author"), comment: form.get("comment") };
+    try {
+      if (publication) await api(`/engagement/${publication.id}`, "PATCH", data);
+      else await api("/engagement", "POST", { ...data, postId: draft?.id, variant, externalId: form.get("externalId") ?? "" });
+      onSave();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  return <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="sm">
+    <form onSubmit={save}>
+      <DialogTitle>{publication ? "Log engagement" : "Track published post"}</DialogTitle>
+      <DialogContent><Stack pt={1} spacing={2}>
+        {hint && <TextField label="Platform post ID" name="externalId" helperText={`${hint}. Leave blank for manual tracking.`} />}
+        <div className="form-note">Enter the current totals, not increments. Leave unknown metrics blank.</div>
+        <div className="layout-2">{metricKeys.map((metric) => <TextField key={metric} type="number" label={metricNames[metric]} name={metric}
+          placeholder={publication?.[metric]?.toString()} slotProps={{ htmlInput: { min: 0, step: 1 } }} />)}</div>
+        <TextField label="Comment author" name="author" />
+        <TextField label="Recent comment" name="comment" multiline minRows={2} />
+        {error && <Alert severity="error">{error}</Alert>}
+      </Stack></DialogContent>
+      <DialogActions><Button disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">Save</Button></DialogActions>
+    </form>
+  </Dialog>;
+}
+
+const syncLabel: Record<string, string> = {
+  not_synced: "Not synced", recent: "Just checked. Try again shortly.", manual: "Manual tracking", needs_connection: "Connect an analytics account to sync",
+  unavailable: "Provider unavailable, expired token, or missing permissions", synced: "Synced metrics and comments", metrics_only: "Synced available metrics; comments unavailable",
+};
+function EngagementDashboard() {
+  const { data, error, refresh } = useLoad<Engagement>("/engagement", 25000);
+  const [editing, setEditing] = useState<Publication>();
+  const [selected, setSelected] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState("");
+  const feed = useLoad<Engagement>(selected ? `/engagement?publicationId=${encodeURIComponent(selected)}` : "/engagement", 25000);
+  async function sync(id: string) {
+    setBusy(id); setStatus("");
+    try { setStatus(syncLabel[(await api<{ status: string }>(`/engagement/${id}/sync`, "POST")).status]); refresh(); feed.refresh(); }
+    catch (error) { setStatus(message(error)); }
+    finally { setBusy(""); }
+  }
+  return <section className="panel">
+    <div className="section-head"><div><h2>Social engagement</h2><p>Provider snapshots and manually logged totals</p></div></div>
+    {error && <Alert severity="error">{error}</Alert>}
+    {status && <Alert severity="info" sx={{ mb: 2 }}>{status}</Alert>}
+    {!data ? (!error && loading) : <>
+      <div className="stats-grid">{metricKeys.map((name) => <div className="tile" key={name}><div className="stat-label">{metricNames[name]}</div><strong>{number(data.totals[name])}</strong></div>)}</div>
+      <h3>Published posts</h3>
+      {!data.publications.length && <p>Publish through the queue, or select “Track published post” on a campaign draft.</p>}
+      <ul className="plain-list">{data.publications.map((post) => <li key={post.id}>
+        <div className="wrap-any"><strong>{post.title}: {post.hook}</strong>
+          <div className="list-secondary"><PlatformLabel platform={post.platform} /> · Variant {post.variant} · {post.external_id ? syncLabel[post.sync_status] : "Manual tracking"}</div>
+          <div className="list-secondary">{metricKeys.map((key) => `${metricNames[key]}: ${number(post[key])}`).join(" · ")}</div>
+        </div>
+        <Stack alignItems="flex-end" sx={{ flexShrink: 0 }}>
+          <Button size="small" onClick={() => setEditing(post)}>Log</Button>
+          {post.external_id && <Button size="small" disabled={Boolean(busy)} onClick={() => sync(post.id)}>Sync</Button>}
+        </Stack>
+      </li>)}</ul>
+      <div className="section-head"><h3>Recent comments</h3></div>
+      {data.publications.length > 0 && <TextField label="Comments for" select size="small" value={selected} onChange={(e) => setSelected(e.target.value)} sx={{ minWidth: 180 }}>
+        <MenuItem value="">All published posts</MenuItem>
+        {data.publications.map((post) => <MenuItem key={post.id} value={post.id}>{post.title} · {platforms[post.platform].name} · {post.variant} · {post.external_id ?? post.id.slice(0, 8)}</MenuItem>)}
+      </TextField>}
+      {feed.error && <Alert severity="error">{feed.error}</Alert>}
+      {!feed.data?.feed.length && <p>No comments recorded yet.</p>}
+      <ul className="plain-list">{feed.data?.feed.map((item) => <li key={`${item.publication_id}:${item.source}:${item.id}`}>
+        <div className="wrap-any"><strong>{item.author}</strong> · {item.parent_id ? "Reply · " : ""}{item.body}
+          <div className="list-secondary"><PlatformLabel platform={item.platform} /> · {item.title} · Variant {item.variant} · {time(item.created_at)}</div></div>
+      </li>)}</ul>
+    </>}
+    {editing && <LogEngagement publication={editing} onClose={() => setEditing(undefined)} onSave={() => { setEditing(undefined); refresh(); feed.refresh(); }} />}
+  </section>;
+}
+
+function BreakdownList({ title, items, name }: { title: string; items: Breakdown[]; name?: (label: string) => ReactNode }) {
+  const max = Math.max(1, ...items.map(({ clicks }) => clicks));
+  return <List title={title} empty="No clicks yet." items={items.map(({ label, clicks }) => [
+    label, <Stack spacing={0.6}>{name ? name(label) : label}<LinearProgress aria-label={`${label}: ${clicks} clicks`} variant="determinate" value={clicks / max * 100} /></Stack>, nfmt(clicks),
+  ])} />;
+}
+const countryName = new Intl.DisplayNames(["en"], { type: "region" });
+
 export function Traction() {
   const { data, error, refresh } = useLoad<Analytics>("/traction", 12000);
-  const dates = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10));
-  const counts = dates.map((day) => data?.timeline.find(({ date }) => date === day)?.clicks ?? 0);
+  const [hourly, setHourly] = useState(false);
+  const dates = Array.from({ length: hourly ? 24 : 14 }, (_, i) => {
+    const value = new Date(Date.now() - (hourly ? 23 - i : 13 - i) * (hourly ? 3600000 : 86400000)).toISOString();
+    return hourly ? value.slice(0, 13) + ":00:00Z" : value.slice(0, 10);
+  });
+  const buckets = hourly ? data?.hourly : data?.timeline;
+  const counts = dates.map((day) => buckets?.find(({ date }) => date === day)?.clicks ?? 0);
   const max = Math.max(...counts, 1);
   return <>
-    <Heading label="ANALYTICS" title="Traction">See which platforms and posts drive clicks to your product.</Heading>
+    <Heading label="ANALYTICS" title="Traction">See where your audience comes from and what they do next.</Heading>
     {error && <Alert severity="error">{error}</Alert>}
     {!data ? (!error && loading) : <>
       <div className="stats-grid">
         <div className="tile"><div className="stat-label">Tracked clicks</div><strong>{nfmt(data.clicks)}</strong><small>All-time link visits</small></div>
-        <div className="tile"><div className="stat-label">Campaigns</div><strong>{nfmt(data.campaigns)}</strong><small>Draft sets generated</small></div>
-        <div className="tile"><div className="stat-label">Active channels</div><strong>{data.platforms.length}</strong><small>With at least one click</small></div>
+        <div className="tile"><div className="stat-label">Unique browsers</div><strong>{nfmt(data.visitors)}</strong><small>{nfmt(data.repeats)} repeat clicks · cookie-based estimate</small></div>
+        <div className="tile"><div className="stat-label">Conversions</div><strong>{nfmt(data.conversions)}</strong><small>Pixel or webhook events</small></div>
       </div>
       <div className="rail">
-        <section className="panel"><div className="section-head"><div><h2>Clicks over time</h2><p>Last 14 days · UTC · refreshes automatically</p></div><Button onClick={refresh} startIcon={<RefreshRounded />}>Refresh</Button></div>
-          <div className="trend">{dates.map((day, i) => <div className="trend-cell" key={day} title={`${day}: ${counts[i]} clicks`}><div className="trend-bar" style={{ height: Math.max(2, counts[i] / max * 132) }} /><small>{day.slice(8)}</small></div>)}</div>
+        <section className="panel"><div className="section-head"><div><h2>Clicks over time</h2><p>{hourly ? "Last 24 hours" : "Last 14 days"} · UTC · refreshes automatically</p></div><Stack direction="row" flexWrap="wrap"><Button onClick={refresh} startIcon={<RefreshRounded />}>Refresh</Button><Button href="/api/traction/export.csv" download>Export CSV</Button></Stack></div>
+          <Tabs aria-label="Traction interval" value={hourly ? 1 : 0} onChange={(_, value) => setHourly(value === 1)}><Tab label="Daily" /><Tab label="Hourly" /></Tabs>
+          <Box className="trend" sx={hourly ? { gridTemplateColumns: "repeat(24, minmax(0, 1fr))", gap: { xs: "2px", sm: "4px" } } : undefined} role="img" aria-label={dates.map((day, i) => `${day}: ${counts[i]} clicks`).join("; ")}>{dates.map((day, i) =>
+            <Tooltip key={day} title={`${day}: ${counts[i]} clicks`}><Box className="trend-cell"><Box className="trend-bar" sx={{ height: Math.max(2, counts[i] / max * 132) }} /><small>{hourly ? i % 3 === 0 ? day.slice(11, 13) : "\u00a0" : day.slice(8)}</small></Box></Tooltip>
+          )}</Box>
         </section>
         <div className="layout-2">
-          <List title="Clicks by platform" empty="No platform clicks yet." items={data.platforms.map((row) => [row.platform, <PlatformLabel platform={row.platform} />, row.clicks])} />
+          <BreakdownList title="Top social platforms" items={data.platforms.map(({ platform, clicks }) => ({ label: platform, clicks }))} name={(label) => <PlatformLabel platform={label as Draft["platform"]} />} />
+          <BreakdownList title="Top countries" items={data.countries} name={(label) => /^[A-Z]{2}$/.test(label) ? countryName.of(label) ?? label : label} />
+          <BreakdownList title="Devices" items={data.devices} />
+          <BreakdownList title="Operating systems" items={data.systems} />
+          <BreakdownList title="Browsers" items={data.browsers} />
           <List title="Referrers" empty="Referrers will appear after your links get clicks." items={data.referrers.map((row) => [row.referrer, row.referrer, row.clicks])} />
         </div>
         <List title="Top posts" empty="Share a tracked link from your first campaign to see results here." items={data.posts.map((row) => [row.id, <><span>{row.title}: {row.hook}</span><div className="list-secondary"><PlatformLabel platform={row.platform} /></div></>, row.clicks])} />
       </div>
     </>}
+    <Box sx={{ mt: 3 }}><EngagementDashboard /></Box>
   </>;
 }
 
@@ -171,8 +377,10 @@ function List({ title, empty, items }: { title: string; empty: string; items: [s
 
 export function Connections() {
   const result = useLoad<{ platforms: Account[] }>("/social");
+  const analytics = useLoad<AnalyticsAccounts>("/engagement/accounts");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [provider, setProvider] = useState<Draft["platform"]>("youtube");
   const outcome = new URLSearchParams(location.search).get("oauth");
   async function change(account: Account, remove = false) {
     setBusy(account.platform); setError("");
@@ -182,9 +390,25 @@ export function Connections() {
     } catch (error) { setError(message(error)); }
     finally { setBusy(""); }
   }
+  async function saveAnalytics(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setBusy(provider); setError("");
+    try {
+      await api(`/engagement/accounts/${provider}`, "PUT", Object.fromEntries(new FormData(form)));
+      form.reset(); analytics.refresh();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(""); }
+  }
+  async function removeAnalytics() {
+    setBusy(provider); setError("");
+    try { await api(`/engagement/accounts/${provider}`, "DELETE"); analytics.refresh(); }
+    catch (error) { setError(message(error)); }
+    finally { setBusy(""); }
+  }
   return <>
     <Heading label="PUBLISHING" title="Connections">Connect an enabled account, or use copy packs to post manually.</Heading>
-    {(error || result.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error}</Alert>}
+    {(error || result.error || analytics.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error || analytics.error}</Alert>}
     {outcome === "connected" && <Alert sx={{ mb: 2 }} severity="success">Account connected.</Alert>}
     {outcome === "failed" && <Alert sx={{ mb: 2 }} severity="error">Connection could not be completed. Try again from this page.</Alert>}
     {!result.data ? (!result.error && loading) : <div className="channel-grid">{result.data.platforms.map((account) => <section className="panel" key={account.platform}>
@@ -194,6 +418,22 @@ export function Connections() {
         {account.connected && <Button disabled={Boolean(busy)} color="error" onClick={() => change(account, true)}>Disconnect</Button>}
       </Stack> : <p>Copy a ready-to-share draft from Campaigns.</p>}
     </section>)}</div>}
+    {analytics.data && <Box component="section" className="panel" sx={{ mt: 3 }}>
+      <h2>Analytics accounts</h2>
+      <p>Sync engagement on published posts. Existing X, LinkedIn or Threads connections can also be used if they have read permissions.</p>
+      {!analytics.data.enabled ? <Alert severity="info">Token storage is not configured. You can still log engagement manually.</Alert> :
+        <Stack component="form" onSubmit={saveAnalytics} spacing={2}>
+          <TextField select label="Analytics platform" value={provider} onChange={(e) => setProvider(e.target.value as Draft["platform"])}>
+            {analytics.data.platforms.map((platform) => <MenuItem key={platform} value={platform}>{platforms[platform].name}{analytics.data?.connected.includes(platform) ? " · Token saved" : ""}</MenuItem>)}
+          </TextField>
+          <TextField key={provider} label="Provider access token" name="accessToken" type="password" autoComplete="off" required
+            helperText={provider === "discord" ? "Use a bot token with channel and message history permissions." : "Use a read-scoped token for the account that published the post. Replace it after expiration."} />
+          <Stack direction="row" gap={1}>
+            <Button type="submit" variant="outlined" disabled={Boolean(busy)}>Save analytics token</Button>
+            {analytics.data.connected.includes(provider) && <Button color="error" disabled={Boolean(busy)} onClick={removeAnalytics}>Remove token</Button>}
+          </Stack>
+        </Stack>}
+    </Box>}
   </>;
 }
 
@@ -209,7 +449,7 @@ export function Queue() {
     <Heading label="PUBLISHING" title="Publishing queue">Track scheduled posts and delivery status for connected accounts.</Heading>
     {(error || result.error) && <Alert sx={{ mb: 2 }} severity="error">{error || result.error}</Alert>}
     {!result.data ? (!result.error && loading) : <List title="Publishing activity" empty="No posts queued. Open a campaign draft for a connected channel to publish or schedule it." items={result.data.queue.map((job) => [job.id, <>
-      <div>{job.title}: {job.hook}</div><div className="list-secondary"><PlatformLabel platform={job.platform} /> · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
+      <div>{job.title}: {job.hook}</div><div className="list-secondary"><PlatformLabel platform={job.platform} /> · Variant {job.variant} · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
     </>, <Stack direction="row" alignItems="center" gap={1}><Chip size="small" label={job.status} />{job.status === "queued" && <Button size="small" onClick={() => cancel(job.id)}>Cancel</Button>}</Stack>])} />}
     {(after || result.data?.next) && <Stack direction="row" mt={1} gap={1} aria-label="Queued posts pagination">
       {after && <Button onClick={() => setAfter("")}>First queued page</Button>}

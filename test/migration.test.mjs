@@ -80,6 +80,7 @@ test("a campaign persistence failure rolls back its generation charge", () => {
 
 test("earliest queued posts are visible and later pending jobs remain pageable", () => {
   const { db } = setup();
+  db.exec(readFileSync(new URL("../migrations/0005_traction.sql", import.meta.url), "utf8"));
   db.exec("INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('campaign','user','Product','https://example.com',''); INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code'); DROP INDEX queue_pending_post;");
   const insert = db.prepare("INSERT INTO queue (id,user_id,post_id,account_id,scheduled_at,status) VALUES (?,'user','post','account',?,?)");
   for (let i = 1; i <= 105; i++) insert.run(String(i).padStart(3, "0"), i, "queued");

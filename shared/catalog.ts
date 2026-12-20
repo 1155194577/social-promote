@@ -32,6 +32,7 @@ export interface Draft {
   hashtags: string[];
   trackedUrl: string;
   copy: string;
+  alternate?: Draft;
 }
 export interface Campaign {
   id: string;

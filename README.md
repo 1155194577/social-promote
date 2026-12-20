@@ -29,7 +29,9 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 
 - **Draft for 12 channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, and WhatsApp.
 - **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
-- **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows clicks, referrers, channel breakdowns, trends, and top posts.
+- **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.
+- **Track published engagement.** Traction shows likes, comments, shares, views, and recent replies. Log totals and comments from any channel, including Xiaohongshu, WeChat, and WhatsApp, or sync from a connected analytics account.
+- **Compare two versions.** Start an A/B test on a campaign draft to get a second copy pack and tracked link. Compare click and conversion rates since the test began, alongside engagement totals for the tracked posts.
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
 - **Start free, upgrade later.** Free Beta grants 50 starter credits by default. A generation creates all 12 drafts for one credit. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
 - **Operate the beta.** The admin portal manages credit adjustments, monthly quota overrides, plan overrides, signup grants, and aggregate usage. Stripe Checkout and the Billing Portal are in demo mode until configured.
@@ -50,8 +52,29 @@ Sign in and open **Connect AI Agent** to create a personal API key and copy setu
 | React + Material UI + Vite | Public landing page, campaign workspace, traction dashboard, billing, and admin. Built as Worker static assets. |
 | Cloudflare Workers + Hono | Same-origin JSON API, cookie sessions, OAuth callbacks, Stripe webhook, and tracked redirects. |
 | Workers AI | Generates a structured draft for each channel using the provided URL and description. It does not fetch product pages. |
-| Cloudflare D1 | Stores accounts, per-post links, clicks (referrer hostname only), quota/credit ledger, publish queue, and encrypted provider credentials. |
-| Cron Trigger | Checks the publish queue every minute. No automatic retries for uncertain deliveries; verify on the provider before resubmitting. |
+| Cloudflare D1 | Stores accounts, tracked links, click and conversion events, engagement and comments, the quota ledger, the publishing queue, and encrypted provider credentials. |
+| Cron Trigger | Checks the publish queue and a bounded batch of engagement syncs every minute. No automatic publish retries for uncertain deliveries; verify on the provider before resubmitting. |
+
+### Attribution, conversion tracking, and A/B tests
+
+- A tracked redirect records Cloudflare country, region and city, the referrer hostname (not its path or query), and coarse browser, OS and device labels. It uses a 30-day first-party cookie for unique-browser estimates; no IP address or raw user-agent is stored in analytics. Bot-pattern traffic still appears in clicks but is excluded from unique-browser counts. Legacy clicks contribute to totals with unknown dimensions. Use or disclose analytics cookies as required for your audience.
+- Redirects keep the destination query and add UTMs plus an opaque `sp_click` token. Preserve this value from the landing page until a successful conversion. On the success page, load `https://promote.johnny-co.tech/r/conversion.gif?click=<sp_click>`, or send `POST https://promote.johnny-co.tech/r/conversion` with `Content-Type: application/json`, `Authorization: Bearer <campaign key>`, and body `{"click":"<sp_click>"}`. Generate the key in Campaigns → Conversion tracking setup; keep it server-side. A click can convert once across the two methods. Prefer the authenticated webhook when conversions must originate on your server.
+- A/B links don't randomly split traffic; publish variants to comparable, preferably randomly assigned audiences. The comparison uses distinct browsers with at least one conversion per variant. A two-sided proportions test declares a winner at 95% only when each variant has at least five conversions and five non-conversions and no browser clicked both variants. Lift is B relative to A, unavailable when A's rate is zero. This does not correct for audience or timing differences.
+
+### Engagement sync
+
+Use **Track published post** with the platform post ID for an externally published post. Queued posts are registered after they publish. In **Connections**, save a provider access token for the analytics account, or reuse an X/LinkedIn/Threads publishing connection with the necessary read scopes. Analytics-only tokens are encrypted and must be replaced when they expire. Sync from Traction or let the cron check each eligible post approximately every six hours. Missing permissions, missing tokens, disabled comments, or unsupported metrics leave existing data intact and do not block manual logging.
+
+| Provider | Access and availability |
+| --- | --- |
+| YouTube | YouTube Data API `youtube.readonly`; video statistics and recent comment threads. Public Data API does not expose shares. |
+| Reddit | Reddit OAuth `read`; upvote count is approximate. Reddit does not expose shares or views through this endpoint. |
+| X | `tweet.read`; app tier must permit lookup and recent search for reply threads. |
+| LinkedIn | Community Management access with member or organization social read permissions for the post. Write-only publishing permissions alone are not sufficient. |
+| Threads | A token with `threads_manage_insights` and `threads_read_replies` in addition to basic access. |
+| Instagram / Facebook | Professional Instagram account or a Facebook Page with Graph read, comment and insights access as applicable. Metrics vary by media type and permissions. |
+| TikTok | Display API `video.list` for owned videos. Supplies counters, not comment text. |
+| Discord | Bot token with View Channel and Read Message History; Message Content access when required. Use `channelId/messageId`. Counts reactions and thread replies; no views or shares. |
 
 ### Configuration and deployment
 
@@ -65,7 +88,7 @@ Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrang
 | `STRIPE_SECRET_KEY` | Secret | Stripe test or live secret API key. |
 | `STRIPE_WEBHOOK_SECRET` | Secret | Signing secret for `/api/webhooks/stripe`. |
 | `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_GROWTH` | Secrets | Stripe recurring monthly Price IDs for the three paid plans. |
-| `SOCIAL_TOKEN_KEY` | Secret | Base64url-encoded 32-byte key to encrypt OAuth tokens in D1. Rotating it requires reconnecting affected accounts. |
+| `SOCIAL_TOKEN_KEY` | Secret | Base64url-encoded 32-byte key to encrypt publishing and analytics tokens in D1. Rotating it requires reconnecting affected accounts. |
 | `X_CLIENT_ID`, `X_CLIENT_SECRET` | Secrets | X OAuth2 app with permission to post on behalf of a user. |
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Secrets | LinkedIn app with Sign In (OIDC) and Share on LinkedIn. |
 | `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET` | Secrets | Threads app with `threads_basic` and `threads_content_publish`. |
