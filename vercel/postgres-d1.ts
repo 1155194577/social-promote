@@ -23,6 +23,7 @@ export function translateSql(sql: string): string {
     sql = append(sql.replace(/INSERT OR REPLACE INTO/i, "INSERT INTO"), `ON CONFLICT (${keys.join(", ")}) ${set ? `DO UPDATE SET ${set}` : "DO NOTHING"}`);
   }
   return sql.replace(/\bdatetime\(\s*'now'\s*\)/gi, `to_char(${utc}, 'YYYY-MM-DD HH24:MI:SS')`)
+    .replace(/\bdatetime\(\s*'now'\s*,\s*'-30 days'\s*\)/gi, `to_char(${utc} - INTERVAL '30 days', 'YYYY-MM-DD HH24:MI:SS')`)
     .replace(/\bstrftime\(\s*'%Y-%m-%d %H:%M:%f'\s*,\s*'now'\s*\)/gi, `to_char(${utc}, 'YYYY-MM-DD HH24:MI:SS.MS')`)
     .replace(/\bstrftime\(\s*'%Y-%m-%d %H:00:00'\s*,\s*'now'\s*,\s*'-23 hours'\s*\)/gi, `to_char(${utc} - INTERVAL '23 hours', 'YYYY-MM-DD HH24:00:00')`)
     .replace(/\bstrftime\(\s*'%Y-%m-%dT%H:00:00Z'\s*,\s*([^()]+?)\s*\)/gi, `to_char(CAST($1 AS TIMESTAMP), 'YYYY-MM-DD"T"HH24:00:00"Z"')`)
@@ -30,8 +31,10 @@ export function translateSql(sql: string): string {
     .replace(/\bdate\(\s*a\.created_at\s*\)/gi, "substring(a.created_at, 1, 10)")
     .replace(/\bunixepoch\(\s*\)/gi, "floor(extract(epoch FROM NOW()))::BIGINT")
     .replace(/\bunixepoch\(\s*a\.created_at\s*\)/gi, "floor(extract(epoch FROM CAST(a.created_at AS TIMESTAMP)))::BIGINT")
+    .replace(/\bstrftime\(\s*'%H'\s*,\s*a\.created_at\s*\)/gi, "to_char(CAST(a.created_at AS TIMESTAMP), 'HH24')")
     .replace(/\bstrftime\(\s*'%H'\s*,\s*(\([\s\S]*?\))\s*,\s*'unixepoch'\s*\)/gi, "to_char(to_timestamp($1) AT TIME ZONE 'UTC', 'HH24')")
     .replace(/\bMIN\(\s*1\.0\s*,/gi, "LEAST(1.0,")
+    .replace(/\bMAX\((floor\(extract\(epoch FROM NOW\(\)\)\)::BIGINT),/gi, "GREATEST($1,")
     .replace(/\binstr\(/gi, "strpos(");
 }
 

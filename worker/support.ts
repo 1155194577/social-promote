@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog.ts";
 import { categories, statuses, urgencies, type Faq, type Ticket, type Urgency } from "../shared/support.ts";
-import { charge, HttpError, json, now, str, summary, usageFailure, type App, type Ctx } from "./core.ts";
+import { charge, clientIp, HttpError, json, now, str, summary, usageFailure, type App, type Ctx } from "./core.ts";
 import { draftSupportReply } from "./desk-ai.ts";
 import { canReplyToX, replyToX } from "./social.ts";
 
@@ -26,7 +26,7 @@ function contact(value: unknown) {
 }
 
 async function product(c: Ctx, owner?: string) {
-  const row = await c.env.DB.prepare("SELECT id, title, description FROM campaigns WHERE id = ? AND (? IS NULL OR user_id = ?)")
+  const row = await c.env.DB.prepare("SELECT id, title, description FROM campaigns WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR user_id = ?)")
     .bind(c.req.param("campaignId"), owner ?? null, owner ?? null).first<Product>();
   if (!row) throw new HttpError(404, "Support product not found.");
   return row;
@@ -45,7 +45,7 @@ publicSupport.get("/:campaignId", async (c) => {
   return c.json({ title });
 });
 publicSupport.post("/:campaignId", async (c) => {
-  const ip = c.req.header("CF-Connecting-IP") || "local";
+  const ip = clientIp(c) || "local";
   if (c.env.AUTH_LIMIT && !(await c.env.AUTH_LIMIT.limit({ key: `support:${ip}` })).success) {
     throw new HttpError(429, "Too many requests. Try again in a minute.");
   }
@@ -90,7 +90,7 @@ support.get("/:campaignId", async (c) => {
   const page = Number(c.req.query("page") ?? 0);
   if (!Number.isSafeInteger(page) || page < 0 || page > 10000) throw new HttpError(400, "Invalid inbox page.");
   const [tickets, faq] = await Promise.all([
-    c.env.DB.prepare(ticketFields + ` AND (? IS NULL OR t.status = ?)
+    c.env.DB.prepare(ticketFields + ` AND (CAST(? AS TEXT) IS NULL OR t.status = ?)
       ORDER BY (t.status = 'resolved'), CASE WHEN t.status = 'resolved' THEN -t.updated_at ELSE t.due_at END, t.id LIMIT 41 OFFSET ?`)
       .bind(id, status ?? null, status ?? null, page * 40).all<StoredTicket>(),
     faqRows(c.env.DB, id),

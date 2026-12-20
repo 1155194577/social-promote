@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { app } from "../worker/index.ts";
 import { same, type Env } from "../worker/core.ts";
 import { runEngagement } from "../worker/engagement.ts";
+import { runEvergreen } from "../worker/evergreen.ts";
 import { runQueue } from "../worker/social.ts";
 import { createPostgresD1FromPool, createPostgresPool, postgresConnectionString } from "../vercel/postgres-d1.ts";
 import { ensurePostgresSchema } from "../vercel/schema.ts";
@@ -79,7 +80,7 @@ export async function handleVercelRequest(request: Request, envVars: VercelEnv =
   const env = createVercelEnv(envVars);
   if (env.DB === noDatabase && pathname !== "/api/health" && pathname !== "/openapi.json") return unavailable();
   if (pathname === "/api/cron") {
-    await Promise.all([runQueue(env), runEngagement(env)]);
+    await Promise.all([runQueue(env), runEngagement(env), runEvergreen(env)]);
     return Response.json({ ok: true });
   }
   const pending: Promise<unknown>[] = [];

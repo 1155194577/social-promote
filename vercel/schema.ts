@@ -429,6 +429,112 @@ ALTER TABLE decision_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE decision_tickets ENABLE ROW LEVEL SECURITY;
 `;
 
+const tutorialSchema = `
+ALTER TABLE users ADD COLUMN tutorial_seen INTEGER NOT NULL DEFAULT 0 CHECK (tutorial_seen IN (0, 1));
+UPDATE users SET tutorial_seen = 1;
+`;
+
+const deskSchema = `
+CREATE TABLE evergreen_rules (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  metric TEXT NOT NULL CHECK (metric IN ('clicks', 'engagement', 'conversions')),
+  minimum INTEGER NOT NULL CHECK (minimum >= 1),
+  interval_days INTEGER NOT NULL CHECK (interval_days BETWEEN 1 AND 90),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  next_check BIGINT NOT NULL DEFAULT (floor(extract(epoch FROM NOW()))),
+  last_scheduled_at BIGINT,
+  reason TEXT,
+  UNIQUE (campaign_id, platform)
+);
+CREATE INDEX evergreen_ready ON evergreen_rules(next_check, id) WHERE enabled = 1;
+
+ALTER TABLE queue ADD COLUMN repost_hook TEXT;
+ALTER TABLE queue ADD COLUMN evergreen_rule_id TEXT REFERENCES evergreen_rules(id) ON DELETE SET NULL;
+CREATE INDEX queue_evergreen_history ON queue(evergreen_rule_id, scheduled_at DESC) WHERE evergreen_rule_id IS NOT NULL;
+ALTER TABLE clicks ADD COLUMN repost_job_id TEXT REFERENCES queue(id);
+
+CREATE FUNCTION check_evergreen_active() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.evergreen_rule_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM evergreen_rules WHERE id = NEW.evergreen_rule_id AND enabled = 1
+  ) THEN
+    RAISE EXCEPTION 'evergreen_inactive';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER evergreen_active BEFORE INSERT ON queue FOR EACH ROW EXECUTE FUNCTION check_evergreen_active();
+
+CREATE TABLE product_faq (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL
+);
+CREATE INDEX product_faq_campaign ON product_faq(campaign_id, id);
+
+CREATE TABLE support_tickets (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK (source IN ('form', 'comment', 'dm')),
+  platform TEXT,
+  author TEXT NOT NULL,
+  email TEXT,
+  message TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'support' CHECK (category IN ('sales', 'support', 'bug', 'billing')),
+  urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('low', 'normal', 'high', 'urgent')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'pending', 'escalated', 'resolved')),
+  created_at BIGINT NOT NULL DEFAULT (floor(extract(epoch FROM NOW()))),
+  updated_at BIGINT NOT NULL DEFAULT (floor(extract(epoch FROM NOW()))),
+  due_at BIGINT NOT NULL DEFAULT (floor(extract(epoch FROM NOW())) + 86400),
+  resolved_at BIGINT,
+  handoff TEXT,
+  draft TEXT,
+  sent_at BIGINT,
+  sending INTEGER NOT NULL DEFAULT 0,
+  publication_id TEXT REFERENCES publications(id),
+  remote_comment_id TEXT
+);
+CREATE INDEX support_queue ON support_tickets(campaign_id, status, due_at, id);
+
+ALTER TABLE engagement_comments ADD COLUMN author_id TEXT;
+
+CREATE FUNCTION import_support_comment() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  ticket_id TEXT := 'comment:' || NEW.publication_id || ':' || NEW.source || ':' || NEW.id;
+BEGIN
+  INSERT INTO support_tickets
+    (id, campaign_id, source, platform, author, message, created_at, updated_at, due_at, publication_id, remote_comment_id)
+  SELECT ticket_id, p.campaign_id, 'comment', p.platform, NEW.author, NEW.body, NEW.created_at, NEW.created_at,
+    NEW.created_at + 86400, s.id, CASE WHEN NEW.source = 'api' THEN NEW.id END
+  FROM publications s JOIN posts p ON p.id = s.post_id JOIN campaigns c ON c.id = p.campaign_id
+  WHERE s.id = NEW.publication_id AND NEW.body <> ''
+    AND NOT (NEW.source = 'api' AND p.platform = 'x' AND NEW.author_id IS NOT NULL AND (
+      NEW.author_id IS NOT DISTINCT FROM s.oauth_account OR EXISTS (SELECT 1 FROM connections a
+        WHERE a.user_id = c.user_id AND a.platform = 'x' AND a.account_id = NEW.author_id)
+    ))
+  ON CONFLICT (id) DO NOTHING;
+  UPDATE support_tickets SET message = NEW.body, draft = NULL, updated_at = floor(extract(epoch FROM NOW()))
+  WHERE id = ticket_id AND NEW.source = 'api' AND NEW.body <> '' AND message <> NEW.body;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER support_import_comment AFTER INSERT OR UPDATE ON engagement_comments FOR EACH ROW EXECUTE FUNCTION import_support_comment();
+
+INSERT INTO support_tickets
+  (id, campaign_id, source, platform, author, message, created_at, updated_at, due_at, publication_id, remote_comment_id)
+SELECT 'comment:' || m.publication_id || ':' || m.source || ':' || m.id, p.campaign_id, 'comment', p.platform,
+  m.author, m.body, m.created_at, m.created_at, m.created_at + 86400, s.id, CASE WHEN m.source = 'api' THEN m.id END
+FROM engagement_comments m JOIN publications s ON s.id = m.publication_id JOIN posts p ON p.id = s.post_id WHERE m.body <> ''
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE evergreen_rules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE product_faq ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_tickets ENABLE ROW LEVEL SECURITY;
+`;
+
 export function ensurePostgresSchema(pool: Pool): Promise<void> {
   const previous = bootstraps.get(pool);
   if (previous) return previous;
@@ -455,6 +561,14 @@ export function ensurePostgresSchema(pool: Pool): Promise<void> {
     if (!applied.has(3)) {
       await client.query(decisionSchema);
       await client.query("INSERT INTO social_promote_migrations (version) VALUES (3)");
+    }
+    if (!applied.has(4)) {
+      await client.query(tutorialSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (4)");
+    }
+    if (!applied.has(5)) {
+      await client.query(deskSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (5)");
     }
   }, "READ COMMITTED").catch((error) => {
     bootstraps.delete(pool);

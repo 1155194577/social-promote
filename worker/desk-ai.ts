@@ -1,16 +1,12 @@
 import { getBrandDNA } from "./brand-dna.ts";
-import { HttpError, type Env } from "./core.ts";
-
-export function localDeskFixtures(env: Env) {
-  return env.LOCAL_FIXTURES === "true" && new URL(env.SITE_URL).hostname === "localhost";
-}
+import { HttpError, useDraftFixtures, type Env } from "./core.ts";
 
 type SupportContext = {
   product: string; description: string; faq: { question: string; answer: string }[]; message: string; category: string;
 };
 
 export async function draftSupportReply(env: Env, userId: string, context: SupportContext) {
-  if (localDeskFixtures(env)) {
+  if (useDraftFixtures(env)) {
     return context.faq[0]?.answer || "Thanks for reaching out. A team member can look into this for you.";
   }
   const profile = await getBrandDNA(env.DB, userId);
