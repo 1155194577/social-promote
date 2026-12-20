@@ -14,7 +14,7 @@ const socialHosts: Record<BrandSocial, readonly string[]> = {
   instagram: ["instagram.com"], facebook: ["facebook.com"], x: ["x.com", "twitter.com"],
   linkedin: ["linkedin.com"], youtube: ["youtube.com"], tiktok: ["tiktok.com"],
   xiaohongshu: ["xiaohongshu.com", "xhslink.com", "rednote.com"],
-  carousell: ["carousell.com", "carousell.com.hk", "carousell.sg", "carousell.com.my", "carousell.ph"],
+  carousell: ["carousell.com", "carousell.com.hk", "carousell.sg", "carousell.com.my", "carousell.ph", "carousell.co.id"],
 };
 
 function socialUrl(input: string, id: BrandSocial) {
