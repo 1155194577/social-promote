@@ -111,9 +111,9 @@ export function triageTicket(subject: string, message: string, dealValue: number
   const urgency = urgent ? "urgent" : billing || frustrated ? "high" : "normal";
   const exact = faqs.find((faq) => faq.phrases.includes(question));
   const possible = faqs.filter((faq) => faq.keywords.test(text));
-  const match = exact ?? (possible.length === 1 ? possible[0] : undefined);
-  const unrelatedSubject = Boolean(exact && possible.some((faq) => faq !== exact));
-  const confidence = exact && !unrelatedSubject ? 0.98 : match ? 0.65 : 0;
+  const match = exact && !possible.some((faq) => faq !== exact) ? exact : undefined;
+  const topic = exact ?? (possible.length === 1 ? possible[0] : undefined);
+  const confidence = match ? 0.98 : 0;
   const reasons = [
     ...(confidence < threshold ? ["FAQ match below threshold"] : []),
     ...(sentiment === "frustrated" || sentiment === "negative" ? [`Customer sentiment: ${sentiment}`] : []),
@@ -122,8 +122,8 @@ export function triageTicket(subject: string, message: string, dealValue: number
   ];
   const queued = Boolean(match && !reasons.length);
   return {
-    intent: billing ? "Billing" : urgent && /\b(security|breach|hacked|locked out)\b/.test(text) ? "Account access / security" : match?.intent ?? "General support",
+    intent: billing ? "Billing" : urgent && /\b(security|breach|hacked|locked out)\b/.test(text) ? "Account access / security" : topic?.intent ?? "General support",
     sentiment, urgency, faq: match?.question ?? null, confidence,
-    disposition: queued ? "auto_queued" : "human_escalation", reasons, reply: queued ? match!.reply : null,
+    disposition: queued ? "auto_queued" : "human_escalation", reasons, reply: queued && match ? match.reply : null,
   };
 }

@@ -45,3 +45,13 @@ test("FAQ confidence, frustration, urgency, and deal value independently gate re
   assert.equal(classify(faq, "Urgent").disposition, "human_escalation");
   assert.deepEqual(classify(faq, "Question", 5000).reasons, ["High-value ticket"]);
 });
+
+test("Topic overlap never qualifies as a FAQ match, even at the lowest confidence threshold", () => {
+  const ticket = triageTicket("Help", "How do I edit my scheduled post?", 0, 0.5);
+  assert.equal(ticket.intent, "Publishing");
+  assert.equal(ticket.faq, null);
+  assert.equal(ticket.confidence, 0);
+  assert.equal(ticket.disposition, "human_escalation");
+  assert.equal(ticket.reply, null);
+  assert.equal(triageTicket("Help", "Which platforms can publish directly?", 0, 0.5).disposition, "auto_queued");
+});
