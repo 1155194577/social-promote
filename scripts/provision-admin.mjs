@@ -18,9 +18,10 @@ SELECT ${q(randomUUID())}, u.id, 'grant', strftime('%Y-%m','now'), s.value FROM 
 DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ${q(email)});
 UPDATE users SET admin_provisioned = 1 WHERE email = ${q(email)};`;
 const target = process.argv.includes("--remote") ? "--remote" : "--local";
+const config = process.env.WRANGLER_CONFIG ? ["--config", process.env.WRANGLER_CONFIG] : [];
 const env = { ...process.env };
 delete env.ADMIN_PASSWORD;
-const result = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", target, "--json", "--command", sql], { env, encoding: "utf8" });
+const result = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", target, ...config, "--json", "--command", sql], { env, encoding: "utf8" });
 try {
   const [insert] = JSON.parse(result.stdout);
   if (result.status !== 0 || !insert.success) throw new Error();

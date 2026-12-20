@@ -1,5 +1,6 @@
 <h1 align="center">SocialPromote</h1>
 <p align="center"><strong><a href="https://promote.johnny-co.tech">Live site: promote.johnny-co.tech</a></strong></p>
+<p align="center"><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a></p>
 <p align="center">Turn one product into 12 native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
@@ -82,7 +83,9 @@ Use **Track published post** with the platform post ID for an externally publish
 
 ### Configuration and deployment
 
-Set `SITE_URL`, the D1 database ID, account ID, and your custom domain in `wrangler.jsonc` for your own deployment. Apply migrations with `npx wrangler d1 migrations apply DB --remote` and deploy with `npm run deploy` using Wrangler authentication.
+Use **Deploy it on my Cloudflare** above to create a copy in your Git account and deploy it to your Cloudflare account. On the setup page, replace `SITE_URL` with your chosen Worker origin, such as `https://social-promote-self-hosted.<your-subdomain>.workers.dev`. Cloudflare provisions the D1 database and binds Workers AI; the default deploy command applies the D1 migrations. Stripe and OAuth credentials are optional.
+
+To deploy manually, create a D1 database with `npx wrangler d1 create social-promote-self-hosted-db`, set its ID and your `SITE_URL` in `wrangler.jsonc`, then run `npm run deploy` using Wrangler authentication. For the hosted demo at `promote.johnny-co.tech`, apply migrations with `npx wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc` and deploy with `npm run deploy:production`.
 
 Brand DNA scans check public A/AAAA answers and every redirect before requesting a page. The deployed Worker also relies on Cloudflare’s [outbound IP protections](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections) for the actual connection and uses `global_fetch_strictly_public` to keep same-zone requests on public routes. Use local Wrangler only for trusted development inputs; it does not enforce the production edge’s IP protections.
 
@@ -100,20 +103,20 @@ Brand DNA scans check public A/AAAA answers and every redirect before requesting
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Secrets | LinkedIn app with Sign In (OIDC) and Share on LinkedIn. |
 | `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET` | Secrets | Threads app with `threads_basic` and `threads_content_publish`. |
 
-Set a Worker secret interactively with `npx wrangler secret put KEY`. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
+Set a Worker secret interactively with `npx wrangler secret put KEY` for self-hosted deployments or `npx wrangler secret put KEY --config wrangler.production.jsonc` for the hosted demo. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
 
 For **Continue with Google**, create a **Web application** OAuth client in Google Auth Platform, register `https://promote.johnny-co.tech/api/auth/google/callback` as an authorized redirect URI (or `<SITE_URL>/api/auth/google/callback` on another deployment), and add both Google credentials as Wrangler secrets. Until both are set, the app hides the Google button and email/password sign-in still works. Existing users sign in with their password first, then use **Link Google account** in **Preferences** with a Google account matching their verified workspace email. Administrator access remains password-only.
 
-To provision an administrator, ensure the address is already in `ADMIN_EMAILS` and the target D1 migration has been applied. With Bash:
+To provision an administrator for the hosted demo, ensure the address is already in `ADMIN_EMAILS` and the target D1 migrations have been applied. With Bash:
 
 ```sh
 export ADMIN_EMAIL=admin@example.com     # replace with the allowlisted address
 read -rs -p 'Admin password: ' ADMIN_PASSWORD; echo; export ADMIN_PASSWORD
-node scripts/provision-admin.mjs --remote
+WRANGLER_CONFIG=wrangler.production.jsonc node scripts/provision-admin.mjs --remote
 unset ADMIN_PASSWORD
 ```
 
-Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
+Omit `WRANGLER_CONFIG=wrangler.production.jsonc` for a self-hosted deployment. For local D1, omit both the config override and `--remote`, and pass the same email via `--var ADMIN_EMAILS:admin@example.com` when starting the Worker. Run the same provisioning command to reset a password; it always replaces the password and revokes existing sessions.
 
 ## Contributing
 
