@@ -287,4 +287,9 @@ test("Worker E2E: upload, isolation, ranged download and publishing with attache
   await check(`/api/assets/${asset.id}`, 200, { cookie: owner, method: "DELETE" });
   await check(publicPath, 404);
   assert.equal((await db.prepare("SELECT asset_id FROM posts WHERE id='post'").first()).asset_id, null);
+  const { asset: largeGif } = await (await check("/api/assets", 201, {
+    cookie: owner, body: form(new Uint8Array(5 * 1024 * 1024 + 1), "large.gif", "image/gif"),
+  })).json();
+  const queuedGif = await (await queue("x", largeGif.id)).json();
+  assert.equal(queuedGif.status, "queued");
 });

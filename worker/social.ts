@@ -26,12 +26,12 @@ const mediaTypes: Record<Provider, readonly string[]> = {
 };
 const maxXImageBytes = 5 * 1024 * 1024;
 
-function publishingMediaError(platform: Provider, asset: Pick<Asset, "mime_type" | "size_bytes"> | null | undefined) {
+function publishingMediaError(platform: Provider, asset: Pick<Asset, "category" | "mime_type" | "size_bytes"> | null | undefined) {
   if (!asset) return;
   if (!mediaTypes[platform].includes(asset.mime_type)) {
     return `${asset.mime_type} is not supported for automatic publishing on ${platforms[platform].name}. Replace or detach the file, or publish it manually.`;
   }
-  if (platform === "x" && asset.mime_type.startsWith("image/") && asset.size_bytes > maxXImageBytes) {
+  if (platform === "x" && asset.category === "image" && asset.mime_type !== "image/gif" && asset.size_bytes > maxXImageBytes) {
     return "X images must be 5 MB or smaller. Replace or detach the image before publishing.";
   }
 }
