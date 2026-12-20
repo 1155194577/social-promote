@@ -169,6 +169,15 @@ try {
   assert.equal((await api(`/api/studio/assets/${asset.id}`, "DELETE")).status, 200);
   assert.equal((await fetch(media)).status, 404);
   console.log("✓ Lighting preset, intensity slider, portrait framing, video capture, credit debit, campaign attachment, and revocable share worked");
+  await cdp("Page.navigate", { url: `${base}/studio?campaign=unknown-campaign` });
+  await waitHeading("3D Product Turntable Studio");
+  await until(() => [...document.querySelectorAll("[role=combobox]")].some((item) => item.textContent === "No campaign"));
+  await button("Record & Export Video");
+  await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Video saved. Copy its share link below.")));
+  const { data: { assets: [unattached] } } = await api("/api/studio/assets", "GET");
+  assert.equal(unattached.campaign_id, null);
+  assert.equal((await api(`/api/studio/assets/${unattached.id}`, "DELETE")).status, 200);
+  console.log("✓ Unknown campaign links record a video without a campaign attachment");
 } finally {
   socket?.close();
   if (chrome.pid && chrome.exitCode === null) { chrome.kill(); await once(chrome, "exit"); }

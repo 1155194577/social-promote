@@ -56,7 +56,11 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   useEffect(() => { engine.current?.update(settings); }, [settings]);
   useEffect(() => {
     let live = true;
-    api<{ campaigns: { id: string; title: string }[] }>("/campaigns").then(({ campaigns }) => { if (live) setCampaigns(campaigns); })
+    api<{ campaigns: { id: string; title: string }[] }>("/campaigns").then(({ campaigns }) => {
+      if (!live) return;
+      setCampaigns(campaigns);
+      setCampaign((selected) => campaigns.some(({ id }) => id === selected) ? selected : "");
+    })
       .catch((e) => { if (live) setError(message(e)); });
     api<{ assets: StudioAsset[] }>("/studio/assets").then(({ assets }) => { if (live) setAssets(assets); })
       .catch((e) => { if (live) setError(message(e)); });
@@ -64,6 +68,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   }, [user.id]);
 
   const update = (next: Partial<StudioSettings>) => setSettings((previous) => ({ ...previous, ...next }));
+  const selectedCampaignId = campaigns.some(({ id }) => id === campaignId) ? campaignId : "";
   const updateLight = <K extends keyof Light,>(key: K, value: Light[K]) => setSettings((previous) => ({
     ...previous, rig: { ...previous.rig, [openLight]: { ...previous.rig[openLight], [key]: value } },
   }));
@@ -106,11 +111,11 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
       if (!active.current) return;
       const { asset } = await api<{ asset: StudioAsset }>("/studio/exports", "POST", {
         title: title.trim() || current.name.slice(0, 100), cta: cta.trim(), assetKind: current.kind, aspectRatio: settings.aspect,
-        lightingPreset: settings.preset, mimeType, durationMs: duration * 1000, campaignId: campaignId || undefined, video,
+        lightingPreset: settings.preset, mimeType, durationMs: duration * 1000, campaignId: selectedCampaignId || undefined, video,
       });
       if (!active.current) return;
       setAssets((previous) => [asset, ...(previous ?? [])].slice(0, 40));
-      setNotice(campaignId ? "Video saved and attached to your campaign." : "Video saved. Copy its share link below.");
+      setNotice(selectedCampaignId ? "Video saved and attached to your campaign." : "Video saved. Copy its share link below.");
       await refresh();
     } catch (e) { if (active.current) setError(message(e)); }
     finally { if (active.current) setBusy(undefined); }
@@ -215,7 +220,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
           <TextField select label="Duration" value={duration} onChange={(e) => setDuration(Number(e.target.value))} disabled={locked}>
             {[3, 5, 8].map((seconds) => <MenuItem key={seconds} value={seconds}>{seconds} seconds</MenuItem>)}
           </TextField>
-          <TextField select label="Attach to campaign (optional)" value={campaigns.some(({ id }) => id === campaignId) ? campaignId : ""} onChange={(e) => setCampaign(e.target.value)} disabled={locked}>
+          <TextField select label="Attach to campaign (optional)" value={selectedCampaignId} onChange={(e) => setCampaign(e.target.value)} disabled={locked}>
             <MenuItem value="">No campaign</MenuItem>{campaigns.map(({ id, title }) => <MenuItem key={id} value={id}>{title}</MenuItem>)}
           </TextField>
           <div className="form-note">Keep this tab visible during capture. Saving uses your generation allowance and creates an unlisted link that anyone with the link can open.</div>
