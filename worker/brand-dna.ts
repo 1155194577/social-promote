@@ -17,10 +17,10 @@ const socialHosts: Record<BrandSocial, readonly string[]> = {
 };
 
 function socialUrl(input: string, id: BrandSocial) {
-  const handle = /^@?[a-z0-9_.-]{1,100}$/i.test(input);
+  const handle = /^@?[\p{L}\p{M}\p{N}_.·-]{1,100}$/u.test(input);
   const name = input.replace(/^@/, "");
   const prefix = id === "linkedin" ? "in/" : id === "youtube" || id === "tiktok" ? "@" : id === "xiaohongshu" ? "user/profile/" : "";
-  const url = scanUrl(handle ? `https://www.${socialHosts[id][0]}/${prefix}${name}` : input);
+  const url = scanUrl(handle ? `https://www.${socialHosts[id][0]}/${prefix}${encodeURIComponent(name)}` : input);
   if (!socialHosts[id].some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) || url.pathname === "/") {
     throw new HttpError(400, `Enter a ${brandSocials[id]} profile URL or handle.`);
   }

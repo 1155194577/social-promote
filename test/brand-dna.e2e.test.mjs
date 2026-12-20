@@ -46,6 +46,10 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
         assert.equal(request.headers.get("authorization"), null);
         if (url.hostname === "www.instagram.com") return new Response(null, { status: 403 });
         if (url.hostname === "www.linkedin.com") return html('<title>Northstar Notes | LinkedIn</title><meta property="og:description" content="Tools for small teams">');
+        if (url.hostname === "www.youtube.com") {
+          assert.equal(decodeURIComponent(url.pathname), "/@日本語");
+          return html('<title>日本語 | YouTube</title>');
+        }
         assert.equal(url.hostname, "brand.example.com");
         if (url.pathname === "/redirect") return Response.redirect("https://mixed.example.com/hidden");
         if (url.pathname === "/private-redirect") return Response.redirect("http://[::1]/");
@@ -116,17 +120,21 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.deepEqual(dnsQueries.filter(([host]) => host === "mixed.example.com").map(([, type]) => type).sort(), [1, 1, 28, 28]);
   assert.match((await scan(400, { website: site + "/oversized", consent: true })).payload.error, /paste public posts/i);
 
-  const { payload: { brand } } = await scan(200, { website: site, socials: { instagram: "@northstar", linkedin: "https://www.linkedin.com/company/northstar" },
+  const { payload: { brand } } = await scan(200, { website: site, socials: {
+    instagram: "@northstar", linkedin: "https://www.linkedin.com/company/northstar", youtube: "@日本語",
+  },
     consent: true, samples: "Our corner of the internet for better ideas." });
   assert.equal(brand.synthesis, "ai");
   assert.deepEqual(brand.unavailable, ["instagram"]);
   assert.equal(brand.socials.instagram, "https://www.instagram.com/northstar");
+  assert.equal(brand.socials.youtube, "https://www.youtube.com/@%E6%97%A5%E6%9C%AC%E8%AA%9E");
   assert.ok(brand.consentAt > 0);
   assert.deepEqual(brand.profile.palette, ["#112233", "#004466", "#264a6f"]);
   assert.deepEqual(prompts[0].data.fonts, ["Inter"]);
   assert.deepEqual(prompts[0].data.website.headings, ["Notes for small teams"]);
   assert.deepEqual(prompts[0].data.website.paragraphs, ["Capture ideas and share them."]);
   assert.equal(prompts[0].data.socialProfiles.linkedin.metadata["og:description"], "Tools for small teams");
+  assert.equal(prompts[0].data.socialProfiles.youtube.title, "日本語 | YouTube");
   assert.match(prompts[0].data.samples, /better ideas/);
   assert.match(prompts[0].instruction, /untrusted evidence/);
   assert.deepEqual((await send("/brand-dna", 200, { cookie })).payload.brand, brand);
