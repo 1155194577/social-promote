@@ -55,3 +55,13 @@ test("Topic overlap never qualifies as a FAQ match, even at the lowest confidenc
   assert.equal(ticket.reply, null);
   assert.equal(triageTicket("Help", "Which platforms can publish directly?", 0, 0.5).disposition, "auto_queued");
 });
+
+test("Negated urgency does not block a valid FAQ, but other urgent markers still escalate", () => {
+  const classify = (subject, body = "How does link tracking work?") => triageTicket(subject, body, 0, DEFAULT_THRESHOLD);
+  const routine = classify("Not urgent");
+  assert.equal(routine.urgency, "normal");
+  assert.equal(routine.disposition, "auto_queued");
+  assert.equal(classify("Help", "This isn't an emergency.").urgency, "normal");
+  assert.equal(classify("Not urgent, but I am locked out").urgency, "urgent");
+  assert.equal(classify("Not urgent", "Please respond ASAP.").disposition, "human_escalation");
+});
