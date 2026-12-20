@@ -145,10 +145,18 @@ support.patch("/:campaignId/tickets/:ticketId", async (c) => {
 });
 
 function relevantFaq(message: string, faq: Faq[]) {
-  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
-  const terms = new Set(words(message));
-  return faq.map((item) => ({ item, score: words(item.question).filter((word) => terms.has(word)).length }))
-    .filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 8)
+  const words = (text: string) => text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const messageWords = words(message);
+  const phrase = messageWords.join(" ");
+  const terms = new Set(messageWords.filter((word) => word.length >= 3 || /\p{N}/u.test(word)));
+  return faq.map((item) => {
+    const questionWords = words(item.question);
+    return {
+      item, exact: phrase !== "" && questionWords.join(" ") === phrase,
+      score: questionWords.filter((word) => terms.has(word)).length,
+    };
+  }).filter(({ exact, score }) => exact || score > 0)
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score).slice(0, 8)
     .map(({ item }) => ({ question: item.question, answer: item.answer }));
 }
 

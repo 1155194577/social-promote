@@ -263,6 +263,14 @@ test("Vercel endpoints with Postgres, including schema bootstrap, ledger, and CR
   })).json();
   const unrelatedDraft = await call(`${support}/tickets/${unrelatedTicket}/draft`, 200, { method: "POST" });
   assert.equal((await unrelatedDraft.json()).draft, "Thanks for reaching out. A team member can look into this for you.");
+  const shortAnswer = "Yes, it supports 4K.";
+  await call(`${support}/faq`, 201, { data: { question: "Is it 4K?", answer: shortAnswer } });
+  await call(`${support}/faq`, 201, { data: { question: "Is it HD?", answer: "Yes, it supports HD." } });
+  for (const message of ["Is it 4K?", "can it do 4k?", "Is it HD?"]) {
+    const { id } = await (await call(publicForm, 201, { data: { name: "Reader", email: "reader@example.com", message } })).json();
+    const result = await (await call(`${support}/tickets/${id}/draft`, 200, { method: "POST" })).json();
+    assert.equal(result.draft, message === "Is it HD?" ? "Yes, it supports HD." : shortAnswer, message);
+  }
 
   const evergreen = `/api/evergreen/${campaign.id}`;
   const ruleData = { metric: "engagement", minimum: 1, intervalDays: 7, enabled: true };
