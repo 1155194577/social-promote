@@ -36,6 +36,7 @@ try {
   await button(page, "Next").click();
   await tutorial(page).getByRole("heading", { name: "Create a campaign" }).waitFor();
   assert.equal(await page.locator("nav .tutorial-target").getAttribute("href"), "/campaigns");
+  assert.equal(await tutorial(page).getByText("Workspace menu › Campaigns", { exact: true }).isVisible(), false);
   await capture(page, "tutorial-campaign-spotlight.png");
   await dismiss(page, "Skip");
   await page.reload();
@@ -63,9 +64,14 @@ try {
   await setup.close();
   await signIn(freshBrowser, second);
   await tutorial(freshBrowser).getByText("Step 1 of 5").waitFor();
-  for (const heading of ["Create a campaign", "Connect your social accounts", "Check your publishing queue", "See what gets traction"]) {
+  for (const [heading, section] of [
+    ["Create a campaign", "Campaigns"], ["Connect your social accounts", "Connections"],
+    ["Check your publishing queue", "Publishing queue"], ["See what gets traction", "Traction"],
+  ]) {
     await button(freshBrowser, "Next").click();
     await tutorial(freshBrowser).getByRole("heading", { name: heading }).waitFor();
+    await tutorial(freshBrowser).getByText(`Workspace menu › ${section}`, { exact: true }).waitFor();
+    if (section === "Campaigns") await capture(freshBrowser, "tutorial-mobile-navigation.png");
   }
   await dismiss(freshBrowser, "Done");
   await freshBrowser.reload();
@@ -76,6 +82,7 @@ try {
   await button(freshBrowser, "Close tutorial").click();
   await tutorial(freshBrowser).waitFor({ state: "hidden" });
   console.log("✓ Dismissal follows the account into a fresh browser; a different account auto-opens on sign-in and Done survives reload");
+  console.log("✓ Phone viewport shows the real workspace menu destination in each step without opening the sidebar");
 } finally {
   await browser.close();
 }

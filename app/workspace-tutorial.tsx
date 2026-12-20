@@ -1,6 +1,7 @@
 import { useRef } from "react";
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Typography } from "@mui/material";
+import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Typography } from "@mui/material";
 import CloseRounded from "@mui/icons-material/CloseRounded";
+import MenuRounded from "@mui/icons-material/MenuRounded";
 
 export const tutorialSteps = [
   { path: "/", title: "Welcome to SocialPromote", description: "Start in Overview to create a campaign, jump into the studio, and see your remaining credits." },
@@ -10,8 +11,9 @@ export const tutorialSteps = [
   { path: "/traction", title: "See what gets traction", description: "Open Traction after sharing to see clicks, referrers, and which posts bring people to your product." },
 ] as const;
 
-export function WorkspaceTutorial({ step, onStep, onDismiss }: {
+export function WorkspaceTutorial({ step, navigationLabel, onStep, onDismiss }: {
   step: number;
+  navigationLabel?: string;
   onStep: (step: number) => void;
   onDismiss: () => void;
 }) {
@@ -39,6 +41,8 @@ export function WorkspaceTutorial({ step, onStep, onDismiss }: {
         <LinearProgress variant="determinate" value={100 * (step + 1) / total} aria-label="Tutorial progress" sx={{ mt: 0.5, mb: 2, borderRadius: 1 }} />
         <Typography id="workspace-tutorial-title" variant="h5" component="h2" fontWeight={800} sx={{ mb: 1 }}>{title}</Typography>
         <Typography id="workspace-tutorial-description" color="text.secondary">{description}</Typography>
+        {navigationLabel && <Chip icon={<MenuRounded />} label={`Workspace menu › ${navigationLabel}`} color="primary" variant="outlined" size="small"
+          sx={{ mt: 2, "@media (min-width: 791px)": { display: "none" } }} />}
       </Box>
     </DialogContent>
     <DialogActions sx={{ px: 3, pb: 2.5, pt: 2 }}>

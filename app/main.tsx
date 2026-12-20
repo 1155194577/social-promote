@@ -247,6 +247,7 @@ function App() {
   const section = sections.find((item) => item.path === path);
   const tutorialStep = tour?.userId === user.id ? tour.step : user.tutorialSeen ? null : 0;
   const tutorialPath = tutorialStep === null ? null : tutorialSteps[tutorialStep].path;
+  const tutorialSection = sections.find((item) => item.path === tutorialPath);
   const showTutorialStep = (step: number | null) => setTour({ userId: user.id, step });
   const dismissTutorial = () => {
     showTutorialStep(null);
@@ -271,7 +272,7 @@ function App() {
     </aside>
     <div className="main-wrap">
       <header className="topbar">
-        <div className="crumb"><IconButton className={tutorialPath === null ? "nav-toggle" : "nav-toggle tutorial-target"} aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || (path === "/onboarding" ? "Getting started" : "Not found")}</strong></div>
+        <div className="crumb"><IconButton className="nav-toggle" aria-label="Open navigation" onClick={() => setMenu(true)}><MenuRounded /></IconButton><span>Workspace</span><span>/</span><strong>{section?.label || (path === "/onboarding" ? "Getting started" : "Not found")}</strong></div>
         <div className="account">
           <Button className="tutorial-trigger" size="small" aria-label="Tutorial" startIcon={<HelpOutlineRounded />} onClick={() => showTutorialStep(0)}><span>Tutorial</span></Button>
           <Chip size="small" label={plans[user.plan].name} /><Avatar sx={{ width: 30, height: 30, bgcolor: "#eae5ff", color: "#5940d2", fontSize: 14 }}>{user.email[0].toUpperCase()}</Avatar><IconButton aria-label="Sign out" onClick={logout} size="small"><LogoutOutlined fontSize="small" /></IconButton>
@@ -289,7 +290,7 @@ function App() {
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}
       </Box>
     </div>
-    {tutorialStep !== null && <WorkspaceTutorial step={tutorialStep} onStep={showTutorialStep} onDismiss={dismissTutorial} />}
+    {tutorialStep !== null && <WorkspaceTutorial step={tutorialStep} navigationLabel={tutorialSection?.label} onStep={showTutorialStep} onDismiss={dismissTutorial} />}
   </div>;
 }
 
