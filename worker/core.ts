@@ -52,9 +52,9 @@ export class HttpError extends Error {
   constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 402 | 429 | 502 | 503, message: string) { super(message); }
 }
 
-export async function json(c: Ctx): Promise<Record<string, unknown>> {
+export async function json(c: Ctx, limit = 25000): Promise<Record<string, unknown>> {
   if (!c.req.header("Content-Type")?.toLowerCase().startsWith("application/json")) throw new HttpError(400, "Send a JSON request.");
-  const raw = await readRequestText(c.req.raw, 25000);
+  const raw = await readRequestText(c.req.raw, limit);
   if (raw === null) throw new HttpError(400, "Request too large.");
   const body: unknown = await Promise.resolve().then(() => JSON.parse(raw)).catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Invalid JSON request.");

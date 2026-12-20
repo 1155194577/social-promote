@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+const base = new URL(process.env.BASE_URL || "http://localhost:8787").origin;
+const dir = await mkdtemp(join(tmpdir(), "turntable-test-"));
+const chrome = spawn(process.env.CHROME_BIN || "google-chrome", [
+  "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
+  "--window-size=1280,1050", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "about:blank",
+]);
+let socket;
+
+function glb() {
+  const positions = Buffer.alloc(36);
+  [-1, -1, 0, 1, -1, 0, 0, 1, 0].forEach((n, i) => positions.writeFloatLE(n, i * 4));
+  const model = JSON.stringify({
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], buffers: [{ byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteLength: 36, target: 34962 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [-1, -1, 0], max: [1, 1, 0] }],
+  });
+  const json = Buffer.from(model.padEnd(Math.ceil(model.length / 4) * 4));
+  const header = Buffer.alloc(20);
+  header.write("glTF"); header.writeUInt32LE(2, 4); header.writeUInt32LE(28 + json.length + positions.length, 8);
+  header.writeUInt32LE(json.length, 12); header.write("JSON", 16);
+  const chunk = Buffer.alloc(8);
+  chunk.writeUInt32LE(positions.length); chunk.write("BIN\0", 4);
+  return Buffer.concat([header, json, chunk, positions]);
+}
+
+try {
+  const debuggerUrl = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Chrome did not start.")), 15000);
+    chrome.on("error", reject);
+    chrome.stderr.on("data", (text) => {
+      const address = String(text).match(/DevTools listening on (ws:\/\/[^/]+)/);
+      if (address) { clearTimeout(timeout); resolve(address[1].replace("ws:", "http:")); }
+    });
+  });
+  const tabs = await (await fetch(`${debuggerUrl}/json/list`)).json();
+  socket = new WebSocket(tabs.find(({ type }) => type === "page").webSocketDebuggerUrl);
+  await once(socket, "open");
+  let index = 0;
+  const pending = new Map();
+  socket.addEventListener("message", ({ data }) => {
+    const item = JSON.parse(data);
+    const waiter = pending.get(item.id);
+    if (waiter) { pending.delete(item.id); waiter(item); }
+  });
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++index;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Chrome timed out: ${method}`)); }, 25000);
+    pending.set(id, (item) => { clearTimeout(timer); if (item.error) reject(new Error(item.error.message)); else resolve(item.result); });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const run = async (fn, ...args) => {
+    const expression = `(${fn})(...${JSON.stringify(args)})`;
+    const { result, exceptionDetails } = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(result.description);
+    return result.value;
+  };
+  const until = async (fn, ...args) => {
+    for (let i = 0; i < 100; i++) {
+      try { const result = await run(fn, ...args); if (result) return result; }
+      catch (error) { if (!/context|document is not/i.test(error.message)) throw error; }
+      await delay(200);
+    }
+    throw new Error(`Browser condition not met: ${fn}`);
+  };
+  const api = (path, method, data) => run(async (path, method, data) => {
+    const response = await fetch(path, {
+      method, ...(data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}),
+    });
+    return { status: response.status, data: await response.json() };
+  }, path, method, data);
+  const button = (label) => run((label) => {
+    const b = [...document.querySelectorAll("button,[role=button]")].find((item) => item.textContent.trim().startsWith(label));
+    if (!b || b.disabled || b.getAttribute("aria-disabled") === "true") throw new Error(`Button unavailable: ${label}`);
+    b.click();
+  }, label);
+  const waitHeading = (name) => until((name) => [...document.querySelectorAll("h1,h2")].some((h) => h.textContent === name), name);
+  const frame = () => run(() => document.querySelector("canvas").toDataURL());
+  const changed = (before) => until((before) => document.querySelector("canvas").toDataURL() !== before, before);
+  const upload = (name, bytes, mime) => run((name, bytes, mime) => {
+    const picker = document.querySelector("input[type=file]");
+    const files = new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: mime }));
+    picker.files = files.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  }, name, bytes.toString("base64"), mime);
+  await cdp("Page.navigate", { url: base });
+  await until(() => Boolean(document.querySelector("a[href='#studio']")));
+  assert.equal((await api("/api/studio/assets", "GET")).status, 401);
+  const signup = await api("/api/auth/signup", "POST", { email: `studio-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID() });
+  assert.equal(signup.status, 201);
+  assert.deepEqual((await api("/api/studio/assets", "GET")).data, { assets: [] });
+  const campaign = await api("/api/campaigns", "POST", { title: "Studio Fixture", url: "https://example.com", description: "A browser test fixture for the 3D product studio." });
+  assert.equal(campaign.status, 201);
+  await cdp("Page.navigate", { url: `${base}/studio?campaign=${campaign.data.campaign.id}` });
+  await waitHeading("3D Product Turntable Studio");
+  await waitHeading("Aeropod");
+  await until(() => document.querySelector("canvas")?.getContext("webgl2")?.getParameter(7938));
+  await run(() => document.querySelector("input[type=checkbox]").click());
+  const sampleFrame = await frame();
+  await button("Chrono Dial");
+  await waitHeading("Chrono Dial");
+  await changed(sampleFrame);
+  const stl = "solid triangle\nfacet normal 0 0 1\nouter loop\nvertex -1 -1 0\nvertex 1 -1 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid triangle";
+  for (const [name, content, mime] of [
+    ["triangle.glb", glb(), "model/gltf-binary"],
+    ["triangle.stl", Buffer.from(stl), "model/stl"],
+    ["product.svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="250" height="175"><rect width="250" height="175" fill="orange"/><circle cx="125" cy="87" r="45" fill="navy"/></svg>'), "image/svg+xml"],
+  ]) {
+    const before = await frame();
+    await upload(name, content, mime);
+    await waitHeading(name);
+    await changed(before);
+  }
+  await upload("bad.stl", Buffer.from("broken"), "model/stl");
+  await until(() => /Could not open|displayable geometry/.test(document.querySelector("[role=alert]")?.textContent ?? ""));
+  await waitHeading("product.svg");
+  console.log("✓ Landing, studio, built-in model, GLB, STL and image uploads rendered; invalid upload kept the prior asset");
+  await button("Cyberpunk Neon");
+  await until(() => [...document.querySelectorAll("button[aria-pressed=true]")].some((button) => button.textContent.includes("Cyberpunk Neon")));
+  const input = await run(() => {
+    const i = document.querySelector("input[aria-labelledby=light-intensity]");
+    i.focus();
+    return i.value;
+  });
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await until((value) => document.querySelector("input[aria-labelledby=light-intensity]").value !== value, input);
+  await button("9:16");
+  await until(() => document.querySelector("canvas").height > document.querySelector("canvas").width);
+  await run(() => document.querySelector("input[type=checkbox]").click());
+  await button("Record & Export Video");
+  await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Video saved and attached")));
+  await until(() => document.querySelector("video")?.videoWidth === 720);
+  const { data: { assets } } = await api("/api/studio/assets", "GET");
+  assert.equal(assets.length, 1);
+  const [asset] = assets;
+  assert.equal(asset.campaign_id, campaign.data.campaign.id);
+  assert.equal(asset.asset_kind, "image");
+  assert.equal(asset.lighting_preset, "cyberpunk-neon");
+  assert.equal(asset.aspect_ratio, "9:16");
+  assert.equal((await api("/api/auth/me", "GET")).data.user.credits, signup.data.user.credits - 2);
+  assert.equal((await api("/api/studio/exports", "POST", { title: "Invalid" })).status, 400);
+  const code = new URL(asset.shareUrl).searchParams.get("asset");
+  const media = `${base}/api/studio/shared/${code}/video`;
+  const full = await fetch(media);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("content-type"), asset.mime_type);
+  assert.equal(full.headers.get("cache-control"), "no-store");
+  assert.equal(full.headers.get("x-content-type-options"), "nosniff");
+  const bytes = Buffer.from(await full.arrayBuffer());
+  assert.ok(bytes.length > 1024, "Expected recorded video data");
+  const ranged = await fetch(media, { headers: { Range: "bytes=1-20" } });
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers.get("cache-control"), "no-store");
+  assert.equal(ranged.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(Buffer.from(await ranged.arrayBuffer()), bytes.subarray(1, 21));
+  await cdp("Page.navigate", { url: asset.shareUrl });
+  await waitHeading("product.svg");
+  await until(() => document.querySelector("video")?.videoWidth === 720);
+  assert.equal((await api(`/api/studio/assets/${asset.id}`, "DELETE")).status, 200);
+  assert.equal((await fetch(media)).status, 404);
+  console.log("✓ Lighting preset, intensity slider, portrait framing, video capture, credit debit, campaign attachment, and revocable share worked");
+  await cdp("Page.navigate", { url: `${base}/studio?campaign=unknown-campaign` });
+  await waitHeading("3D Product Turntable Studio");
+  await until(() => {
+    const label = [...document.querySelectorAll("label")].find((item) => item.textContent === "Attach to campaign (optional)");
+    const select = label?.closest(".MuiFormControl-root")?.querySelector("[role=combobox]");
+    return select?.nextElementSibling instanceof HTMLInputElement && select.nextElementSibling.value === "";
+  });
+  await button("Record & Export Video");
+  await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Video saved. Copy its share link below.")));
+  const { data: { assets: [unattached] } } = await api("/api/studio/assets", "GET");
+  assert.equal(unattached.campaign_id, null);
+  assert.equal((await api(`/api/studio/assets/${unattached.id}`, "DELETE")).status, 200);
+  console.log("✓ Unknown campaign links record a video without a campaign attachment");
+} finally {
+  socket?.close();
+  if (chrome.pid && chrome.exitCode === null) { chrome.kill(); await once(chrome, "exit"); }
+  await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+}

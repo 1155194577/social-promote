@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { aspectRatios, lightingNames } from "../shared/studio.ts";
+import { kelvinToRgb, lighting, lightNames, samples } from "../app/studio-presets.ts";
+
+test("temperature ranges from warm amber to cool blue", () => {
+  assert.deepEqual(kelvinToRgb(1000), [255, 68, 0]);
+  assert.deepEqual(kelvinToRgb(400), kelvinToRgb(1000));
+  const neutral = kelvinToRgb(6500);
+  assert.ok(neutral.every((channel) => channel > 245));
+  const cool = kelvinToRgb(12000);
+  assert.ok(cool[0] < cool[2]);
+  assert.equal(cool[2], 255);
+});
+
+test("the studio provides five animated rigs, three samples and three exact export ratios", () => {
+  assert.deepEqual(Object.keys(lighting), Object.keys(lightingNames));
+  assert.equal(Object.keys(lighting).length, 5);
+  for (const { rig, motion } of Object.values(lighting)) {
+    assert.deepEqual(Object.keys(rig), lightNames);
+    assert.ok(lightNames.includes(motion[0]) && motion.slice(1).every((number) => number > 0));
+    for (const light of Object.values(rig)) {
+      assert.match(light.tint, /^#[0-9a-f]{6}$/);
+      assert.ok(light.intensity > 0 && light.kelvin >= 2000 && light.kelvin <= 12000);
+    }
+  }
+  assert.deepEqual(Object.keys(samples), ["aeropod", "chrono-dial", "prism-lens"]);
+  assert.deepEqual(Object.keys(aspectRatios), ["9:16", "16:9", "1:1"]);
+  for (const [ratio, [width, height]] of Object.entries(aspectRatios)) {
+    const [x, y] = ratio.split(":").map(Number);
+    assert.equal(width * y, height * x);
+  }
+});
+
+test("studio migration preserves ownership, rejects invalid values and cleans up video parts", () => {
+  const db = new DatabaseSync(":memory:");
+  const directory = new URL("../migrations/", import.meta.url);
+  for (const name of readdirSync(directory).sort()) db.exec(readFileSync(new URL(name, directory), "utf8"));
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM studio_assets").get().count, 0);
+  db.exec("INSERT INTO users (id,email,password,credits) VALUES ('u','u@example.com','hash',1); INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('c','u','Title','https://example.com','');");
+  const insert = db.prepare(`INSERT INTO studio_assets (id,user_id,campaign_id,title,asset_kind,aspect_ratio,lighting_preset,mime_type,share_code)
+    VALUES (?,?,?,?,?,?,'apple-softbox','video/webm',?)`);
+  assert.throws(() => insert.run("bad", "u", "c", "Product", "sample", "3:2", "code"), /CHECK constraint/);
+  assert.throws(() => insert.run("bad", "u", "c", "Product", "other", "1:1", "code"), /CHECK constraint/);
+  assert.throws(() => insert.run("bad", "missing", null, "Product", "sample", "16:9", "code"), /FOREIGN KEY/);
+  insert.run("asset", "u", "c", "Product", "sample", "9:16", "code");
+  assert.throws(() => insert.run("duplicate", "u", "c", "Product", "sample", "9:16", "code"), /UNIQUE constraint/);
+  db.exec("INSERT INTO studio_video_parts VALUES ('asset',0,X'1a45dfa3'); DELETE FROM campaigns WHERE id='c';");
+  const saved = db.prepare("SELECT campaign_id, cta, duration_ms FROM studio_assets").get();
+  assert.deepEqual({ ...saved }, { campaign_id: null, cta: "", duration_ms: 0 });
+  db.exec("DELETE FROM studio_assets WHERE id='asset';");
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM studio_video_parts").get().count, 0);
+  db.close();
+});

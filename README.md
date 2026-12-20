@@ -90,4 +90,6 @@ Run `npm run typecheck`, `npm run build`, and `npm test` before opening a PR. Fo
 
 For Video Studio browser E2E, run `npx playwright install chromium` and `BASE_URL=http://localhost:8787 npm run test:e2e:video`. This creates a disposable beta account and checks generation, preview playback and edits, the project ZIP, and the generation ledger. No administrator account is required. Set `BASE_URL` to test another deployment or `CHROME_PATH` to use an installed Chrome binary.
 
+With the local worker running and all migrations applied, run `npm run test:studio-e2e` to exercise real WebGL and MediaRecorder in headless Chrome (override the browser with `CHROME_BIN`). It creates a new beta account and campaign, and deletes the recording after testing its share link. Use `BASE_URL` only to point it at an isolated test deployment.
+
 Licensed under the [MIT License](LICENSE).

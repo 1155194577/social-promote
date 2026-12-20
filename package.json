@@ -13,6 +13,7 @@
     "test": "node --disable-warning=ExperimentalWarning --test",
     "test:e2e": "node scripts/e2e.mjs",
     "test:e2e:video": "node scripts/video-e2e.mjs",
+    "test:studio-e2e": "node scripts/studio-e2e.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
@@ -27,12 +28,14 @@
     "react-dom": "^19.2.1",
     "simple-icons": "^16.41.0",
     "stripe": "^20.0.0",
+    "three": "^0.187.0",
     "twitter-text": "^3.1.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251202.0",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "@types/three": "^0.187.0",
     "@types/twitter-text": "^3.1.10",
     "playwright": "^1.66.1",
     "typescript": "^5.9.3",

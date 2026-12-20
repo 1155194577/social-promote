@@ -10,6 +10,7 @@ import { onboarding } from "./onboarding";
 import { videos } from "./videos";
 import { apiKeys } from "./api-keys";
 import { agentRest, mcp, openapi } from "./agent-api";
+import { sharedStudio, studio } from "./studio";
 
 const app = new Hono<App>();
 app.onError((error, c) => {
@@ -31,7 +32,8 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 app.get("/api/beta", async (c) => c.json({ betaCredits: await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").first<number>("value") }));
 app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "videos"]) {
+app.route("/api/studio/shared", sharedStudio);
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "videos"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -39,6 +41,7 @@ app.use("/api/admin/*", authorizeAdmin);
 app.route("/api/campaigns", campaigns);
 app.route("/api/videos", videos);
 app.route("/api/onboarding", onboarding);
+app.route("/api/studio", studio);
 app.get("/api/traction", async (c) => c.json(await traction(c.env.DB, c.get("user").id)));
 app.route("/api/social", social);
 app.route("/api/billing", billing);
