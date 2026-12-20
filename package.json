@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test",
     "test:e2e": "node scripts/e2e.mjs",
+    "test:e2e:video": "node scripts/video-e2e.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
@@ -19,6 +20,7 @@
     "@emotion/styled": "^11.14.0",
     "@mui/icons-material": "^7.3.5",
     "@mui/material": "^7.3.5",
+    "fflate": "^0.8.4",
     "hono": "^4.10.7",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
@@ -31,6 +33,7 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@types/twitter-text": "^3.1.10",
+    "playwright": "^1.66.1",
     "typescript": "^5.9.3",
     "vite": "^7.2.6",
     "wrangler": "^4.52.0"

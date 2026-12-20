@@ -48,6 +48,9 @@ button, input { font: inherit; }
 .section-head { margin-bottom: 14px; flex-wrap: wrap; }
 .layout-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .studio { grid-template-columns: minmax(0, .85fr) minmax(0, 1.25fr); }
+.video-preview { display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #f2f0f9; }
+.video-preview iframe { display: block; border: 0; height: auto; }
+.video-time { white-space: nowrap; font-size: 13px; font-variant-numeric: tabular-nums; }
 .rail { display: grid; gap: 16px; }
 .form-note { color: #59647b; font-size: 13px; }
 .copy-preview { white-space: pre-wrap; word-break: break-word; margin-block: 10px; padding: 14px; background: #f8f7ff; border-radius: 10px; font-size: 14px; }

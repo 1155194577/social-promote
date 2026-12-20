@@ -11,6 +11,7 @@ import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import MovieCreationOutlined from "@mui/icons-material/MovieCreationOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
@@ -20,6 +21,7 @@ import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
 import { PlatformLabel } from "./platform-icon";
+import { VideoStudio } from "./video-studio";
 import "./style.css";
 
 const theme = createTheme({
@@ -43,6 +45,7 @@ const theme = createTheme({
 const sections = [
   { path: "/", label: "Overview", icon: SpaceDashboardOutlined },
   { path: "/campaigns", label: "Campaigns", icon: CampaignOutlined },
+  { path: "/videos", label: "Video Studio", icon: MovieCreationOutlined },
   { path: "/traction", label: "Traction", icon: BarChartOutlined },
   { path: "/connections", label: "Connections", icon: HubOutlined },
   { path: "/queue", label: "Publishing queue", icon: CalendarMonthOutlined },
@@ -119,7 +122,7 @@ function Overview({ user }: { user: Profile }) {
     </section>
     <div className="stats-grid">
       <div className="tile"><BoltRounded className="stat-icon" /><div className="stat-label">Beta credits</div><strong>{user.credits}</strong><small>{user.plan === "beta" ? "1 credit per generation or queued post" : "Paid plans use included monthly allowances"}</small></div>
-      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Campaigns generated" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
+      {(["generation", "publishing"] as const).map((kind) => <div className="tile" key={kind}><BarChartOutlined className="stat-icon" /><div className="stat-label">{kind === "generation" ? "Generations used" : "Posts queued"}</div><strong>{user.usage[kind].used} <small>/ {user.usage[kind].limit}</small></strong><small>This month · resets on the 1st UTC</small></div>)}
     </div>
     <section className="panel overview-tract"><div><h2>How are your links doing?</h2><p>Open Traction for clicks, referrers, and the posts bringing in traffic.</p></div><LinkButton href="/traction">See traction</LinkButton></section>
   </>;
@@ -184,7 +187,7 @@ function App() {
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {path === "/" || path === "/signup" || path === "/login" ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
-          path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/queue" ? <Queue /> :
+          path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> : path === "/traction" ? <Traction /> : path === "/connections" ? <Connections /> : path === "/queue" ? <Queue /> :
           path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} /> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">This workspace is restricted to administrators.</Alert>) :
           <Alert severity="info">This page was not found. <a href="/" onClick={(e) => navigate("/", e)}>Back to overview</a></Alert>}

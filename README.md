@@ -31,7 +31,8 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows clicks, referrers, channel breakdowns, trends, and top posts.
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
-- **Start free, upgrade later.** Free Beta grants 50 starter credits by default. A generation creates all 12 drafts for one credit. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
+- **Make a promo video.** Open Video Studio, enter a product URL or pitch, and choose 9:16, 16:9, or square. Edit the three scenes and theme, scrub or play the preview, then download the HyperFrames project ZIP. To render an MP4, extract the ZIP and run `npx hyperframes render --output promo.mp4` with Node.js 22.19+ and FFmpeg installed. Download your project before leaving the studio to keep your edits.
+- **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating all 12 drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
 - **Operate the beta.** The admin portal manages credit adjustments, monthly quota overrides, plan overrides, signup grants, and aggregate usage. Stripe Checkout and the Billing Portal are in demo mode until configured.
 
 ## Architecture
@@ -77,5 +78,7 @@ Omit `--remote` for local D1 and pass the same email via `--var ADMIN_EMAILS:adm
 ## Contributing
 
 Run `npm run typecheck`, `npm run build`, and `npm test` before opening a PR. For API E2E, set `BASE_URL`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run test:e2e` in a beta/demo environment. The script creates test accounts, generates campaigns, changes the beta grant temporarily, and restores the setting. Run it where those temporary changes and test data are acceptable. Never commit credentials or screenshots containing credentials.
+
+For Video Studio browser E2E, run `npx playwright install chromium` and `BASE_URL=http://localhost:8787 npm run test:e2e:video`. This creates a disposable beta account and checks generation, preview playback and edits, the project ZIP, and the generation ledger. No administrator account is required. Set `BASE_URL` to test another deployment or `CHROME_PATH` to use an installed Chrome binary.
 
 Licensed under the [MIT License](LICENSE).
