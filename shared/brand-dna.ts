@@ -1,6 +1,6 @@
 export const brandSocials = {
   instagram: "Instagram", facebook: "Facebook", x: "X", linkedin: "LinkedIn",
-  youtube: "YouTube", tiktok: "TikTok", xiaohongshu: "Xiaohongshu",
+  youtube: "YouTube", tiktok: "TikTok", xiaohongshu: "Xiaohongshu", carousell: "Carousell",
 } as const;
 
 export type BrandSocial = keyof typeof brandSocials;

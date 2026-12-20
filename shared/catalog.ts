@@ -13,6 +13,7 @@ export const platforms = {
   xiaohongshu: { name: "Xiaohongshu", strategy: "Write an idiomatic Simplified Chinese Xiaohongshu note", max: 1200 },
   wechat: { name: "WeChat", strategy: "Write an idiomatic Simplified Chinese WeChat share", max: 1000 },
   whatsapp: { name: "WhatsApp", strategy: "A short personal message for an opt-in audience", max: 700 },
+  carousell: { name: "Carousell", strategy: "A clear marketplace listing title and concise description highlighting key features, use cases, and a call to action", max: 1600 },
 } as const;
 
 export type Platform = keyof typeof platforms;

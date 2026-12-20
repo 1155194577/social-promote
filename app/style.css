@@ -118,7 +118,7 @@ button, input { font: inherit; }
 .draft-channel { text-transform: uppercase; }
 .landing-draft small, .landing-link { color: #5940d2; }
 .landing-link { display: flex; align-items: center; justify-content: space-between; gap: 7px; margin-top: 12px; font-size: 13px; font-weight: 700; }
-.hero-channels { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; list-style: none; padding: 0; margin: 12px 0 0; }
+.hero-channels { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; list-style: none; padding: 0; margin: 12px 0 0; }
 .hero-channels li { display: grid; place-items: center; min-height: 29px; background: #f7f8fc; border: 1px solid #e9ebf4; border-radius: 6px; }
 .landing-section { padding-block: 35px; }
 .landing-section > h2 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -.045em; margin: 4px 0 15px; }
