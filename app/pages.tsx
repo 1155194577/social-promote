@@ -177,7 +177,8 @@ export function Connections() {
 }
 
 export function Queue() {
-  const result = useLoad<{ queue: Job[] }>("/social/queue", 12000);
+  const [after, setAfter] = useState("");
+  const result = useLoad<{ queue: Job[]; next: string | null }>(after ? `/social/queue?after=${encodeURIComponent(after)}` : "/social/queue", 12000);
   const [error, setError] = useState("");
   async function cancel(id: string) {
     try { await api(`/social/queue/${id}`, "DELETE"); setError(""); result.refresh(); }
@@ -189,6 +190,10 @@ export function Queue() {
     {!result.data ? (!result.error && loading) : <List title="Publishing activity" empty="No posts queued. Open a campaign draft for a connected channel to publish or schedule it." items={result.data.queue.map((job) => [job.id, <>
       <div>{job.title}: {job.hook}</div><div className="list-secondary"><PlatformLabel platform={job.platform} /> · {time(job.scheduled_at)}</div>{job.error && <div className="list-secondary">{job.error}</div>}
     </>, <Stack direction="row" alignItems="center" gap={1}><Chip size="small" label={job.status} />{job.status === "queued" && <Button size="small" onClick={() => cancel(job.id)}>Cancel</Button>}</Stack>])} />}
+    {(after || result.data?.next) && <Stack direction="row" mt={1} gap={1} aria-label="Queued posts pagination">
+      {after && <Button onClick={() => setAfter("")}>First queued page</Button>}
+      {result.data?.next && <Button onClick={() => setAfter(result.data!.next!)}>More queued posts</Button>}
+    </Stack>}
   </>;
 }
 

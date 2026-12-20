@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { pendingPage, recentActivity } from "../worker/queue-list.ts";
 
 const migration = readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8");
 const adminMigration = readFileSync(new URL("../migrations/0002_provision_admin.sql", import.meta.url), "utf8");
@@ -61,5 +62,19 @@ test("a campaign persistence failure rolls back its generation charge", () => {
   db.exec("ROLLBACK");
   assert.equal(credit(), 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM usage").get().count, 0);
+  db.close();
+});
+
+test("earliest queued posts are visible and later pending jobs remain pageable", () => {
+  const { db } = setup();
+  db.exec("INSERT INTO campaigns (id,user_id,title,url,description) VALUES ('campaign','user','Product','https://example.com',''); INSERT INTO posts VALUES ('post','campaign','x','Hook','Body','[]','code'); DROP INDEX queue_pending_post;");
+  const insert = db.prepare("INSERT INTO queue (id,user_id,post_id,account_id,scheduled_at,status) VALUES (?,'user','post','account',?,?)");
+  for (let i = 1; i <= 105; i++) insert.run(String(i).padStart(3, "0"), i, "queued");
+  insert.run("published", 150, "published");
+  const first = db.prepare(pendingPage).all("user", 0, "");
+  assert.equal(first[0].id, "001");
+  assert.equal(first.length, 101);
+  assert.equal(db.prepare(pendingPage).all("user", 100, "100").length, 5);
+  assert.equal(db.prepare(recentActivity).get("user").id, "published");
   db.close();
 });

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog";
 import { draft, type Post } from "./campaigns";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Env } from "./core";
+import { pendingPage, recentActivity } from "./queue-list";
 
 type Provider = "x" | "linkedin" | "threads";
 type Secret = { access: string; refresh?: string };
@@ -154,10 +155,21 @@ social.delete("/:platform/connection", async (c) => {
 });
 
 social.get("/queue", async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT q.id, q.status, q.scheduled_at, q.external_id, q.error, p.platform, p.hook, c.title
-    FROM queue q JOIN posts p ON p.id = q.post_id JOIN campaigns c ON c.id = p.campaign_id WHERE q.user_id = ?
-    ORDER BY q.scheduled_at DESC LIMIT 100`).bind(c.get("user").id).all();
-  return c.json({ queue: results });
+  const after = c.req.query("after");
+  const cursor = after?.match(/^(\d{1,12}):([\da-f-]{36})$/i);
+  if (after && !cursor) throw new HttpError(400, "Invalid queue page.");
+  const user = c.get("user").id;
+  const db = c.env.DB;
+  const [pending, history] = await db.batch<Queued>([
+    db.prepare(pendingPage).bind(user, Number(cursor?.[1] ?? 0), cursor?.[2] ?? ""),
+    db.prepare(recentActivity).bind(user),
+  ]);
+  const visible = pending.results.slice(0, 100);
+  const last = visible.at(-1);
+  return c.json({
+    queue: [...visible, ...history.results],
+    next: last && pending.results.length > 100 ? `${last.scheduled_at}:${last.id}` : null,
+  });
 });
 
 social.post("/queue", async (c) => {
