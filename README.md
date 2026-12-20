@@ -35,6 +35,15 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating all 12 drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
 - **Operate the beta.** The admin portal manages credit adjustments, monthly quota overrides, plan overrides, signup grants, and aggregate usage. Stripe Checkout and the Billing Portal are in demo mode until configured.
 
+## Connect an AI agent
+
+Sign in and open **Connect AI Agent** to create a personal API key and copy setup for Claude Code, Cursor, Codex, OpenCode, or curl. The portal shows the full key once; save it securely. Revoke a key there at any time to block further use.
+
+- Remote MCP: `POST https://promote.johnny-co.tech/mcp` (Streamable HTTP).
+- REST: `https://promote.johnny-co.tech/api/v1/`; see the [OpenAPI document](https://promote.johnny-co.tech/openapi.json).
+- Send `Authorization: Bearer <api_key>` with MCP and REST requests. The key acts on your own account and shares the portal's quota and beta credits.
+- Agents create an empty campaign with `create_campaign`, then use its ID with `generate_posts` to fill it with social drafts. Scheduling requires a supported, connected social account. `generate_hyperframe_video` returns a timed, 15-second storyboard, not a rendered video.
+
 ## Architecture
 
 | Layer | What it does |

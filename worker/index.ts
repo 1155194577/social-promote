@@ -8,6 +8,8 @@ import { redirects, traction } from "./traction";
 import { social, runQueue } from "./social";
 import { onboarding } from "./onboarding";
 import { videos } from "./videos";
+import { apiKeys } from "./api-keys";
+import { agentRest, mcp, openapi } from "./agent-api";
 
 const app = new Hono<App>();
 app.onError((error, c) => {
@@ -19,7 +21,8 @@ app.notFound((c) => c.json({ error: "Not found." }, 404));
 app.use("/api/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
-  if (!["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
+  const bearerEndpoint = c.req.path === "/api/v1" || c.req.path.startsWith("/api/v1/");
+  if (!bearerEndpoint && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/webhooks/stripe" && c.req.header("Origin") !== site(c)) {
     throw new HttpError(403, "This request must come from this portal.");
   }
   await next();
@@ -28,7 +31,7 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 app.get("/api/beta", async (c) => c.json({ betaCredits: await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").first<number>("value") }));
 app.route("/api/webhooks", webhooks);
 app.route("/api/auth", auth);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "videos"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "videos"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -40,6 +43,10 @@ app.get("/api/traction", async (c) => c.json(await traction(c.env.DB, c.get("use
 app.route("/api/social", social);
 app.route("/api/billing", billing);
 app.route("/api/admin", admin);
+app.route("/api/api-keys", apiKeys);
+app.route("/api/v1", agentRest);
+app.route("/mcp", mcp);
+app.get("/openapi.json", openapi);
 app.route("/r", redirects);
 
 export default {

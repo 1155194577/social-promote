@@ -6,6 +6,7 @@ import { pendingPage, recentActivity } from "../worker/queue-list.ts";
 
 const migration = readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8");
 const adminMigration = readFileSync(new URL("../migrations/0002_provision_admin.sql", import.meta.url), "utf8");
+const agentMigration = readFileSync(new URL("../migrations/0005_agent_api_keys.sql", import.meta.url), "utf8");
 function setup(credits = 2) {
   const db = new DatabaseSync(":memory:");
   db.exec(migration);
@@ -14,6 +15,18 @@ function setup(credits = 2) {
   const credit = () => db.prepare("SELECT credits FROM users WHERE id = 'user'").get().credits;
   return { db, ledger, credit };
 }
+
+test("agent key hashes are unique and deleted with their account", () => {
+  const { db } = setup();
+  db.exec(agentMigration);
+  const insert = db.prepare("INSERT INTO agent_api_keys (id, user_id, token_hash, name, suffix) VALUES (?, ?, ?, 'Agent', '1234')");
+  insert.run("key-a", "user", "hash-a");
+  assert.throws(() => insert.run("duplicate", "user", "hash-a"), /UNIQUE constraint/);
+  assert.throws(() => insert.run("orphan", "missing", "hash-b"), /FOREIGN KEY constraint/);
+  db.exec("DELETE FROM users WHERE id = 'user'");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM agent_api_keys").get().n, 0);
+  db.close();
+});
 
 test("beta defaults to 50 signup credits and a grant updates the balance", () => {
   const { db, ledger, credit } = setup(0);
