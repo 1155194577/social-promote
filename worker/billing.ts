@@ -29,7 +29,10 @@ billing.post("/checkout", async (c) => {
   }
   const api = stripe(c.env);
   const customer = user.stripe_customer || (await api.customers.create({ email: user.email, metadata: { user_id: user.id } }, { idempotencyKey: `customer-${user.id}` })).id;
-  await c.env.DB.prepare("UPDATE users SET stripe_customer = ? WHERE id = ?").bind(customer, user.id).run();
+  const db = c.env.DB;
+  const attempt = await db.prepare("UPDATE users SET stripe_customer = ? WHERE id = ? RETURNING checkout_attempt")
+    .bind(customer, user.id).first<number>("checkout_attempt");
+  if (attempt === null) throw new HttpError(401, "Sign in before starting checkout.");
   try {
     const session = await startCheckout(api.checkout.sessions, customer, plan as Paid, {
       mode: "subscription",
@@ -44,6 +47,12 @@ billing.post("/checkout", async (c) => {
       if (subscriptions.data.some((s) => active(s) || s.status === "unpaid" || s.status === "paused")) {
         throw new HttpError(409, "Manage your existing subscription in the billing portal.");
       }
+    }, {
+      version: attempt,
+      rotate: async () => {
+        await db.prepare("UPDATE users SET checkout_attempt = checkout_attempt + 1 WHERE id = ? AND checkout_attempt = ?")
+          .bind(user.id, attempt).run();
+      },
     });
     return c.json({ mode: "stripe", url: session.url });
   } catch (error) {
