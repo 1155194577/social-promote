@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { addNode, comfyExamples, fluxSchnellExample, inputPortNames, layoutGraph, linkInput, parseWorkflow, removeNode, unlinkInput, workflowOutputKind } from "../shared/comfy-graph.ts";
+import { imageTo3dLimit } from "../shared/image-to-3d.ts";
 import { hash } from "../worker/core.ts";
 import { app } from "../worker/index.ts";
 
@@ -114,7 +116,7 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
   assert.equal((await dispatch("/api/v1/campaigns", key(first.value))).status, 401);
   assert.equal((await dispatch(studio + "/keys/" + first.key.id, cookie(bob), "DELETE")).status, 404);
 
-  let owner, queued = 0;
+  let owner, imageOwner, queued = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(new URL(url).origin, modal);
     assert.deepEqual(init.headers.Authorization, "Bearer " + serviceToken);
@@ -132,6 +134,12 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
       owner = init.headers["X-Comfy-Owner"];
       queued++;
       assert.ok(["image", "3d"].includes(JSON.parse(init.body).kind));
+      return Response.json({ job: position }, { status: 202 });
+    }
+    if (route === "/jobs/image-to-3d") {
+      imageOwner = init.headers["X-Comfy-Owner"];
+      assert.equal(init.headers["Content-Type"], "image/png");
+      assert.deepEqual(new Uint8Array(init.body), new Uint8Array([137, 80, 78, 71]));
       return Response.json({ job: position }, { status: 202 });
     }
     if (owner !== init.headers["X-Comfy-Owner"]) return Response.json({ error: "Job not found." }, { status: 404 });
@@ -167,6 +175,20 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
   assert.equal(part.headers.get("Content-Range"), "bytes 0-3/10");
   assert.equal(part.headers.get("Content-Length"), "4");
   assert.equal(await part.text(), "vide");
+  const startImage = (path, headers, body = new Uint8Array([137, 80, 78, 71]), type = "image/png") => app.fetch(
+    new Request(base + path + "/jobs/image-to-3d", { method: "POST", headers: { ...headers, "Content-Type": type }, body }), env,
+  );
+  assert.equal((await startImage(studio, { Origin: base })).status, 401);
+  assert.equal((await startImage(agent, key(second.value))).status, 404);
+  assert.equal((await startImage(studio, cookie(bob), undefined, "image/svg+xml")).status, 415);
+  assert.equal((await startImage(studio, cookie(bob), new Uint8Array(0))).status, 400);
+  assert.equal((await startImage(studio, cookie(bob), new Uint8Array(imageTo3dLimit + 1))).status, 413);
+  assert.equal((await startImage(studio, cookie(alice))).status, 429);
+  assert.equal(imageOwner, undefined);
+  const started = await startImage(studio, cookie(bob));
+  assert.equal(started.status, 202);
+  assert.deepEqual(await started.json(), { job: position });
+  assert.equal(imageOwner, createHash("sha256").update("social-promote-comfy:bob").digest("hex"));
   assert.equal((await dispatch(studio + "/keys/" + first.key.id, cookie(alice), "DELETE")).status, 200);
   assert.equal((await dispatch(output, key(first.value))).status, 401);
 });

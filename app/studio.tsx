@@ -11,6 +11,7 @@ import { api, message, type Profile } from "./api";
 import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { initialStudioSettings, loadStudioObject, StudioEngine, type StudioSettings } from "./studio-engine";
+import { useStudioImageTo3d } from "./studio-image-to-3d";
 import { cameras, lighting, lightNames, palettes, pedestals, samples, type Camera, type Light, type LightName, type Pedestal, type Sample } from "./studio-presets";
 
 const choices = <T extends string>(record: Record<T, unknown>) => Object.keys(record) as T[];
@@ -29,6 +30,8 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const rotationButton = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const stagedGeneration = useRef("");
   const engine = useRef<StudioEngine>(null);
   const exportUrl = useRef("");
   const active = useRef(false);
@@ -50,6 +53,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const [preview, setPreview] = useState<{ url: string; extension: string }>();
   const [openLight, setOpenLight] = useState<LightName>("Key");
   const [deleting, setDeleting] = useState("");
+  const { generation, generate } = useStudioImageTo3d();
 
   useEffect(() => {
     active.current = true;
@@ -143,17 +147,29 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
     engine.current.setSample(sample);
     setError(""); setNotice(""); setCurrent({ kind: "sample", name: samples[sample], sample });
   }
-  async function upload(files: File[]) {
+  async function upload(files: File[] | (() => Promise<File[]>)) {
     const studio = engine.current;
-    if (!files.length || !studio || loading || busy) return;
+    if (!studio || loading || busy || (Array.isArray(files) && !files.length)) return;
     setLoading(true); setError(""); setNotice("");
     try {
-      const { object, kind, name } = await loadStudioObject(files);
+      const { object, kind, name } = await loadStudioObject(typeof files === "function" ? await files() : files);
       studio.setObject(object, kind);
       if (engine.current === studio) setCurrent({ kind, name });
     } catch (e) { if (active.current) setError(message(e)); }
     finally { if (active.current) setLoading(false); }
   }
+  function openGenerated(model: { name: string; url: string }) {
+    return upload(async () => {
+      const response = await fetch(model.url);
+      if (!response.ok) throw new Error("Could not download the generated model.");
+      return [new File([await response.blob()], generatedName(model.name), { type: "model/gltf-binary" })];
+    });
+  }
+  useEffect(() => {
+    if (generation?.status !== "ready" || stagedGeneration.current === generation.url || busy || loading || webglError) return;
+    stagedGeneration.current = generation.url;
+    void openGenerated(generation);
+  }, [generation, busy, loading, webglError]);
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault(); setDragging(false);
     void upload(Array.from(event.dataTransfer.files));
@@ -250,6 +266,25 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
               <Button startIcon={loading ? <CircularProgress size={16} /> : <FileUploadOutlined />} onClick={() => fileInput.current?.click()}>{loading ? "Loading asset…" : "Upload model or image"}</Button>
               <small>Drop GLB, GLTF, STL, USDZ (including iOS LiDAR exports), or an image here. For GLTF, select any companion files together.</small>
             </div>
+            <input hidden ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label="Image for 3D generation" onChange={(e) => {
+              const [file] = e.target.files ?? [];
+              if (file && e.target.files?.length === 1) void generate(file);
+              e.target.value = "";
+            }} />
+            <Button variant="outlined" disabled={locked || generation?.status === "processing"} onClick={() => imageInput.current?.click()}>
+              Generate 3D from image
+            </Button>
+            <small>Choose one PNG, JPEG, or WebP photo of up to 4 MiB to generate a 3D model with baked color.</small>
+            {generation && <ul className="turntable-assets" aria-label="Generated 3D models" aria-live="polite">
+              <li>
+                <div><strong>{generation.name}</strong><small>{generation.status === "processing" ? "Processing…" : generation.status === "ready" ? "Model ready" : generation.error}</small></div>
+                {generation.status === "processing" && <CircularProgress size={16} aria-label="Generating 3D model" />}
+                {generation.status === "ready" && <Stack direction="row" gap={.5} flexWrap="wrap">
+                  <Button size="small" onClick={() => void openGenerated(generation)}>Open in turntable</Button>
+                  <Button size="small" href={generation.url} download={generatedName(generation.name)}>Download GLB</Button>
+                </Stack>}
+              </li>
+            </ul>}
             <Stack direction="row" gap={.75} flexWrap="wrap" aria-label="Built-in hardware models">
               {choices<Sample>(samples).map((sample) => <Chip clickable key={sample} label={samples[sample]} aria-pressed={current.sample === sample}
                 variant={current.sample === sample ? "filled" : "outlined"} color={current.sample === sample ? "primary" : "default"} disabled={locked} onClick={() => select(sample)} />)}
@@ -322,4 +357,8 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
       </section>
     </div>
   </>;
+}
+
+function generatedName(image: string) {
+  return (image.replace(/\.[^.]+$/, "") || "product") + ".glb";
 }

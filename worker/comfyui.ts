@@ -1,5 +1,7 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { comfyMediaTypes } from "../shared/comfy-media.ts";
+import { imageTo3dLimit, imageTo3dTypes } from "../shared/image-to-3d.ts";
 import { comfyKeys, authenticateComfyKey } from "./api-keys.ts";
 import { comfyOpenapi } from "./comfyui-openapi.ts";
 import { HttpError, json, now, site, str, type App, type Ctx, type Env } from "./core.ts";
@@ -37,7 +39,7 @@ async function rateLimit(c: Ctx, action: "run" | "install") {
   }
 }
 
-async function proxy(c: Ctx, path: string, body?: unknown, action?: "run" | "install", output = false) {
+async function proxy(c: Ctx, path: string, body?: unknown, action?: "run" | "install", output = false, contentType = "application/json") {
   const service = backend(c.env);
   if (!service) throw new HttpError(503, "ComfyUI is not configured for this deployment.");
   if (action) await rateLimit(c, action);
@@ -50,9 +52,9 @@ async function proxy(c: Ctx, path: string, body?: unknown, action?: "run" | "ins
       Authorization: `Bearer ${service.token}`,
       "X-Comfy-Owner": owner,
       ...(range ? { Range: range } : {}),
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(body === undefined ? {} : { "Content-Type": contentType }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body instanceof ArrayBuffer ? body : JSON.stringify(body),
   }).catch(() => null);
   const status = response?.status;
   const type = response?.headers.get("Content-Type")?.split(";")[0] ?? "";
@@ -120,5 +122,14 @@ comfyAgent.route("/", jobs);
 
 export const comfyStudio = new Hono<App>();
 comfyStudio.get("/backend", (c) => c.json({ configured: Boolean(backend(c.env)) }));
+comfyStudio.post("/jobs/image-to-3d", bodyLimit({ maxSize: imageTo3dLimit, onError: () => {
+  throw new HttpError(413, "Choose an image of 4 MiB or less.");
+} }), async (c) => {
+  const type = c.req.header("Content-Type")?.toLowerCase();
+  if (!type || !imageTo3dTypes.has(type)) throw new HttpError(415, "Choose one PNG, JPEG, or WebP image.");
+  const image = await c.req.arrayBuffer();
+  if (image.byteLength === 0) throw new HttpError(400, "Choose a non-empty image.");
+  return proxy(c, "/jobs/image-to-3d", image, "run", false, type);
+});
 comfyStudio.route("/keys", comfyKeys);
 comfyStudio.route("/", jobs);

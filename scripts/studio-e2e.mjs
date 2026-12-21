@@ -118,13 +118,13 @@ try {
   const waitHeading = (name) => until((name) => [...document.querySelectorAll("h1,h2")].some((h) => h.textContent === name), name);
   const frame = () => run(() => document.querySelector("canvas").toDataURL());
   const changed = (before) => until((before) => document.querySelector("canvas").toDataURL() !== before, before);
-  const upload = (name, bytes, mime) => run((name, bytes, mime) => {
-    const picker = document.querySelector("input[type=file]");
+  const upload = (name, bytes, mime, label = "Upload 3D model or product image") => run((name, bytes, mime, label) => {
+    const picker = document.querySelector(`input[type=file][aria-label="${label}"]`);
     const files = new DataTransfer();
     files.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: mime }));
     picker.files = files.files;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
-  }, name, bytes.toString("base64"), mime);
+  }, name, bytes.toString("base64"), mime, label);
   await cdp("Page.navigate", { url: base });
   await until(() => Boolean(document.querySelector("a[href='#studio']")));
   assert.equal((await api("/api/studio/assets", "GET")).status, 401);
@@ -208,6 +208,54 @@ try {
   await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Could not open this USDZ")));
   await waitHeading("scan.USDZ");
   console.log("✓ Aligned USDZ archive rendered; malformed USDZ kept the prior scan");
+  const job = "fc-MOCK.1999999999." + "0".repeat(64);
+  const generationRequests = [];
+  const imagePosted = Promise.withResolvers();
+  let statusChecks = 0;
+  const intercept = async ({ data }) => {
+    const event = JSON.parse(data);
+    if (event.method !== "Fetch.requestPaused") return;
+    const { requestId, request } = event.params;
+    const path = new URL(request.url).pathname;
+    generationRequests.push(path);
+    const reply = (body, type = "application/json", responseCode = 200) => cdp("Fetch.fulfillRequest", {
+      requestId, responseCode, responseHeaders: [{ name: "Content-Type", value: type }],
+      body: (Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body))).toString("base64"),
+    });
+    if (path.endsWith("/image-to-3d")) {
+      assert.equal(request.method, "POST");
+      assert.equal(new Headers(request.headers).get("content-type"), "image/png");
+      imagePosted.resolve(() => reply({ job }, "application/json", 202));
+    } else if (path.endsWith("/outputs/0")) {
+      await reply(glb(), "model/gltf-binary");
+    } else {
+      statusChecks++;
+      await reply(statusChecks === 1 ? { status: "running" } : {
+        status: "completed", outputs: [{ type: "model/gltf-binary" }],
+      });
+    }
+  };
+  let mockError;
+  const onMock = (event) => { void intercept(event).catch((error) => { mockError = error; imagePosted.resolve(() => { throw error; }); }); };
+  socket.addEventListener("message", onMock);
+  await cdp("Fetch.enable", { patterns: [{ urlPattern: base + "/api/comfyui-studio/jobs/*" }] });
+  const beforeGenerated = await frame();
+  await button("Generate 3D from image");
+  await upload("product.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+pN2kAAAAASUVORK5CYII=", "base64"), "image/png", "Image for 3D generation");
+  await until(() => /product\.png\s*Processing/.test(document.querySelector("[aria-label='Generated 3D models']")?.textContent));
+  assert.ifError(mockError);
+  await (await imagePosted.promise)();
+  await waitHeading("product.glb");
+  await changed(beforeGenerated);
+  await until(() => document.querySelector("[aria-label='Generated 3D models']")?.textContent.includes("Model ready"));
+  assert.ifError(mockError);
+  assert.deepEqual(generationRequests, ["/api/comfyui-studio/jobs/image-to-3d", `/api/comfyui-studio/jobs/${job}`,
+    `/api/comfyui-studio/jobs/${job}`, `/api/comfyui-studio/jobs/${job}/outputs/0`]);
+  await cdp("Fetch.disable");
+  socket.removeEventListener("message", onMock);
+  console.log("✓ Mocked image generation showed a pending row, polled the job and staged the resulting GLB");
+  await upload("scan.USDZ", usdz(), "model/vnd.usdz+zip");
+  await waitHeading("scan.USDZ");
   await button("Cyberpunk Neon");
   await until(() => [...document.querySelectorAll("button[aria-pressed=true]")].some((button) => button.textContent.includes("Cyberpunk Neon")));
   const input = await run(() => {
