@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -409,23 +409,15 @@ try {
   await cdp("Page.navigate", { url: asset.shareUrl });
   await waitHeading("scan.USDZ");
   await until(() => document.querySelector("video")?.videoWidth === 720);
-  assert.equal(await run(async () => {
-    const video = document.querySelector("video");
-    const audio = new AudioContext();
-    try {
-      const meter = audio.createAnalyser(), mute = audio.createGain();
-      mute.gain.value = 0;
-      audio.createMediaElementSource(video).connect(meter).connect(mute).connect(audio.destination);
-      await Promise.all([audio.resume(), video.play()]);
-      const wave = new Float32Array(meter.fftSize);
-      for (let i = 0; i < 20; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        meter.getFloatTimeDomainData(wave);
-        if (wave.some((sample) => Math.abs(sample) > .005)) return true;
-      }
-      return false;
-    } finally { video.pause(); await audio.close(); }
-  }), true, "Expected audible music in the shared video");
+  const earlyAudio = execFileSync("ffmpeg", [
+    "-v", "error", "-copyts", "-i", "pipe:0", "-map", "0:a:0", "-af", "atrim=end=0.65", "-f", "f32le", "pipe:1",
+  ], { input: bytes });
+  let peak = 0;
+  for (let offset = 0; offset < earlyAudio.length; offset += 4) {
+    peak = Math.max(peak, Math.abs(earlyAudio.readFloatLE(offset)));
+  }
+  assert.ok(peak > .005, `Expected audible music in the first 0.65s of the shared video; decoded ${earlyAudio.length / 4} samples, peak amplitude: ${peak}`);
+  console.log("✓ Shared video contained audible music in its first 0.65s");
   assert.equal((await api(`/api/studio/assets/${asset.id}`, "DELETE")).status, 200);
   assert.equal((await fetch(media)).status, 404);
   console.log("✓ Lighting preset, intensity slider, portrait framing, music upload preview, audible soundtrack in shared video, credit debit, campaign attachment, and revocable share worked");
