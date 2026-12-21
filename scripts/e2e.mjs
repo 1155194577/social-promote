@@ -220,6 +220,7 @@ export async function run({ afterChecks } = {}) {
   assert.equal(social.platforms.length, expectedPlatforms.length);
   const manual = campaign.posts.find((post) => post.platform === "whatsapp");
   assert.equal(social.platforms.find(({ platform }) => platform === manual.platform).supported, false);
+  assert.equal(social.platforms.find(({ platform }) => platform === "substack").supported, false);
   await member.write("/api/social/queue", { postId: manual.id }, 409);
   assert.deepEqual((await member.get("/api/social/queue")).queue, []);
   const checkout = await member.write("/api/billing/checkout", { plan: "starter" });

@@ -12,6 +12,7 @@ export interface Env {
   LOCAL_FIXTURES?: string;
   DRAFT_PROVIDER?: "fixtures";
   BRAND_PAGE_FETCH?: false;
+  CONNECTOR_FETCH?: (url: URL, options: RequestInit, addresses: string[]) => Promise<Response>;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   STRIPE_SECRET_KEY?: string;

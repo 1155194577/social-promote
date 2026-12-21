@@ -61,13 +61,13 @@ async function key(env: Env) {
   if (bytes.length !== 32) throw new Error("Invalid token storage key");
   return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
-const context = (user: string, platform: Platform, account: string) => new TextEncoder().encode(`${user}:${platform}:${account}`);
-export async function seal(env: Env, secret: Secret, user: string, platform: Platform, account: string) {
+const context = (user: string, platform: string, account: string) => new TextEncoder().encode(`${user}:${platform}:${account}`);
+export async function seal(env: Env, secret: Secret, user: string, platform: string, account: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: context(user, platform, account) }, await key(env), new TextEncoder().encode(JSON.stringify(secret)));
   return `${b64(iv)}.${b64(new Uint8Array(data))}`;
 }
-async function open(env: Env, connection: Omit<Connection, "expires_at" | "platform"> & { platform: Platform }): Promise<Secret> {
+export async function open(env: Env, connection: Omit<Connection, "expires_at" | "platform"> & { platform: string }): Promise<Secret> {
   const [iv, data] = connection.token.split(".").map((part) => Uint8Array.from(unb64(part)));
   const decrypted = await crypto.subtle.decrypt({
     name: "AES-GCM", iv, additionalData: context(connection.user_id, connection.platform, connection.account_id),

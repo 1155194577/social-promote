@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { platformIds, type Platform } from "../shared/catalog.ts";
+import { forwardTractionEvent, queueConnectorEvent } from "./connectors.ts";
 import { hash, HttpError, json, token, type App, type Ctx } from "./core.ts";
 import { readRequestText } from "./request-body.ts";
 import { availableRepostLink } from "./repost-links.ts";
@@ -137,11 +138,32 @@ function clientHints(ua: string, mobile: string | undefined) {
 }
 
 const clickToken = /^[\w-]{43}$/;
+type ConversionClick = { id: number; user_id: string; campaign_id: string; platform: string; visitor: string | null; url: string };
+const conversionClick = `SELECT a.id, c.user_id, c.id AS campaign_id, COALESCE(a.platform, p.platform) AS platform, a.visitor, c.url
+  FROM clicks a JOIN posts p ON p.id = a.post_id JOIN campaigns c ON c.id = p.campaign_id`;
+
+function eventUrl(value: string) {
+  const url = new URL(value);
+  return url.origin + url.pathname;
+}
+
+function recordConversion(c: Ctx, found: ConversionClick, click: string, source: "pixel" | "webhook") {
+  queueConnectorEvent(c, async () => forwardTractionEvent(c.env, found.user_id, {
+    type: "conversion", id: `conversion:${await hash(click)}`, visitor: found.visitor ?? await hash(click),
+    campaignId: found.campaign_id, platform: found.platform, sourceUrl: eventUrl(found.url), source,
+  }));
+}
+
 export const redirects = new Hono<App>();
 redirects.get("/conversion.gif", async (c) => {
   const value = c.req.query("click") ?? "";
   if (c.req.method === "GET" && clickToken.test(value)) {
-    await c.env.DB.prepare("INSERT OR IGNORE INTO conversions (click_id, source) SELECT id, 'pixel' FROM clicks WHERE event_token = ?").bind(value).run();
+    const db = c.env.DB;
+    const result = await db.prepare("INSERT OR IGNORE INTO conversions (click_id, source) SELECT id, 'pixel' FROM clicks WHERE event_token = ?").bind(value).run();
+    if (result.meta.changes) {
+      const found = await db.prepare(`${conversionClick} WHERE a.event_token = ?`).bind(value).first<ConversionClick>();
+      if (found) recordConversion(c, found, value, "pixel");
+    }
   }
   return c.body(Uint8Array.from(atob("R0lGODlhAQABAIABAAAAAP///yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="), (v) => v.charCodeAt(0)),
     200, { "Content-Type": "image/gif", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -153,11 +175,12 @@ redirects.post("/conversion", async (c) => {
   const data = raw && await Promise.resolve().then(() => JSON.parse(raw) as { click?: unknown }).catch(() => null);
   if (!data || typeof data.click !== "string" || !clickToken.test(data.click)) throw new HttpError(400, "Send a valid click token.");
   const db = c.env.DB;
-  const found = await db.prepare(`SELECT a.id FROM clicks a JOIN posts p ON p.id = a.post_id
+  const found = await db.prepare(`${conversionClick}
     JOIN conversion_keys k ON k.campaign_id = p.campaign_id WHERE a.event_token = ? AND k.secret = ?`)
-    .bind(data.click, await hash(key)).first<number>("id");
+    .bind(data.click, await hash(key)).first<ConversionClick>();
   if (found === null) throw new HttpError(404, "Click or campaign key not found.");
-  await db.prepare("INSERT OR IGNORE INTO conversions (click_id, source) VALUES (?, 'webhook')").bind(found).run();
+  const result = await db.prepare("INSERT OR IGNORE INTO conversions (click_id, source) VALUES (?, 'webhook')").bind(found.id).run();
+  if (result.meta.changes) recordConversion(c, found, data.click, "webhook");
   return c.json({ ok: true }, 200, { "Cache-Control": "no-store" });
 });
 async function trackRedirect(c: Ctx) {
@@ -165,14 +188,14 @@ async function trackRedirect(c: Ctx) {
   const code = repost ?? c.req.param("code");
   if (!code || !(repost ? /^[a-f0-9-]{36}$/ : /^[\w-]{12}$/).test(code)) return c.text("Link not found.", 404);
   const db = c.env.DB;
-  const source = repost ? db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, q.variant
+  const source = repost ? db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, q.variant, c.user_id
     FROM queue q JOIN posts p ON p.id = q.post_id JOIN campaigns c ON c.id = p.campaign_id
     WHERE q.id = ? AND ${availableRepostLink}`).bind(code)
-    : db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, 'A' AS variant
+    : db.prepare(`SELECT p.id, p.platform, c.id AS campaign_id, c.url, c.title, 'A' AS variant, c.user_id
     FROM posts p JOIN campaigns c ON c.id = p.campaign_id WHERE p.code = ?
-    UNION ALL SELECT p.id, p.platform, c.id, c.url, c.title, 'B' FROM experiments e JOIN posts p ON p.id = e.post_id
+    UNION ALL SELECT p.id, p.platform, c.id, c.url, c.title, 'B', c.user_id FROM experiments e JOIN posts p ON p.id = e.post_id
     JOIN campaigns c ON c.id = p.campaign_id WHERE e.code = ?`).bind(code, code);
-  const post = await source.first<{ id: string; campaign_id: string; platform: Platform; url: string; title: string; variant: "A" | "B" }>();
+  const post = await source.first<{ id: string; campaign_id: string; user_id: string; platform: Platform; url: string; title: string; variant: "A" | "B" }>();
   if (!post) return c.text("Link not found.", 404);
   const target = new URL(post.url);
   const channel = c.req.query("utm_source")?.toLowerCase() as Platform | undefined;
@@ -201,11 +224,17 @@ async function trackRedirect(c: Ctx) {
     const existing = c.req.header("Cookie")?.match(/(?:^|;\s*)sp_visit=([\w-]{43})(?:;|$)/)?.[1];
     const visit = device === "Bot" ? null : existing ?? token();
     const id = token();
+    const visitor = visit ? await hash(visit) : null;
     await db.prepare(`INSERT INTO clicks
       (post_id, referrer, created_at, variant, link_code, platform, campaign_tag, country, region, city, device, os, browser, visitor, event_token, repost_job_id)
       VALUES (?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(post.id, referrer, post.variant, code, platform, campaignTag, geo(country), geo(region), geo(city), device, os, browser,
-        visit ? await hash(visit) : null, id, repost ?? null).run();
+        visitor, id, repost ?? null).run();
+    queueConnectorEvent(c, async () => {
+      const eventId = await hash(id);
+      await forwardTractionEvent(c.env, post.user_id, { type: "click", id: eventId, visitor: visitor ?? eventId,
+        campaignId: post.campaign_id, platform, sourceUrl: eventUrl(post.url) });
+    });
     if (visit && !existing) c.header("Set-Cookie", `sp_visit=${visit}; Path=/r; Max-Age=2592000; HttpOnly; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`);
     target.searchParams.set("sp_click", id);
   }

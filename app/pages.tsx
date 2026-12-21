@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, MenuItem, Stack, Tab, Tabs, TextField, Tooltip } from "@mui/material";
+import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, LinearProgress, MenuItem, Stack, Tab, Tabs, TextField, Tooltip } from "@mui/material";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
@@ -9,6 +9,7 @@ import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { canPreviewAsset, type Asset } from "../shared/assets";
 import { defaultPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { connectorEvents, connectorIds, posthogHost, type ConnectorConfig, type ConnectorId, type ConnectorStatus } from "../shared/connectors";
 import type { OnboardingState } from "../shared/onboarding";
 import { getRegionPreset, matchRegionPreset, regionPresetIds, type RegionPresetId } from "../shared/regions";
 import type { StudioAsset } from "../shared/studio";
@@ -509,10 +510,105 @@ function List({ title, empty, items }: { title: string; empty: string; items: [s
   return <section className="panel"><div className="section-head"><h2>{title}</h2></div>{items.length ? <ul className="plain-list">{items.map(([key, left, right]) => <li key={key}><span className="list-primary wrap-any">{left}</span><strong>{right}</strong></li>)}</ul> : <p>{empty}</p>}</section>;
 }
 
+const connectorNames: Record<ConnectorId, string> = {
+  ga4: "Google Analytics (GA4)", posthog: "PostHog", substack: "Substack", gsc: "Google Search Console",
+  meta_pixel: "Meta Pixel", tiktok_pixel: "TikTok Pixel", resend: "Resend", webhook: "Webhooks / Zapier",
+};
+type Field = { name: keyof Omit<ConnectorConfig, "events"> | "apiSecret" | "apiKey" | "accessToken" | "signingSecret";
+  type?: "url" | "email" | "password"; optional?: boolean; placeholder?: string };
+const connectorFields: Record<ConnectorId, Field[]> = {
+  ga4: [{ name: "measurementId", placeholder: "G-…" }, { name: "apiSecret", type: "password", optional: true }],
+  posthog: [{ name: "apiKey", type: "password", placeholder: "phc_…" }, { name: "host", type: "url", optional: true, placeholder: posthogHost }],
+  substack: [{ name: "publicationUrl", type: "url", placeholder: "https://newsletter.substack.com" }],
+  gsc: [{ name: "verificationToken" }, { name: "siteUrl", type: "url", optional: true }],
+  meta_pixel: [{ name: "pixelId" }, { name: "accessToken", type: "password", optional: true }],
+  tiktok_pixel: [{ name: "pixelId" }, { name: "accessToken", type: "password", optional: true }],
+  resend: [{ name: "fromEmail", type: "email" }, { name: "apiKey", type: "password", placeholder: "re_…" },
+    { name: "audienceId", optional: true }, { name: "notifyEmail", type: "email", optional: true }],
+  webhook: [{ name: "url", type: "url" }, { name: "signingSecret", type: "password", optional: true }],
+};
+
+type ConnectorTest = { ok: boolean; status?: number; messages?: string[]; title?: string; itemCount?: number;
+  configurationOnly?: boolean; payloadOnly?: boolean; truncated?: boolean };
+
+function WebConnectorCard({ id, status, onChange }: { id: ConnectorId; status: ConnectorStatus; onChange: (status: ConnectorStatus) => void }) {
+  const { t } = useLanguage();
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string }>();
+  const path = `/connectors/${id}`;
+
+  async function run(work: () => Promise<{ ok: boolean; text: string }>) {
+    setBusy(true); setFeedback(undefined);
+    try { setFeedback(await work()); }
+    catch (error) { setFeedback({ ok: false, text: message(error) }); }
+    finally { setBusy(false); }
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const data = { ...Object.fromEntries(values), ...(id === "webhook" ? { events: values.getAll("events") } : {}) };
+    void run(async () => {
+      const saved = await api<ConnectorStatus>(path, "PUT", data);
+      form.reset();
+      onChange(saved);
+      return { ok: true, text: t("connectors.saved") };
+    });
+  }
+
+  function testConnection() {
+    void run(async () => {
+      const result = await api<ConnectorTest>(`${path}/test`, "POST");
+      const label = result.payloadOnly ? [t("connectors.ga4PayloadOnly"), ...(result.messages ?? [])].join(" · ") : result.itemCount !== undefined
+        ? t(result.truncated ? "connectors.feedTruncated" : "connectors.feedResult", { title: result.title || connectorNames[id], count: result.itemCount })
+        : result.status ? t(result.ok ? "connectors.testStatus" : "connectors.testErrorStatus", { status: result.status })
+          : t(result.configurationOnly ? "connectors.configurationOnly" : result.ok ? "connectors.testPassed" : "connectors.testFailed");
+      return { ok: result.ok, text: label };
+    });
+  }
+
+  function disconnect() {
+    void run(async () => {
+      await api(path, "DELETE");
+      onChange({ connected: false, config: {}, hasSecret: false, updatedAt: null });
+      return { ok: true, text: t("connectors.disconnected") };
+    });
+  }
+
+  return <section className="panel">
+    <div className="section-head"><h3>{id === "substack" ? t("connectors.substack") : connectorNames[id]}</h3>
+      <Chip size="small" label={t(status.connected ? "connectors.connected" : "connectors.notConnected")} color={status.connected ? "success" : "default"} />
+    </div>
+    <Stack key={`${status.connected}:${JSON.stringify(status.config)}`} component="form" spacing={1.5} onSubmit={save}>
+      {connectorFields[id].map(({ name, type, optional, placeholder }) => {
+        const savedSecret = type === "password" && status.hasSecret;
+        return <TextField key={name} name={name} type={type} label={t(`connectors.field.${name}`)} placeholder={placeholder}
+          defaultValue={type === "password" ? "" : status.config[name as keyof ConnectorConfig] ?? ""}
+          required={!optional && !savedSecret} disabled={busy} autoComplete={type === "password" ? "new-password" : undefined}
+          helperText={savedSecret ? t("connectors.keepSecret") : undefined} size="small" />;
+      })}
+      {id === "webhook" && <FormGroup row aria-label={t("connectors.events")}>
+        {connectorEvents.map((event) => <FormControlLabel key={event} label={t(`connectors.event.${event}`)}
+          control={<Checkbox name="events" value={event} defaultChecked={(status.config.events ?? connectorEvents).includes(event)} disabled={busy} />} />)}
+      </FormGroup>}
+      <Stack direction="row" gap={1} flexWrap="wrap">
+        <Button type="submit" variant="outlined" disabled={busy}>{t(status.connected ? "connectors.update" : "connectors.save")}</Button>
+        {status.connected && <>
+          <Button onClick={testConnection} disabled={busy}>{t("connectors.test")}</Button>
+          <Button onClick={disconnect} disabled={busy} color="error">{t("connectors.disconnect")}</Button>
+        </>}
+      </Stack>
+      {feedback && <Alert severity={feedback.ok ? "success" : "error"}>{feedback.text}</Alert>}
+    </Stack>
+  </section>;
+}
+
 export function Connections() {
   const { t } = useLanguage();
   const result = useLoad<{ platforms: Account[] }>("/social");
   const analytics = useLoad<AnalyticsAccounts>("/engagement/accounts");
+  const web = useLoad<{ connectors: Record<ConnectorId, ConnectorStatus> }>("/connectors");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [provider, setProvider] = useState<Draft["platform"]>("youtube");
@@ -569,6 +665,15 @@ export function Connections() {
           </Stack>
         </Stack>}
     </Box>}
+    <Box component="section" sx={{ mt: 3 }}>
+      <h2>{t("connectors.title")}</h2>
+      <p>{t("connectors.description")}</p>
+      {web.error && <Alert severity="error">{web.error}</Alert>}
+      {!web.data ? (!web.error && loading) : <div className="channel-grid">
+        {connectorIds.map((id) => <WebConnectorCard key={id} id={id} status={web.data!.connectors[id]}
+          onChange={(status) => web.setData((data) => data && ({ connectors: { ...data.connectors, [id]: status } }))} />)}
+      </div>}
+    </Box>
   </>;
 }
 

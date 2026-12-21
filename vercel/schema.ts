@@ -610,6 +610,18 @@ CREATE TABLE comfyui_rate_limits (
 );
 ALTER TABLE comfyui_rate_limits ENABLE ROW LEVEL SECURITY;
 `;
+const connectorsSchema = `
+CREATE TABLE external_connectors (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  secret TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, provider)
+);
+ALTER TABLE external_connectors ENABLE ROW LEVEL SECURITY;
+`;
+
 export function ensurePostgresSchema(pool: Pool): Promise<void> {
   const previous = bootstraps.get(pool);
   if (previous) return previous;
@@ -656,6 +668,10 @@ export function ensurePostgresSchema(pool: Pool): Promise<void> {
     if (!applied.has(8)) {
       await client.query(sitePagesSchema);
       await client.query("INSERT INTO social_promote_migrations (version) VALUES (8)");
+    }
+    if (!applied.has(9)) {
+      await client.query(connectorsSchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (9)");
     }
   }, "READ COMMITTED").catch((error) => {
     bootstraps.delete(pool);

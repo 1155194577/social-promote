@@ -5,6 +5,7 @@ import { billing, webhooks } from "./billing.ts";
 import { campaigns } from "./campaigns.ts";
 import { HttpError, site, type App, type Env } from "./core.ts";
 import { analytics, redirects } from "./traction.ts";
+import { connectors } from "./connectors.ts";
 import { social, runQueue } from "./social.ts";
 import { onboarding } from "./onboarding.ts";
 import { videos } from "./videos.ts";
@@ -48,7 +49,7 @@ app.route("/api/studio/shared", sharedStudio);
 app.route("/api/public/support", publicSupport);
 app.route("/api/public/leads", publicLeads);
 app.route("/api/public/assets", publicAssets);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions", "assets", "comfyui-studio", "site-pages"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions", "assets", "comfyui-studio", "site-pages", "connectors"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -59,6 +60,7 @@ app.route("/api/onboarding", onboarding);
 app.route("/api/brand-dna", brandDNA);
 app.route("/api/assets", assets);
 app.route("/api/site-pages", sitePages);
+app.route("/api/connectors", connectors);
 app.route("/api/studio", studio);
 app.route("/api/traction", analytics);
 app.route("/api/engagement", engagement);

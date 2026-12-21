@@ -57,17 +57,24 @@ async function htmlCharset(bytes: Uint8Array) {
   return encoding;
 }
 
-async function readText(response: Response, maxBytes: number, sniffHtml = false) {
-  if (!response.body) return "";
+async function readBoundedText(response: Response, maxBytes: number, sniffHtml: boolean, allowTruncation: boolean) {
+  if (!response.body) return { body: "", truncated: false };
   const reader = response.body.getReader();
   try {
-    if (Number(response.headers.get("content-length")) > maxBytes) throw new Error("Response too large");
+    if (!allowTruncation && Number(response.headers.get("content-length")) > maxBytes) throw new Error("Response too large");
     const bytes = new Uint8Array(maxBytes);
     let size = 0;
+    let truncated = false;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (size + value.byteLength > maxBytes) throw new Error("Response too large");
+      if (size + value.byteLength > maxBytes) {
+        if (!allowTruncation) throw new Error("Response too large");
+        bytes.set(value.subarray(0, maxBytes - size), size);
+        size = maxBytes;
+        truncated = true;
+        break;
+      }
       bytes.set(value, size);
       size += value.byteLength;
     }
@@ -75,11 +82,19 @@ async function readText(response: Response, maxBytes: number, sniffHtml = false)
     const encoding = charset(response.headers.get("content-type")) ?? (sniffHtml ? await htmlCharset(data) : undefined);
     let decoder: TextDecoder;
     try { decoder = new TextDecoder(encoding); } catch { decoder = new TextDecoder(); }
-    return decoder.decode(data);
+    return { body: decoder.decode(data), truncated };
   } finally {
     void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+export async function readText(response: Response, maxBytes: number, sniffHtml = false) {
+  return (await readBoundedText(response, maxBytes, sniffHtml, false)).body;
+}
+
+export function readTextPrefix(response: Response, maxBytes: number) {
+  return readBoundedText(response, maxBytes, false, true);
 }
 
 async function lookup(host: string, type: number, signal: AbortSignal) {
@@ -96,11 +111,16 @@ async function lookup(host: string, type: number, signal: AbortSignal) {
   return (data.Answer ?? []).filter((row) => row.type === 1 || row.type === 28).map((row) => row.data);
 }
 
-async function verifyPublicDns(host: string, signal: AbortSignal) {
-  if (ipv4.test(host) || host.startsWith("[")) return;
+export async function verifyPublicDns(host: string, signal: AbortSignal) {
+  if (ipv4.test(host) || host.startsWith("[")) {
+    const address = host.replace(/^\[|\]$/g, "");
+    if (!isPublicAddress(address)) throw publicTarget();
+    return [address];
+  }
   const answers = (await Promise.all([lookup(host, 1, signal), lookup(host, 28, signal)])).flat();
   if (answers.some((address) => !isPublicAddress(address))) throw publicTarget();
   if (!answers.length) throw new Error("No public address");
+  return answers;
 }
 
 export async function readPublicPage(initial: URL, deadline: AbortSignal, accept: "html" | "css" = "html", allowedHosts?: readonly string[]) {

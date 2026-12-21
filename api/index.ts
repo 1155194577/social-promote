@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fetchPublicConnector } from "../vercel/connector-fetch.ts";
 import { app } from "../worker/index.ts";
 import { comfyOpenapiPath } from "../worker/comfyui.ts";
 import { same, type Env } from "../worker/core.ts";
@@ -11,6 +12,8 @@ import { createPostgresD1FromPool, createPostgresPool, postgresConnectionString 
 import { ensurePostgresSchema } from "../vercel/schema.ts";
 
 type VercelEnv = Record<string, string | undefined>;
+type VercelContext = { waitUntil?(promise: Promise<unknown>): void };
+const requestContext = Symbol.for("@vercel/request-context");
 const databases = new Map<string, D1Database>();
 const unavailable = Response.json.bind(Response, { error: "The deployment database is not configured." }, { status: 503 });
 const missingDatabase = (): never => { throw new Error("The deployment database is not configured."); };
@@ -65,6 +68,7 @@ export function createVercelEnv(envVars: VercelEnv = process.env): Env {
   return {
     ...envVars,
     DB: db, AI: noAi, AUTH_LIMIT: authLimit, RUNTIME: "vercel", DRAFT_PROVIDER: "fixtures", BRAND_PAGE_FETCH: false,
+    CONNECTOR_FETCH: fetchPublicConnector,
     LOCAL_FIXTURES: envVars.LOCAL_FIXTURES ?? "true",
     SITE_URL: envVars.SITE_URL || (host ? `https://${host}` : "http://localhost:3000"),
   };
@@ -84,13 +88,17 @@ export async function handleVercelRequest(request: Request, envVars: VercelEnv =
     await Promise.all([runQueue(env), runEngagement(env), runEvergreen(env)]);
     return Response.json({ ok: true });
   }
+  const context = (globalThis as { [requestContext]?: { get?(): VercelContext | undefined } })[requestContext]?.get?.();
   const pending: Promise<unknown>[] = [];
   const response = await app.fetch(request, env, {
-    waitUntil(promise) { pending.push(promise); },
+    waitUntil(promise) {
+      if (context?.waitUntil) context.waitUntil(promise);
+      else pending.push(promise);
+    },
     passThroughOnException() {},
     props: {},
   });
-  await Promise.allSettled(pending);
+  if (pending.length) await Promise.allSettled(pending);
   return response;
 }
 
