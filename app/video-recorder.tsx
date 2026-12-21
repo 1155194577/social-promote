@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, LinearProgress, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import VideocamOutlined from "@mui/icons-material/VideocamOutlined";
@@ -11,6 +11,21 @@ type Phase = "requesting" | "recording" | "stopping";
 
 const formats = [["video/webm", "webm"], ["video/mp4", "mp4"]] as const;
 const previewStyle = { display: "block", width: "100%", maxHeight: 420, aspectRatio: "16 / 9", background: "#000" } as const;
+
+function loadPreviewDuration(event: SyntheticEvent<HTMLVideoElement>) {
+  const video = event.currentTarget;
+  if (video.duration !== Infinity) return;
+  // MediaRecorder WebM may only expose its duration after a seek to the end.
+  function rewind() {
+    if (!Number.isFinite(video.duration)) return;
+    video.removeEventListener("durationchange", rewind);
+    video.removeEventListener("timeupdate", rewind);
+    video.currentTime = 0;
+  }
+  video.addEventListener("durationchange", rewind);
+  video.addEventListener("timeupdate", rewind);
+  video.currentTime = 1e10;
+}
 
 function stopTracks(stream?: MediaStream) {
   stream?.getTracks().forEach((track) => track.stop());
@@ -181,7 +196,8 @@ function RecorderDialog({ onClose }: { onClose: () => void }) {
         {warning && <Alert severity="warning">{warning}</Alert>}
         {error && <Alert severity="error">{error}</Alert>}
         {liveStream && <video ref={livePreview} autoPlay muted playsInline aria-label="Live recording preview" style={previewStyle} />}
-        {!phase && file && url && <video controls playsInline src={url} aria-label="Recorded video preview" style={previewStyle} />}
+        {!phase && file && url && <video controls playsInline src={url} onLoadedMetadata={loadPreviewDuration}
+          aria-label="Recorded video preview" style={previewStyle} />}
         {phase && <Typography role="status">{phase === "requesting" ? "Waiting for browser permissions…"
           : phase === "recording" ? "Recording…" : "Finishing recording…"}</Typography>}
         <Stack direction="row" gap={1} flexWrap="wrap">

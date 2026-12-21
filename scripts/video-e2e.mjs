@@ -45,6 +45,20 @@ async function checkRecording(page) {
   await page.mouse.click(5, 5);
   assert.ok(await live.isVisible());
   await dialog.getByRole("button", { name: "Stop recording" }).click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector('[aria-label="Recorded video preview"]');
+    return video?.duration > 0 && Number.isFinite(video.duration) && !video.seeking && video.currentTime === 0;
+  });
+  const seek = await dialog.getByLabel("Recorded video preview").evaluate(async (video) => {
+    const midpoint = video.duration / 2;
+    const seeked = new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }));
+    video.currentTime = midpoint;
+    await seeked;
+    const actual = video.currentTime;
+    video.currentTime = 0;
+    return { midpoint, actual };
+  });
+  assert.ok(Math.abs(seek.actual - seek.midpoint) < 0.05, JSON.stringify(seek));
   await assertVideoPlays(page, "Recorded video preview");
   await page.keyboard.press("Escape");
   await page.mouse.click(5, 5);
@@ -75,7 +89,7 @@ async function checkRecording(page) {
   await page.getByRole("heading", { name: "Asset Library" }).waitFor();
   await assertVideoPlays(page, filename);
   await studio.click();
-  console.log("✓ Camera and microphone capture, live and recorded playback, download, and Asset Library upload and playback");
+  console.log("✓ Camera and microphone capture, playback and scrubbing, dismissal protection, download, and Asset Library upload and playback");
 
   // Headless Chrome has no screen picker; use a canvas stream to exercise real recording after selection.
   await page.evaluate(() => {
