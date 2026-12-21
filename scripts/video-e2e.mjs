@@ -377,6 +377,9 @@ try {
 
   const addVoice = page.getByRole("button", { name: "Add Voice" });
   const voiceover = page.getByRole("region", { name: "Voiceover" });
+  await page.route("**/api/videos/voices", (route) => route.fulfill({
+    json: { voices: [{ voice_id: "fixture-voice", name: "Fixture voice" }], provider: "elevenlabs" },
+  }));
   await addVoice.click();
   await voiceover.getByLabel("Or upload an audio file").setInputFiles({
     name: "voice.wav", mimeType: "audio/wav", buffer: Buffer.from("sample audio"),
@@ -392,6 +395,15 @@ try {
   assert.equal(await addVoice.getAttribute("aria-expanded"), "false");
   await addVoice.click();
   assert.equal(await script.inputValue(), "Unsaved promo script.");
+  await voiceover.getByRole("combobox", { name: "Voice", exact: true }).click();
+  await page.getByRole("option", { name: "Fixture voice" }).click();
+  const tts = page.waitForRequest((request) => request.url().endsWith("/api/videos/tts"));
+  await page.route("**/api/videos/tts", (route) => route.fulfill({
+    contentType: "audio/mpeg", body: Buffer.from("//MYxA==", "base64"),
+  }));
+  await voiceover.getByRole("button", { name: "Generate Voice (TTS)" }).click();
+  assert.deepEqual((await tts).postDataJSON(), { text: "Unsaved promo script.", lang: "en", voice_id: "fixture-voice" });
+  await voiceover.getByRole("link", { name: "Download .mp3" }).waitFor();
   await voiceover.getByRole("button", { name: "Record & ASR" }).click();
   assert.equal(await transcript.inputValue(), "Edited transcript.");
   assert.equal(await voiceover.getByRole("link", { name: "Download .wav" }).getAttribute("download"), "voice.wav");

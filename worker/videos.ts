@@ -75,6 +75,59 @@ videos.post("/script", async (c) => {
   throw new HttpError(502, "The AI did not return a valid voiceover script. Try again.");
 });
 
+function fetchElevenLabs(env: Env, path: string, body?: Record<string, string>) {
+  const headers = new Headers();
+  if (env.ELEVENLABS_API_KEY) headers.set("xi-api-key", env.ELEVENLABS_API_KEY);
+  if (body) headers.set("Content-Type", "application/json");
+  return fetch(`${env.ELEVENLABS_API_URL?.trim().replace(/\/+$/, "")}/v1/${path}`, {
+    headers,
+    ...(body && { method: "POST", body: JSON.stringify(body) }),
+    redirect: "error",
+    signal: AbortSignal.timeout(body ? 60_000 : 5_000),
+  });
+}
+
+function validVoiceId(id: unknown): id is string {
+  return typeof id === "string" && /^[a-z0-9_-]{1,128}$/i.test(id);
+}
+
+videos.get("/voices", async (c) => {
+  if (c.env.ELEVENLABS_API_URL?.trim()) {
+    try {
+      const response = await fetchElevenLabs(c.env, "voices");
+      if (response.ok) {
+        const { voices } = asRecord(await response.json());
+        if (Array.isArray(voices)) {
+          return c.json({ voices: voices.flatMap((item) => {
+            const { voice_id, name } = asRecord(item);
+            return validVoiceId(voice_id) && typeof name === "string" && name.trim() ? [{ voice_id, name }] : [];
+          }), provider: "elevenlabs" });
+        }
+      }
+    } catch {
+      // The optional voice list is unavailable.
+    }
+  }
+  return c.json({ voices: [], provider: "workers-ai" });
+});
+
+async function elevenLabsAudio(env: Env, text: string, voiceId: string, language?: string) {
+  try {
+    const response = await fetchElevenLabs(env, `text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+      text,
+      ...(language && { language_code: language === "jp" ? "ja" : language === "kr" ? "ko" : language }),
+    });
+    if (response.ok && response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "audio/mpeg") {
+      const audio = await response.arrayBuffer();
+      if (audio.byteLength) return audio;
+    } else {
+      await response.body?.cancel();
+    }
+  } catch {
+    // Keep synthesis available through Workers AI.
+  }
+}
+
 function audioBody(result: unknown) {
   if (result instanceof ReadableStream && !result.locked) return result;
   if (result instanceof Uint8Array && result.byteLength) return Uint8Array.from(result);
@@ -91,9 +144,14 @@ videos.post("/tts", async (c) => {
   const text = str(data.text, voiceTextLimit, "voiceover text");
   const lang = data.lang === undefined ? "en" : str(data.lang, 2, "voice language");
   if (!voiceLanguages.includes(lang)) throw new HttpError(400, "Choose a supported voice language.");
+  if (data.voice_id !== undefined && !validVoiceId(data.voice_id)) throw new HttpError(400, "Choose a valid voice.");
   try {
-    const result = useDraftFixtures(c.env) ? { audio: silentMp3 } :
-      await c.env.AI.run("@cf/myshell-ai/melotts", { prompt: text, lang });
+    const voiceId = data.voice_id ?? (c.env.ELEVENLABS_VOICE_ID?.trim() || "default");
+    const preferredAudio = c.env.ELEVENLABS_API_URL?.trim() && validVoiceId(voiceId)
+      ? await elevenLabsAudio(c.env, text, voiceId, data.lang === undefined ? undefined : lang)
+      : undefined;
+    const result = preferredAudio ?? (useDraftFixtures(c.env) ? { audio: silentMp3 } :
+      await c.env.AI.run("@cf/myshell-ai/melotts", { prompt: text, lang }));
     return c.body(audioBody(result), 200, {
       "Content-Type": "audio/mpeg",
       "Content-Disposition": 'attachment; filename="voiceover.mp3"',

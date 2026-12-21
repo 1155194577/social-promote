@@ -11,6 +11,7 @@ const textLimit = 2000;
 type Mode = "record" | "ai";
 type Recording = "requesting" | "recording" | "stopping";
 type Captions = { text: string; srt: string; vtt: string };
+type Voice = { voice_id: string; name: string };
 
 function AudioPreview({ blob, name }: { blob: Blob; name: string }) {
   const [url, setUrl] = useState("");
@@ -35,7 +36,7 @@ function downloadCaption(content: string, format: "srt" | "vtt") {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function requestVoice(action: "captions" | "tts", body: FormData | { text: string; lang: string }) {
+async function requestVoice(action: "captions" | "tts", body: FormData | { text: string; lang: string; voice_id?: string }) {
   const response = await fetch(`/api/videos/${action}`, {
     method: "POST",
     ...(body instanceof FormData ? { body } : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
@@ -57,6 +58,8 @@ export function VideoVoiceover({ project }: { project?: VideoProject }) {
   const [transcript, setTranscript] = useState("");
   const [topic, setTopic] = useState<string>();
   const [lang, setLang] = useState<keyof typeof languages>("en");
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [voiceId, setVoiceId] = useState("");
   const [script, setScript] = useState("");
   const [voice, setVoice] = useState<Blob>();
   const [pending, setPending] = useState<"captions" | "script" | "tts">();
@@ -84,6 +87,22 @@ export function VideoVoiceover({ project }: { project?: VideoProject }) {
     const interval = window.setInterval(() => setSeconds(Math.floor((Date.now() - startedAt) / 1000)), 250);
     return () => window.clearInterval(interval);
   }, [recording, startedAt]);
+
+  useEffect(() => {
+    if (mode !== "ai") return;
+    let active = true;
+    void api<{ voices: Voice[] }>("/videos/voices").then(({ voices }) => {
+      if (!active) return;
+      setVoices(voices);
+      setVoiceId((current) => voices.some(({ voice_id }) => voice_id === current) ? current : "");
+    }).catch(() => {
+      if (active) {
+        setVoices([]);
+        setVoiceId("");
+      }
+    });
+    return () => { active = false; };
+  }, [mode]);
 
   function selectFile(next?: File) {
     setFile(next);
@@ -167,7 +186,7 @@ export function VideoVoiceover({ project }: { project?: VideoProject }) {
         setVoice(undefined);
       }
       if (action === "tts") {
-        const response = await requestVoice("tts", { text: script.trim(), lang });
+        const response = await requestVoice("tts", { text: script.trim(), lang, voice_id: voiceId || undefined });
         const audio = await response.blob();
         if (!audio.size) throw new Error("No voiceover audio was returned. Try again.");
         setVoice(audio);
@@ -225,6 +244,13 @@ export function VideoVoiceover({ project }: { project?: VideoProject }) {
         }}>
           {Object.entries(languages).map(([code, label]) => <MenuItem key={code} value={code}>{label}</MenuItem>)}
         </TextField>
+        {voices.length > 0 && <TextField label="Voice" select value={voiceId} disabled={busy} onChange={(event) => {
+          setVoiceId(event.target.value);
+          setVoice(undefined);
+        }}>
+          <MenuItem value="">Use configured default</MenuItem>
+          {voices.map(({ voice_id, name }) => <MenuItem key={voice_id} value={voice_id}>{name}</MenuItem>)}
+        </TextField>}
         <Button sx={{ alignSelf: "flex-start" }} variant="outlined" disabled={busy || !(prompt.trim() || productName || pitch)} onClick={() => void run("script")}>
           {pending === "script" ? "Writing script…" : "Generate Script (AI)"}
         </Button>
