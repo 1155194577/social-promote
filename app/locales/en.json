@@ -365,6 +365,8 @@
   "connectors.testPassed": "Connection test passed.",
   "connectors.configurationOnly": "The configuration is valid. No live request was sent.",
   "connectors.testFailed": "Connection test failed.",
+  "connectors.ga4PayloadOnly": "GA4’s debug endpoint checks the event format only. It does not verify the API secret.",
+  "connectors.feedTruncated": "{title} · at least {count} feed entries (preview truncated)",
   "connectors.field.measurementId": "Measurement ID",
   "connectors.field.apiSecret": "Measurement Protocol API secret",
   "connectors.field.apiKey": "API key",

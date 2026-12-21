@@ -134,8 +134,9 @@ async function createLead(c: Ctx, data: Record<string, unknown>, campaign: Campa
       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${dealFields}`)
       .bind(crypto.randomUUID(), leadId, ownerId, title, cents, currency, dealNotes),
   ]);
-  if (!manual && campaign) queueConnectorEvent(c, () =>
-    forwardLeadCapture(c.env, ownerId, { id: leadId, campaignId: campaign.id, name, email, company }));
+  const campaignId = a.campaign_id;
+  if (!manual && campaignId) queueConnectorEvent(c, () =>
+    forwardLeadCapture(c.env, ownerId, { id: leadId, campaignId, name, email, company }));
   return c.json({ lead: lead.results[0], deal: deal.results[0] }, 201);
 }
 

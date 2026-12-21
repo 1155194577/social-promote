@@ -528,7 +528,8 @@ const connectorFields: Record<ConnectorId, Field[]> = {
   webhook: [{ name: "url", type: "url" }, { name: "signingSecret", type: "password", optional: true }],
 };
 
-type ConnectorTest = { ok: boolean; status?: number; messages?: string[]; title?: string; itemCount?: number; configurationOnly?: boolean };
+type ConnectorTest = { ok: boolean; status?: number; messages?: string[]; title?: string; itemCount?: number;
+  configurationOnly?: boolean; payloadOnly?: boolean; truncated?: boolean };
 
 function WebConnectorCard({ id, status, onChange }: { id: ConnectorId; status: ConnectorStatus; onChange: (status: ConnectorStatus) => void }) {
   const { t } = useLanguage();
@@ -559,8 +560,8 @@ function WebConnectorCard({ id, status, onChange }: { id: ConnectorId; status: C
   function testConnection() {
     void run(async () => {
       const result = await api<ConnectorTest>(`${path}/test`, "POST");
-      const label = result.messages?.length ? result.messages.join(" · ") : result.itemCount !== undefined
-        ? t("connectors.feedResult", { title: result.title || connectorNames[id], count: result.itemCount })
+      const label = result.payloadOnly ? [t("connectors.ga4PayloadOnly"), ...(result.messages ?? [])].join(" · ") : result.itemCount !== undefined
+        ? t(result.truncated ? "connectors.feedTruncated" : "connectors.feedResult", { title: result.title || connectorNames[id], count: result.itemCount })
         : result.status ? t(result.ok ? "connectors.testStatus" : "connectors.testErrorStatus", { status: result.status })
           : t(result.configurationOnly ? "connectors.configurationOnly" : result.ok ? "connectors.testPassed" : "connectors.testFailed");
       return { ok: result.ok, text: label };

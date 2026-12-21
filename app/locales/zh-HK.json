@@ -365,6 +365,8 @@
   "connectors.testPassed": "連接測試通過。",
   "connectors.configurationOnly": "設定有效，未發送實際請求。",
   "connectors.testFailed": "連接測試失敗。",
+  "connectors.ga4PayloadOnly": "GA4 偵錯端點只檢查事件格式，不會驗證 API 金鑰。",
+  "connectors.feedTruncated": "{title} · 至少 {count} 項訂閱內容（預覽已截短）",
   "connectors.field.measurementId": "評估 ID",
   "connectors.field.apiSecret": "Measurement Protocol API 金鑰",
   "connectors.field.apiKey": "API 金鑰",

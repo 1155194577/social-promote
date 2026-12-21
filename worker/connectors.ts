@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { connectorEvents, connectorIds, posthogHost, type ConnectorConfig, type ConnectorEvent, type ConnectorId } from "../shared/connectors.ts";
-import { readText, scanUrl, verifyPublicDns } from "./brand-network.ts";
-import { HttpError, json, now, type App, type Ctx, type Env } from "./core.ts";
+import { readText, readTextPrefix, scanUrl, verifyPublicDns } from "./brand-network.ts";
+import { hash, HttpError, json, now, type App, type Ctx, type Env } from "./core.ts";
 import { open, seal } from "./social.ts";
 
 type Row = { provider: ConnectorId; config_json: string; secret: string | null; updated_at: number };
@@ -219,18 +219,32 @@ connectors.post("/:provider/test", async (c) => {
         const result = JSON.parse(await readText(response, 32_768)) as { validationMessages: { validationCode?: string; fieldPath?: string; description?: string }[] };
         const messages = result.validationMessages.map(({ validationCode, fieldPath, description }) =>
           [validationCode, fieldPath, description].filter(Boolean).join(": ").split(secret).join("[redacted]").slice(0, 300));
-        return c.json({ ok: !messages.length, messages });
+        return c.json({ ok: !messages.length, messages, payloadOnly: true });
       }
       case "gsc":
         return c.json(config.siteUrl ? reportStatus(await outbound(c.env, config.siteUrl, { method: "HEAD" }, true)) : { ok: true, configurationOnly: true });
       case "substack": {
         const response = await outbound(c.env, `${config.publicationUrl}/feed`, { headers: { Accept: "application/rss+xml, application/xml, text/xml" } }, true);
         if (!response.ok) return c.json(reportStatus(response));
-        const content = await readText(response, 512 * 1024);
-        const channel = content.match(/<channel(?:\s[^>]*)?>([\s\S]*?)<\/channel>/i)?.[1];
+        const { body, truncated } = await readTextPrefix(response, 512 * 1024);
+        const channel = /<channel(?:\s[^>]*)?>/i.exec(body);
         if (!channel) throw new Error("Not an RSS channel");
-        const title = channel.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i)?.[1]?.replace(/^<!\[CDATA\[|\]\]>$/g, "").trim().slice(0, 200) ?? "";
-        return c.json({ ok: true, title, itemCount: [...channel.matchAll(/<item(?:\s[^>]*)?\/?>/gi)].length });
+        const content = body.slice(channel.index + channel[0].length);
+        const tags = /<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<!--[\s\S]*?(?:-->|$)|<\/(?:channel|title)>|<(?:item|title)(?:\s[^>]*)?\/?>/gi;
+        let title = "";
+        let titleStart = -1;
+        let itemCount = 0;
+        let complete = false;
+        for (const { 0: tag, index } of content.matchAll(tags)) {
+          if (/^<\/channel>/i.test(tag)) { complete = true; break; }
+          if (/^<item/i.test(tag)) itemCount++;
+          else if (!itemCount && !title && /^<title/i.test(tag)) titleStart = index + tag.length;
+          else if (!itemCount && !title && titleStart >= 0 && /^<\/title>/i.test(tag)) {
+            title = content.slice(titleStart, index).trim().replace(/^<!\[CDATA\[|\]\]>$/g, "").trim().slice(0, 200);
+          }
+        }
+        if (!complete && !truncated) throw new Error("Incomplete RSS channel");
+        return c.json({ ok: true, title, itemCount, truncated: !complete });
       }
       case "resend":
         return c.json(reportStatus(await outbound(c.env, "https://api.resend.com/domains", { headers: bearer(secret!) })));
@@ -275,7 +289,7 @@ async function forward(env: Env, userId: string, event: ForwardedEvent) {
 }
 
 export async function forwardTractionEvent(env: Env, userId: string, event: TractionEvent) {
-  await forward(env, userId, event);
+  await forward(env, userId, { ...event, visitor: await hash(`${userId}:${event.visitor}`) });
 }
 
 export async function forwardLeadCapture(env: Env, userId: string, lead: LeadEvent) {

@@ -3,6 +3,8 @@ import { createHmac } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { handleVercelRequest } from "../api/index.ts";
 import { defaultPlatformIds, platforms } from "../shared/catalog.ts";
 import { connectorIds } from "../shared/connectors.ts";
 import { starterContent } from "../shared/site-pages.ts";
@@ -62,6 +64,7 @@ async function setup(t) {
 function mockVendors(t) {
   const calls = [];
   let reject = "";
+  let feed = "<rss><channel><title><![CDATA[Example Newsletter]]></title><item/><item><title>Issue 2</title></item></channel></rss>";
   t.mock.method(globalThis, "fetch", async (target, options) => {
     const url = new URL(target);
     if (url.host === "cloudflare-dns.com") {
@@ -71,13 +74,13 @@ function mockVendors(t) {
     calls.push({ url, options });
     if (reject === url.host) return new Response(null, { status: 503 });
     if (url.hostname === "www.google-analytics.com" && url.pathname.startsWith("/debug")) {
-      return Response.json({ validationMessages: url.searchParams.get("api_secret") === "ga-secret"
-        ? [] : [{ validationCode: "VALUE_INVALID", description: url.searchParams.get("api_secret") }] });
+      return Response.json({ validationMessages: url.searchParams.get("api_secret") === "echo-only"
+        ? [{ validationCode: "VALUE_INVALID", description: url.searchParams.get("api_secret") }] : [] });
     }
-    if (url.hostname.endsWith(".substack.com")) return new Response("<rss><channel><title><![CDATA[Example Newsletter]]></title><item/><item><title>Issue 2</title></item></channel></rss>");
+    if (url.hostname.endsWith(".substack.com")) return new Response(feed, { headers: { "Content-Length": Buffer.byteLength(feed) } });
     return new Response(null, { status: 200 });
   });
-  return { calls, fail(host) { reject = host; } };
+  return { calls, fail(host) { reject = host; }, setFeed(value) { feed = value; } };
 }
 
 test("Substack is a standard copy-pack platform and publication roots and profile URLs are accepted", async (t) => {
@@ -138,12 +141,12 @@ test("connector CRUD validates every provider and seals and redacts private cred
 
 test("connection tests check configured providers without returning credentials or following redirects", async (t) => {
   const { save, check } = await setup(t);
-  const { calls, fail } = mockVendors(t);
+  const { calls, fail, setFeed } = mockVendors(t);
   for (const id of connectorIds) assert.equal((await save(id)).status, 200, id);
   for (const id of connectorIds) {
     const result = await (await check(id)).json();
     assert.equal(result.ok, true, id);
-    if (id === "substack") assert.deepEqual(result, { ok: true, title: "Example Newsletter", itemCount: 2 });
+    if (id === "substack") assert.deepEqual(result, { ok: true, title: "Example Newsletter", itemCount: 2, truncated: false });
     if (id === "tiktok_pixel") assert.equal(result.configurationOnly, true);
   }
   assert.deepEqual(calls.map(({ url }) => [url.host, url.pathname]), [
@@ -154,8 +157,10 @@ test("connection tests check configured providers without returning credentials 
   const last = calls.at(-1).options;
   assert.equal(JSON.parse(last.body).event, "test");
   assert.equal(last.headers["X-SocialPromote-Signature"], "sha256=" + createHmac("sha256", configs.webhook.signingSecret).update(last.body).digest("hex"));
+  await save("ga4", { ...configs.ga4, apiSecret: "unverified-secret" });
+  assert.deepEqual(await (await check("ga4")).json(), { ok: true, messages: [], payloadOnly: true });
   await save("ga4", { ...configs.ga4, apiSecret: "echo-only" });
-  assert.deepEqual(await (await check("ga4")).json(), { ok: false, messages: ["VALUE_INVALID: [redacted]"] });
+  assert.deepEqual(await (await check("ga4")).json(), { ok: false, messages: ["VALUE_INVALID: [redacted]"], payloadOnly: true });
   await save("ga4", { ...configs.ga4, apiSecret: null });
   assert.deepEqual(await (await check("ga4")).json(), { ok: true, configurationOnly: true });
   fail("api.resend.com");
@@ -164,6 +169,13 @@ test("connection tests check configured providers without returning credentials 
   await save("webhook", { url: "https://internal.example.com" });
   assert.equal((await check("webhook")).status, 502);
   assert.equal(calls.length, before);
+  setFeed("<rss><channel><title>Long Newsletter</title><item><description><![CDATA[<item>fake</item>" +
+    "x".repeat(600 * 1024) + "]]></description></item><item/></channel></rss>");
+  assert.deepEqual(await (await check("substack")).json(), { ok: true, title: "Long Newsletter", itemCount: 1, truncated: true });
+  setFeed("<rss><channel><title>Empty Newsletter</title></channel></rss>");
+  assert.deepEqual(await (await check("substack")).json(), { ok: true, title: "Empty Newsletter", itemCount: 0, truncated: false });
+  setFeed("<rss><channel><title>Malformed RSS</title>");
+  assert.equal((await check("substack")).status, 502);
 });
 
 test("published pages and blog use only the owner's safe analytics snippets and a matching CSP", async (t) => {
@@ -196,14 +208,21 @@ test("tracked clicks, deduplicated pixel/webhook conversions and public leads fo
   const { sqlite, request, save, flush } = await setup(t);
   const { calls, fail } = mockVendors(t);
   sqlite.exec(`INSERT INTO campaigns (id, user_id, title, url, description) VALUES ('campaign', 'owner', 'Launch', 'https://example.com/target?secret=private', '');
-    INSERT INTO posts (id, campaign_id, platform, hook, body, hashtags, code) VALUES ('post', 'campaign', 'substack', 'Hook', 'Draft', '[]', 'abcdefghijkl');`);
+    INSERT INTO campaigns (id, user_id, title, url, description) VALUES ('form', 'owner', 'Form', 'https://example.com/form', '');
+    INSERT INTO campaigns (id, user_id, title, url, description) VALUES ('other-campaign', 'other', 'Other', 'https://example.com/other', '');
+    INSERT INTO posts (id, campaign_id, platform, hook, body, hashtags, code) VALUES
+      ('post', 'campaign', 'substack', 'Hook', 'Draft', '[]', 'abcdefghijkl'),
+      ('other-post', 'other-campaign', 'substack', 'Hook', 'Draft', '[]', 'mnopqrstuvwx');`);
   for (const id of connectorIds) assert.equal((await save(id)).status, 200, id);
+  assert.equal((await save("posthog", { apiKey: "phc_OTHER1234" }, "other")).status, 200);
   fail("www.google-analytics.com");
   const key = (await (await request("/api/traction/conversion-key", "POST", { campaignId: "campaign" })).json()).key;
+  const cookie = { Cookie: `sp_visit=${"v".repeat(43)}` };
+  let click;
   for (const source of ["pixel", "webhook"]) {
-    const redirect = await request("/r/abcdefghijkl", "GET", undefined, null);
+    const redirect = await request("/r/abcdefghijkl", "GET", undefined, null, cookie);
     assert.equal(redirect.status, 302);
-    const click = new URL(redirect.headers.get("location")).searchParams.get("sp_click");
+    click = new URL(redirect.headers.get("location")).searchParams.get("sp_click");
     assert.equal(new URL(redirect.headers.get("location")).searchParams.get("utm_source"), "substack");
     const method = source === "pixel" ? "GET" : "POST";
     const path = source === "pixel" ? `/r/conversion.gif?click=${click}` : "/r/conversion";
@@ -211,7 +230,10 @@ test("tracked clicks, deduplicated pixel/webhook conversions and public leads fo
       assert.equal((await request(path, method, method === "POST" ? { click } : undefined, null, { Authorization: `Bearer ${key}` })).status, 200);
     }
   }
-  assert.equal((await request("/api/public/leads/campaign", "POST", { name: "Prospect", email: "prospect@example.com" }, null)).status, 201);
+  const capture = await request("/api/public/leads/form", "POST", { name: "Prospect", email: "prospect@example.com", sp_click: click }, null);
+  assert.equal(capture.status, 201);
+  const { lead } = await capture.json();
+  assert.equal(lead.campaign_id, "campaign");
   await flush();
   const sent = (host) => calls.filter(({ url }) => url.host === host).map(({ options }) => JSON.parse(options.body));
   for (const host of ["www.google-analytics.com", "us.i.posthog.com", "graph.facebook.com", "business-api.tiktok.com"]) assert.equal(sent(host).length, 4, host);
@@ -222,8 +244,47 @@ test("tracked clicks, deduplicated pixel/webhook conversions and public leads fo
   assert.equal(webhooks.filter(({ event }) => event === "click").length, 2);
   assert.equal(webhooks.filter(({ event }) => event === "conversion").length, 2);
   assert.equal(webhooks.find(({ event }) => event === "lead").data.email, "prospect@example.com");
+  assert.equal(webhooks.find(({ event }) => event === "lead").data.campaignId, lead.campaign_id);
   await save("webhook", { ...configs.webhook, events: [] });
   assert.equal((await request("/r/abcdefghijkl", "GET", undefined, null)).status, 302);
   await flush();
   assert.equal(sent("hooks.example.com").length, 5);
+  assert.equal((await request("/r/mnopqrstuvwx", "GET", undefined, null, cookie)).status, 302);
+  await flush();
+  const posthog = sent("us.i.posthog.com");
+  const owner = posthog.filter(({ api_key }) => api_key === configs.posthog.apiKey);
+  const other = posthog.find(({ api_key }) => api_key === "phc_OTHER1234");
+  assert.equal(new Set(owner.slice(0, 4).map(({ properties }) => properties.distinct_id)).size, 1);
+  assert.notEqual(other.properties.distinct_id, owner[0].properties.distinct_id);
+});
+
+test("Vercel delegates connector work to waitUntil and awaits it only without a runtime hook", async (t) => {
+  const symbol = Symbol.for("@vercel/request-context");
+  const previous = Object.getOwnPropertyDescriptor(globalThis, symbol);
+  t.after(() => previous ? Object.defineProperty(globalThis, symbol, previous) : delete globalThis[symbol]);
+  const registered = [];
+  const runtime = { waitUntil(promise) { assert.equal(this, runtime); registered.push(promise); } };
+  Object.defineProperty(globalThis, symbol, { configurable: true, value: { get: () => runtime } });
+  let work = Promise.withResolvers();
+  t.mock.method(app, "fetch", async (_request, _env, ctx) => {
+    ctx.waitUntil(work.promise);
+    return new Response(null, { status: 302, headers: { Location: "https://example.com" } });
+  });
+  const request = new Request(origin + "/api/health");
+  let status;
+  const response = handleVercelRequest(request, {}).then((result) => { status = result.status; return result; });
+  await setImmediate();
+  assert.equal(registered[0], work.promise);
+  assert.equal(status, 302);
+  work.resolve();
+  assert.equal((await response).status, 302);
+
+  delete globalThis[symbol];
+  work = Promise.withResolvers();
+  let returned = false;
+  const fallback = handleVercelRequest(request, {}).then((result) => { returned = true; return result; });
+  await setImmediate();
+  assert.equal(returned, false);
+  work.resolve();
+  assert.equal((await fallback).status, 302);
 });

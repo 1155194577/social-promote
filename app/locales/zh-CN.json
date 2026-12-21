@@ -365,6 +365,8 @@
   "connectors.testPassed": "连接测试通过。",
   "connectors.configurationOnly": "配置有效，未发送实际请求。",
   "connectors.testFailed": "连接测试失败。",
+  "connectors.ga4PayloadOnly": "GA4 调试端点仅检查事件格式，不验证 API 密钥。",
+  "connectors.feedTruncated": "{title} · 至少 {count} 条订阅内容（预览已截断）",
   "connectors.field.measurementId": "衡量 ID",
   "connectors.field.apiSecret": "Measurement Protocol API 密钥",
   "connectors.field.apiKey": "API 密钥",
