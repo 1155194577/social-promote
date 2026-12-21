@@ -128,6 +128,7 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(location.search).get("google"));
+  const [promoCode, setPromoCode] = useState(() => new URLSearchParams(location.search).get("ref") || new URLSearchParams(location.search).get("code") || "");
   const googleEnabled = useGoogleEnabled();
   const googleQuery = new URLSearchParams({ screen: signingUp ? "signup" : "login" });
   if (location.pathname !== "/login" && location.pathname !== "/signup") {
@@ -135,6 +136,7 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
   }
   const plan = new URLSearchParams(location.search).get("plan");
   if (plan) googleQuery.set("plan", plan);
+  if (signingUp && promoCode.trim()) googleQuery.set("ref", promoCode.trim());
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -173,6 +175,7 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
           </>}
           <TextField label={t("auth.email")} name="email" type="email" autoComplete="email" required />
           <TextField label={t("auth.password")} name="password" type="password" autoComplete={signingUp ? "new-password" : "current-password"} helperText={signingUp ? t("auth.passwordLength") : undefined} slotProps={{ htmlInput: { minLength: 12, maxLength: 128 } }} required />
+          {signingUp && <TextField label={t("auth.promoCode")} name="code" value={promoCode} onChange={(e) => setPromoCode(e.target.value)} helperText={t("auth.promoHint")} slotProps={{ htmlInput: { maxLength: 32 } }} />}
           {error && <Alert severity="error">{error}</Alert>}
           <Button disabled={busy} variant="contained" type="submit" endIcon={<NorthEastRounded />}>{busy ? t("auth.wait") : signingUp ? t("auth.create") : t("common.signIn")}</Button>
         </Stack>
@@ -313,7 +316,7 @@ function App() {
           path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingCrm")} />}><Crm /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/decisions" ? <DecisionEngine /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
-          path === "/billing" ? <Billing user={user} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
+          path === "/billing" ? <Billing user={user} refresh={refresh} /> : path === "/settings" || path === "/onboarding" ? <><Onboarding key={path} guided={path === "/onboarding"} done={finishSetup} />{path === "/settings" && !user.admin && <GoogleLink />}</> :
           path === "/admin" ? (user.admin ? <Admin /> : <Alert severity="warning">{t("nav.adminOnly")}</Alert>) :
           <Alert severity="info">{t("nav.notFoundNote")} <a href="/" onClick={(e) => navigate("/", e)}>{t("nav.backOverview")}</a></Alert>}
       </Box>

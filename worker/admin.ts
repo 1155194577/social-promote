@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { plans, type Plan } from "../shared/catalog.ts";
-import { int, HttpError, json, month, usageFailure, type App, type User } from "./core.ts";
+import { isValidCode, normalizeCode, type PromoCodeItem } from "../shared/promos.ts";
+import { int, HttpError, json, month, str, usageFailure, type App, type User } from "./core.ts";
+import { getReferralCredits } from "./promos.ts";
 import { traction } from "./traction.ts";
 
 export const admin = new Hono<App>();
@@ -41,14 +43,135 @@ admin.patch("/users/:id", async (c) => {
 });
 
 admin.get("/settings", async (c) => {
-  return c.json({ betaCredits: await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").first<number>("value") });
+  const [betaCredits, referralCredits] = await Promise.all([
+    c.env.DB.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").first<number>("value"),
+    getReferralCredits(c.env.DB),
+  ]);
+  return c.json({ betaCredits, referralCredits });
 });
 
 admin.patch("/settings", async (c) => {
   const data = await json(c);
-  const betaCredits = int(data.betaCredits, 0, 100000, "Beta credits");
-  await c.env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'beta_credits'").bind(betaCredits).run();
-  return c.json({ betaCredits });
+  const statements: D1PreparedStatement[] = [];
+  if (data.betaCredits !== undefined) {
+    const betaCredits = int(data.betaCredits, 0, 100000, "Beta credits");
+    statements.push(c.env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'beta_credits'").bind(betaCredits));
+  }
+  if (data.referralCredits !== undefined) {
+    const referralCredits = int(data.referralCredits, 0, 100000, "Referral credits");
+    statements.push(c.env.DB.prepare("INSERT INTO settings (key, value) VALUES ('referral_credits', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(referralCredits));
+  }
+  if (!statements.length) throw new HttpError(400, "Send at least one setting.");
+  await c.env.DB.batch(statements);
+  const [betaCredits, referralCredits] = await Promise.all([
+    c.env.DB.prepare("SELECT value FROM settings WHERE key = 'beta_credits'").first<number>("value"),
+    getReferralCredits(c.env.DB),
+  ]);
+  return c.json({ betaCredits, referralCredits });
+});
+
+function parseExpiresAt(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number") {
+    if (!Number.isInteger(value) || value <= 0) throw new HttpError(400, "Enter a valid expiration date.");
+    return value;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T23:59:59Z` : trimmed;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms) || ms <= 0) throw new HttpError(400, "Enter a valid expiration date.");
+    return Math.floor(ms / 1000);
+  }
+  throw new HttpError(400, "Enter a valid expiration date.");
+}
+
+admin.get("/promos", async (c) => {
+  const [promos, referralCredits] = await Promise.all([
+    c.env.DB.prepare("SELECT id, code, credits, max_redemptions, redemptions_count, expires_at, active, note, created_at FROM promo_codes ORDER BY created_at DESC")
+      .all<PromoCodeItem>(),
+    getReferralCredits(c.env.DB),
+  ]);
+  return c.json({ promos: promos.results, referralCredits });
+});
+
+admin.post("/promos", async (c) => {
+  const data = await json(c);
+  const code = normalizeCode(data.code);
+  if (!isValidCode(code)) throw new HttpError(400, "Use 3–32 letters, numbers, hyphens, or underscores for the promo code.");
+  const credits = int(data.credits, 1, 100000, "Bonus credits");
+  const maxRedemptions = data.maxRedemptions === undefined || data.maxRedemptions === null || data.maxRedemptions === ""
+    ? null
+    : int(data.maxRedemptions, 1, 1000000, "Max redemptions");
+  const expiresAt = parseExpiresAt(data.expiresAt);
+  const note = str(data.note, 200, "note", true);
+  const db = c.env.DB;
+  if (await db.prepare("SELECT id FROM users WHERE referral_code = ?").bind(code).first()) {
+    throw new HttpError(409, "This code conflicts with an existing user invitation code.");
+  }
+  const id = crypto.randomUUID();
+  try {
+    await db.prepare("INSERT INTO promo_codes (id, code, credits, max_redemptions, expires_at, active, note, created_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?)")
+      .bind(id, code, credits, maxRedemptions, expiresAt, note, c.get("user").id).run();
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes("UNIQUE") || error.message.includes("unique"))) {
+      throw new HttpError(409, "A promo code with this name already exists.");
+    }
+    throw error;
+  }
+  const promo = await db.prepare("SELECT id, code, credits, max_redemptions, redemptions_count, expires_at, active, note, created_at FROM promo_codes WHERE id = ?")
+    .bind(id).first<PromoCodeItem>();
+  return c.json({ promo }, 201);
+});
+
+admin.patch("/promos/:id", async (c) => {
+  const data = await json(c);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const existing = await db.prepare("SELECT id, redemptions_count FROM promo_codes WHERE id = ?").bind(id).first<{ id: string; redemptions_count: number }>();
+  if (!existing) throw new HttpError(404, "No matching promo code.");
+  const updates: string[] = [];
+  const params: unknown[] = [];
+  if (data.active !== undefined) {
+    if (typeof data.active !== "boolean") throw new HttpError(400, "Active must be true or false.");
+    updates.push("active = ?");
+    params.push(data.active ? 1 : 0);
+  }
+  if (data.credits !== undefined) {
+    updates.push("credits = ?");
+    params.push(int(data.credits, 1, 100000, "Bonus credits"));
+  }
+  if (data.maxRedemptions !== undefined) {
+    const maxRedemptions = data.maxRedemptions === null || data.maxRedemptions === ""
+      ? null
+      : int(data.maxRedemptions, 1, 1000000, "Max redemptions");
+    if (maxRedemptions !== null && maxRedemptions < existing.redemptions_count) {
+      throw new HttpError(400, `Max redemptions cannot be lower than current redemptions (${existing.redemptions_count}).`);
+    }
+    updates.push("max_redemptions = ?");
+    params.push(maxRedemptions);
+  }
+  if (data.expiresAt !== undefined) {
+    updates.push("expires_at = ?");
+    params.push(parseExpiresAt(data.expiresAt));
+  }
+  if (data.note !== undefined) {
+    updates.push("note = ?");
+    params.push(str(data.note, 200, "note", true));
+  }
+  if (!updates.length) throw new HttpError(400, "Send at least one change.");
+  params.push(id);
+  await db.prepare(`UPDATE promo_codes SET ${updates.join(", ")} WHERE id = ?`).bind(...params).run();
+  const promo = await db.prepare("SELECT id, code, credits, max_redemptions, redemptions_count, expires_at, active, note, created_at FROM promo_codes WHERE id = ?")
+    .bind(id).first<PromoCodeItem>();
+  return c.json({ promo });
+});
+
+admin.delete("/promos/:id", async (c) => {
+  const result = await c.env.DB.prepare("DELETE FROM promo_codes WHERE id = ?").bind(c.req.param("id")).run();
+  if (!result.meta.changes) throw new HttpError(404, "No matching promo code.");
+  return c.json({ ok: true });
 });
 
 admin.get("/stats", async (c) => {
