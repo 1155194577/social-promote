@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { renderSiteMarkdown, renderSitePage, safeSiteUrl, sitePath, siteTemplates, slugify, starterContent } from "../shared/site-pages.ts";
+import { renderSiteMarkdown, renderSitePage, safeSiteUrl, sitePath, sitePageSavePayload, siteTemplates, slugify, starterContent } from "../shared/site-pages.ts";
 import { defaultPlatformIds } from "../shared/catalog.ts";
 import { hash } from "../worker/core.ts";
 import { app } from "../worker/index.ts";
@@ -164,6 +164,31 @@ test("a stale editor version cannot overwrite edits from another tab", async (t)
   assert.equal(stale.status, 409);
   assert.deepEqual(await stale.json(), { error: "This page was updated in another tab. Reload to see the latest changes." });
   assert.deepEqual((await (await request(item)).json()).page, updated);
+});
+
+test("unpublishing sends only status and editor version, even with invalid unsaved content", async (t) => {
+  const { request } = await setup(t);
+  const content = starterContent("editorial");
+  const { page } = await (await request(route, "POST", { ...content, status: "published", tags: ["published-tag"] })).json();
+  const item = route + "/" + page.id;
+  const live = sitePath(page.kind, page.slug);
+  assert.equal((await request(live, "GET", undefined, null)).status, 200);
+  const unsaved = { ...content, title: "", hero_image_url: "not a valid URL" };
+  assert.equal((await request(item, "PATCH", sitePageSavePayload(unsaved, "unsaved-tag", undefined, page.updated_at))).status, 400);
+
+  const payload = sitePageSavePayload(unsaved, "unsaved-tag", "draft", page.updated_at);
+  assert.deepEqual(payload, { status: "draft", expectedUpdatedAt: page.updated_at });
+  const response = await request(item, "PATCH", payload);
+  assert.equal(response.status, 200);
+  const { page: draft } = await response.json();
+  assert.equal(draft.status, "draft");
+  assert.equal(draft.published_at, null);
+  assert.ok(draft.updated_at > page.updated_at);
+  assert.equal(draft.title, page.title);
+  assert.equal(draft.hero_image_url, page.hero_image_url);
+  assert.deepEqual(draft.tags, page.tags);
+  assert.equal((await request(live, "GET", undefined, null)).status, 404);
+  assert.equal((await request(item, "PATCH", sitePageSavePayload({ ...content, title: "After unpublishing" }, "", undefined, draft.updated_at))).status, 200);
 });
 
 test("AI drafts use the existing credit ledger and fall back without spending a generation", async (t) => {

@@ -4,7 +4,7 @@ import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import { canPreviewAsset, type Asset } from "../shared/assets";
-import { renderSitePage, siteLimits, sitePath, siteTemplates, slugify, starterContent, type SiteContent, type SitePage, type SitePageUsage, type SiteStatus } from "../shared/site-pages";
+import { renderSitePage, siteLimits, sitePath, sitePageSavePayload, siteTemplates, slugify, starterContent, type SiteContent, type SitePage, type SitePageUsage, type SiteStatus } from "../shared/site-pages";
 import { api, message } from "./api";
 import { useLanguage } from "./i18n";
 import { Heading, useLoad } from "./pages";
@@ -106,10 +106,12 @@ export function SitePages({ refresh, navigate }: { refresh: () => Promise<void>;
   function save(status?: SiteStatus) {
     if (!content) return;
     void run(async () => {
-      const data = { ...content, tags: tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), ...(status && { status }),
-        ...(saved && { expectedUpdatedAt: saved.updated_at }) };
+      const data = sitePageSavePayload(content, tags, status, saved?.updated_at);
       const { page } = await api<{ page: SitePage }>(saved ? `/site-pages/${saved.id}` : "/site-pages", saved ? "PATCH" : "POST", data);
-      setSaved(page); setContent(editableContent(page)); setTags(page.tags.join(", ")); setAutoSlug(false);
+      setSaved(page);
+      if (status !== "draft") {
+        setContent(editableContent(page)); setTags(page.tags.join(", ")); setAutoSlug(false);
+      }
       list.refresh(); setNotice(t(status === "published" ? "site.nowLive" : status === "draft" ? "site.nowDraft" : "site.saved"));
     });
   }
@@ -196,7 +198,7 @@ export function SitePages({ refresh, navigate }: { refresh: () => Promise<void>;
         <Chip label={statusLabel(saved?.status ?? "draft")} color={live ? "success" : "default"} />
         <Button startIcon={<AutoAwesomeOutlined />} disabled={busy} onClick={() => setDraftOpen(true)}>{t("site.aiDraft")}</Button>
         <Button variant="outlined" disabled={busy || !content.title.trim() || !dirty} onClick={() => save()}>{t("site.save")}</Button>
-        <Button variant="contained" disabled={busy || !content.title.trim()} onClick={() => save(live ? "draft" : "published")}>{t(live ? "site.unpublish" : "site.publish")}</Button>
+        <Button variant="contained" disabled={busy || (!live && !content.title.trim())} onClick={() => save(live ? "draft" : "published")}>{t(live ? "site.unpublish" : "site.publish")}</Button>
         {saved && <Button disabled={busy} color="error" onClick={() => setConfirmDelete(true)}>{t("site.delete")}</Button>}
       </Stack>
       {live && <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">

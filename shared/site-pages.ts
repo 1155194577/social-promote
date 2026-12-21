@@ -33,6 +33,12 @@ export interface SitePage extends SiteContent {
   updated_at: string;
 }
 
+export function sitePageSavePayload(content: SiteContent, tags: string, status?: SiteStatus, expectedUpdatedAt?: string) {
+  if (status === "draft" && expectedUpdatedAt !== undefined) return { status, expectedUpdatedAt };
+  return { ...content, tags: tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), ...(status && { status }),
+    ...(expectedUpdatedAt !== undefined && { expectedUpdatedAt }) };
+}
+
 export const siteLimits = { title: 100, slug: 80, summary: 500, content: 20000, sections: 8, heading: 100, sectionBody: 2500,
   url: 2048, cta: 80, seoTitle: 70, seoDescription: 180, author: 100, tags: 10, tag: 40, prompt: 2000 };
 
