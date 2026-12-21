@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { aspectRatios, assetKinds, lightingNames } from "../shared/studio.ts";
 import { kelvinToRgb, lighting, lightNames, samples } from "../app/studio-presets.ts";
+import { textureShadowLift } from "../app/studio-delight.ts";
 import { studio } from "../worker/studio.ts";
 
 test("temperature ranges from warm amber to cool blue", () => {
@@ -34,6 +35,17 @@ test("the studio provides five animated rigs, four samples and three exact expor
     const [x, y] = ratio.split(":").map(Number);
     assert.equal(width * y, height * x);
   }
+});
+
+test("shadow smoothing includes zero-lift neighbors rather than pulling lift into bright areas", () => {
+  const pixels = new Uint8ClampedArray(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) {
+    const x = i % 64, tone = x >= 20 && x < 32 ? 60 : 180;
+    pixels.set([tone, tone, tone, 255], 4 * i);
+  }
+  const lift = textureShadowLift(pixels);
+  assert.ok(lift[32 * 64 + 26] > .5, "The shadow interior should receive visible lift");
+  assert.ok(lift[32 * 64 + 36] < .025, "Nearby lit pixels should stay nearly unchanged");
 });
 
 test("studio delight validates the preview and meters AI before each assessment", async () => {

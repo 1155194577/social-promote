@@ -1,6 +1,6 @@
 const grid = 64;
 
-function neighbors(values: Float32Array, radius: number, mode: "blur" | "max" | "min") {
+function neighbors(values: Float32Array, radius: number, mode: "blur" | "max" | "min", skipZero: boolean) {
   for (const horizontal of [true, false]) {
     const next = new Float32Array(values.length);
     for (let y = 0; y < grid; y++) {
@@ -9,7 +9,7 @@ function neighbors(values: Float32Array, radius: number, mode: "blur" | "max" | 
         let value = mode === "min" ? 255 : 0, count = 0;
         for (let i = Math.max(0, coord - radius); i <= Math.min(grid - 1, coord + radius); i++) {
           const sample = values[horizontal ? y * grid + i : i * grid + x];
-          if (!sample) continue;
+          if (skipZero && sample === 0) continue;
           value = mode === "max" ? Math.max(value, sample) : mode === "min" ? Math.min(value, sample) : value + sample;
           count++;
         }
@@ -21,20 +21,23 @@ function neighbors(values: Float32Array, radius: number, mode: "blur" | "max" | 
   return values;
 }
 
+export function textureShadowLift(pixels: Uint8ClampedArray) {
+  const light = Float32Array.from({ length: grid * grid }, (_, i) => {
+    const j = i * 4;
+    return pixels[j + 3] < 128 ? 0 : 1 + .2126 * pixels[j] + .7152 * pixels[j + 1] + .0722 * pixels[j + 2];
+  });
+  const smooth = neighbors(light, 3, "blur", true);
+  const reference = neighbors(neighbors(smooth, 10, "max", true), 10, "min", true);
+  return neighbors(smooth.map((value, i) => value > 0
+    ? Math.min(.7, Math.max(0, (reference[i] - value - 6) / Math.max(26, value))) : 0), 2, "blur", false);
+}
+
 export function liftTextureShadows(canvas: HTMLCanvasElement, strength: number) {
   const low = document.createElement("canvas");
   low.width = low.height = grid;
   const lowCtx = low.getContext("2d", { willReadFrequently: true })!;
   lowCtx.drawImage(canvas, 0, 0, grid, grid);
-  const pixels = lowCtx.getImageData(0, 0, grid, grid).data;
-  const light = Float32Array.from({ length: grid * grid }, (_, i) => {
-    const j = i * 4;
-    return pixels[j + 3] < 128 ? 0 : 1 + .2126 * pixels[j] + .7152 * pixels[j + 1] + .0722 * pixels[j + 2];
-  });
-  const smooth = neighbors(light, 3, "blur");
-  const reference = neighbors(neighbors(smooth, 10, "max"), 10, "min");
-  const lift = neighbors(smooth.map((value, i) => value > 0
-    ? Math.min(.7, Math.max(0, (reference[i] - value - 6) / Math.max(26, value))) : 0), 2, "blur");
+  const lift = textureShadowLift(lowCtx.getImageData(0, 0, grid, grid).data);
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   for (let y = 0; y < canvas.height; y++) {
