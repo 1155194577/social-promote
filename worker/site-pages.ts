@@ -7,6 +7,7 @@ import { checkGeneration, launchCampaign } from "./campaigns.ts";
 import { renderAnalyticsSnippets } from "./connectors.ts";
 import { charge, HttpError, isAdmin, json, site, str, token, usageFailure, useDraftFixtures, type App, type Ctx } from "./core.ts";
 import { readDraftResponse } from "./draft-repair.ts";
+import { fetchGitHubRepo, githubPromotion } from "./github-repo.ts";
 
 type SiteRow = Omit<SitePage, "sections" | "tags"> & { sections_json: string; tags_json: string };
 const fields = "id, kind, title, slug, status, template_id, summary, content_markdown, sections_json, hero_image_url, cta_label, cta_url, seo_title, seo_description, og_image_url, author_name, tags_json, published_at, created_at, updated_at";
@@ -103,6 +104,40 @@ function statusOf(value: unknown) {
   return value;
 }
 
+const pageLimitError = (limit: number) =>
+  new HttpError(402, `Your plan allows ${limit} pages and posts. Upgrade in Plans & billing or delete an existing item to create another.`);
+
+function insertPage(c: Ctx, id: string, content: SiteContent, status: ReturnType<typeof statusOf>, limit: number | null) {
+  const time = new Date().toISOString();
+  // If the page allowance is exhausted, fail the batch rather than saving a campaign without its page.
+  const statusValue = limit === null ? "?" : "CASE WHEN (SELECT COUNT(*) FROM site_pages WHERE user_id = ?) < ? THEN ? END";
+  return c.env.DB.prepare(`INSERT INTO site_pages (id, user_id, ${columns.join(", ")}, status, published_at, created_at, updated_at)
+    SELECT ?, ?, ${columns.map(() => "?").join(", ")}, ${statusValue}, ?, ?, ? RETURNING ${fields}`)
+    .bind(id, owner(c), ...values(content), ...(limit === null ? [] : [owner(c), limit]), status, status === "published" ? time : null, time, time);
+}
+
+function pageInsertFailure(error: unknown, limit: number | null): never {
+  if (limit !== null && error instanceof Error && /NOT NULL constraint failed: site_pages\.status|null value in column "status" of relation "site_pages"/i.test(error.message)) {
+    throw pageLimitError(limit);
+  }
+  slugConflict(error);
+}
+
+export async function promoteGitHubRepo(c: Ctx) {
+  const { repo, regionPreset, customPlatform } = await json(c);
+  const { limit } = pageUsage(c, 0);
+  if (limit !== null) {
+    const count = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM site_pages WHERE user_id = ?").bind(owner(c)).first<number>("count");
+    if ((count ?? 0) >= limit) throw pageLimitError(limit);
+  }
+  await checkGeneration(c);
+  const pageId = crypto.randomUUID();
+  const { campaign, page } = githubPromotion(await fetchGitHubRepo(repo), pageId);
+  const landing = insertPage(c, pageId, contentOf(page), "draft", limit);
+  const result = await launchCampaign(c, { ...campaign, regionPreset, customPlatform }, { landing }).catch((error: unknown) => pageInsertFailure(error, limit));
+  return c.json({ ...result, pageId }, 201);
+}
+
 export const sitePages = new Hono<App>();
 
 sitePages.get("/", async (c) => {
@@ -116,16 +151,9 @@ sitePages.post("/", async (c) => {
   const content = contentOf(data);
   const status = statusOf("status" in data ? data.status : "draft");
   const id = crypto.randomUUID();
-  const time = new Date().toISOString();
   const { limit } = pageUsage(c, 0);
-  const allowance = limit === null ? "" : "WHERE (SELECT COUNT(*) FROM site_pages WHERE user_id = ?) < ?";
-  const statement = c.env.DB.prepare(`INSERT INTO site_pages (id, user_id, ${columns.join(", ")}, status, published_at, created_at, updated_at)
-    SELECT ?, ?, ${columns.map(() => "?").join(", ")}, ?, ?, ?, ? ${allowance} RETURNING ${fields}`)
-    .bind(id, owner(c), ...values(content), status, status === "published" ? time : null, time, time, ...(limit === null ? [] : [owner(c), limit]));
-  const [result] = await c.env.DB.batch<SiteRow>([statement]).catch(slugConflict);
-  const row = result.results[0];
-  if (!row) throw new HttpError(402, `Your plan allows ${limit} pages and posts. Upgrade in Plans & billing or delete an existing item to create another.`);
-  return c.json({ page: asPage(row) }, 201);
+  const [result] = await c.env.DB.batch<SiteRow>([insertPage(c, id, content, status, limit)]).catch((error: unknown) => pageInsertFailure(error, limit));
+  return c.json({ page: asPage(result.results[0]) }, 201);
 });
 
 sitePages.get("/:id", async (c) => c.json({ page: await requirePage(c, c.req.param("id")) }));
@@ -156,7 +184,7 @@ sitePages.post("/:id/promote", async (c) => {
   const url = site(c) + sitePath(page.kind, page.slug);
   return c.json(await launchCampaign(c, {
     title: page.title, url, description: [page.summary, page.kind === "blog" ? page.content_markdown : page.sections.map(({ heading, body }) => `${heading}\n${body}`).join("\n\n")].filter(Boolean).join("\n\n").slice(0, 2400),
-  }, true), 201);
+  }, { sitePage: true }), 201);
 });
 
 sitePages.post("/ai-draft", async (c) => {

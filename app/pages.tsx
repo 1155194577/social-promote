@@ -54,7 +54,7 @@ const loading = <CircularProgress size={22} aria-label="Loading" />;
 const nfmt = (n: number) => n.toLocaleString();
 const time = (value: number) => new Date(value * 1000).toLocaleString();
 
-export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
+export function Campaigns({ user, refresh, navigate }: { user: Profile; refresh: () => Promise<void>; navigate: (path: string) => void }) {
   const { t } = useLanguage();
   const list = useLoad<{ campaigns: Campaign[] }>("/campaigns");
   const library = useLoad<{ assets: Asset[] }>("/assets");
@@ -84,6 +84,8 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [githubBusy, setGitHubBusy] = useState(false);
+  const [landingPageId, setLandingPageId] = useState<string>();
   const campaigns = [...(recent && !list.data?.campaigns.some((c) => c.id === recent.id) ? [recent] : []), ...(list.data?.campaigns ?? [])];
   const current = campaigns.find((c) => c.id === selection) ?? campaigns[0];
   const target = current && targets[current.id];
@@ -91,20 +93,22 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const post = current?.posts.find((p) => p.platform === preferredChannel) ?? current?.posts[0];
   const channel = post?.platform ?? false;
   const account = accounts.data?.platforms.find((a) => a.platform === channel);
-  async function generate(e: FormEvent<HTMLFormElement>) {
+  async function generate(e: FormEvent<HTMLFormElement>, fromGitHub = false) {
     e.preventDefault();
-    setBusy(true); setError(""); setNotice("");
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    (fromGitHub ? setGitHubBusy : setBusy)(true);
+    setError(""); setNotice(""); setLandingPageId(undefined);
     try {
-      const fields = Object.fromEntries(new FormData(e.currentTarget));
-      const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", { ...fields, customPlatform: effectiveCustomPlatform });
+      const { campaign, pageId } = await api<{ campaign: Campaign; pageId?: string }>(fromGitHub ? "/campaigns/github-import" : "/campaigns", "POST", { ...fields, regionPreset: regionId, customPlatform: effectiveCustomPlatform });
       setTargets((previous) => ({ ...previous, [campaign.id]: { regionId, customPlatform: effectiveCustomPlatform } }));
       setRecent(campaign); setSelection(campaign.id); setChannel(undefined); list.refresh();
+      setLandingPageId(pageId);
       setNotice(campaign.posts.length === draftCount
-        ? "Campaign ready. Review each draft before sharing."
-        : "Some channels did not return a draft. Review the available drafts before sharing.");
+        ? (pageId ? t("campaigns.githubReady") : "Campaign ready. Review each draft before sharing.")
+        : (pageId ? t("campaigns.githubPartial") : "Some channels did not return a draft. Review the available drafts before sharing."));
       await refresh();
     } catch (error) { setError(message(error)); }
-    finally { setBusy(false); }
+    finally { (fromGitHub ? setGitHubBusy : setBusy)(false); }
   }
   async function copy(text: string, label: string) {
     try { await navigator.clipboard.writeText(text); setNotice(label); setError(""); }
@@ -147,9 +151,24 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   return <>
     <Heading label={t("overview.studio")} title={t("nav.campaigns")}>{t("campaigns.description")}</Heading>
     {(error || list.error || accounts.error || onboarding.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error || onboarding.error}</Alert>}
-    {notice && <Alert sx={{ mb: 2 }} onClose={() => setNotice("")} severity="success">{notice}</Alert>}
+    {notice && <Alert sx={{ mb: 2 }} onClose={() => { setNotice(""); setLandingPageId(undefined); }} severity="success">
+      {notice}
+      {landingPageId && <Button size="small" onClick={() => navigate(`/pages?page=${encodeURIComponent(landingPageId)}`)}>{t("campaigns.githubOpenPage")}</Button>}
+    </Alert>}
     <div className="layout-2 studio">
-      <form className="panel" onSubmit={generate}>
+      <Stack spacing={2}>
+      <form className="panel" onSubmit={(e) => generate(e, true)}>
+        <div className="section-head"><h2>{t("campaigns.githubImport")}</h2><Chip size="small" label={user.plan === "beta" ? "1 beta credit" : "1 generation"} /></div>
+        <Stack spacing={2}>
+          <TextField label={t("campaigns.githubRepo")} name="repo" placeholder="https://github.com/owner/repo" required
+            helperText={t("campaigns.githubHelp")} slotProps={{ htmlInput: { maxLength: 2048 } }} />
+          <Button type="submit" variant="contained" disabled={githubBusy || busy || showOther && !customName.trim()}
+            startIcon={githubBusy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>
+            {t(githubBusy ? "campaigns.githubWorking" : "campaigns.githubGenerate")}
+          </Button>
+        </Stack>
+      </form>
+      <form className="panel" onSubmit={(e) => generate(e)}>
         <div className="section-head"><h2>New campaign</h2><Chip size="small" label={user.plan === "beta" ? "1 beta credit" : "1 generation"} /></div>
         <Stack spacing={2}>
           <TextField label="Product name" name="title" value={title ?? preferences?.name ?? ""} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Northstar Notes" slotProps={{ htmlInput: { maxLength: 100 } }} />
@@ -173,9 +192,10 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
           </Button>
           {showOther && <TextField label={t("regions.other")} name="customPlatform" value={customName} onChange={(e) => setCustomPlatform(e.target.value)}
             placeholder={t("regions.otherExample")} slotProps={{ htmlInput: { maxLength: 60 } }} required />}
-          <Button type="submit" variant="contained" disabled={busy} startIcon={busy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>{busy ? "Working…" : t("regions.generate", { count: draftCount })}</Button>
+          <Button type="submit" variant="contained" disabled={busy || githubBusy} startIcon={busy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>{busy ? "Working…" : t("regions.generate", { count: draftCount })}</Button>
         </Stack>
       </form>
+      </Stack>
       <section className="panel" aria-label="Campaign drafts">
         <div className="section-head"><h2>Drafts</h2>{current && <Chip size="small" label={`${current.posts.length} channels`} />}</div>
         {!current ? (list.data ? <p>Your drafts will appear here after you generate a campaign.</p> : loading) :

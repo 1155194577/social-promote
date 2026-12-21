@@ -1,4 +1,4 @@
-export async function readRequestText(request: Request, limit: number): Promise<string | null> {
+export async function readRequestText(request: Pick<Request, "headers" | "body">, limit: number): Promise<string | null> {
   if (Number(request.headers.get("Content-Length")) > limit) return null;
   if (!request.body) return "";
 

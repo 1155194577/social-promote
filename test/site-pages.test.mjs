@@ -247,6 +247,98 @@ test("without Workers AI, a starter draft is returned and promotion saves social
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM usage WHERE kind = 'generation'").get().n, 1);
 });
 
+const githubImport = "/api/campaigns/github-import";
+const githubRepo = "https://api.github.com/repos/alice/demo";
+const repoDetails = { full_name: "Alice/Demo", private: false, default_branch: "main", homepage: "https://demo.example", description: "A demo app.", stargazers_count: 34, language: "TypeScript", topics: ["demo", "workspace"] };
+
+test("GitHub import generates campaign drafts and an editable landing page using repo metadata, releases and screenshots", async (t) => {
+  const { request, sqlite } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  const fetched = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.redirect, "error");
+    assert.equal(init.headers.Accept, "application/vnd.github+json");
+    if (url === githubRepo) return Response.json(repoDetails);
+    if (url === githubRepo + "/readme") return Response.json({ path: "docs/README.md", encoding: "base64", content: Buffer.from(
+      "# Demo\n\nOrganize incoming work.\n\n![Badge](https://img.shields.io/x)\n![Dashboard](./dashboard.png)\n<img alt=\"Inspector\" src=\"../images/inspector.webp\">\n![Other](http://localhost/private.png)",
+    ).toString("base64") });
+    if (url === githubRepo + "/releases?per_page=3") return Response.json([
+      { tag_name: "v2", name: "Spring release ![Not a screenshot](http://localhost/release.png)", body: "Added a new dashboard." },
+      { tag_name: "v3", draft: true, body: "Unpublished notes." },
+    ]);
+    if (url === githubRepo + "/git/trees/main?recursive=1") return Response.json({ tree: [{ path: "screenshots/more details.png", type: "blob" }, { path: "logo.png", type: "blob" }] });
+    assert.fail(`Unexpected GitHub URL: ${url}`);
+  });
+  assert.equal((await request(githubImport, "POST", { repo: "alice/demo" }, null)).status, 401);
+  assert.equal((await request(githubImport, "POST", { repo: "alice/demo" }, "owner", "https://other.example")).status, 403);
+  assert.equal(fetched.mock.callCount(), 0);
+  const result = await request(githubImport, "POST", { repo: "https://github.com/alice/demo.git/?tab=readme-ov-file" });
+  assert.equal(result.status, 201);
+  const { campaign, pageId } = await result.json();
+  assert.equal(campaign.title, "Demo");
+  assert.equal(campaign.url, "https://github.com/Alice/Demo");
+  assert.deepEqual(campaign.posts.map(({ platform }) => platform), [...defaultPlatformIds]);
+  const saved = sqlite.prepare("SELECT description FROM campaigns WHERE id = ?").get(campaign.id).description;
+  assert.match(saved, /TypeScript[\s\S]+34[\s\S]+demo, workspace[\s\S]+demo\.example[\s\S]+Spring release[\s\S]+Organize incoming work/);
+  assert.doesNotMatch(saved, /Unpublished notes/);
+  assert.equal(sqlite.prepare("SELECT credits FROM users WHERE id = 'owner'").get().credits, 4);
+  const pageRequest = route + "/" + pageId;
+  assert.equal((await request(pageRequest, "GET", undefined, "other")).status, 404);
+  const { page } = await (await request(pageRequest)).json();
+  assert.equal(page.status, "draft");
+  assert.equal(page.cta_url, campaign.url);
+  assert.equal(page.hero_image_url, "https://raw.githubusercontent.com/Alice/Demo/refs/heads/main/docs/dashboard.png");
+  const publicPath = sitePath("landing", page.slug);
+  assert.equal((await request(publicPath, "GET", undefined, null)).status, 404);
+  assert.equal((await request(pageRequest, "PATCH", { status: "published" })).status, 200);
+  const html = await (await request(publicPath, "GET", undefined, null)).text();
+  assert.match(html, /inspector\.webp/);
+  assert.match(html, /screenshots\/more%20details\.png/);
+  assert.match(html, /Added a new dashboard/);
+  assert.doesNotMatch(html, /img\.shields\.io|localhost\/(?:private|release)\.png|logo\.png/);
+});
+
+test("GitHub import handles invalid URLs, unavailable repos and rate limits, and allows repos without optional content", async (t) => {
+  const { request } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  let repoStatus = 404;
+  const fetched = t.mock.method(globalThis, "fetch", async (url) => {
+    if (url !== githubRepo) return new Response(null, { status: 404 });
+    if (repoStatus === 200) return Response.json({ ...repoDetails, description: null, homepage: null });
+    return new Response(null, { status: repoStatus, headers: { "X-RateLimit-Remaining": "0" } });
+  });
+  for (const repo of ["https://github.com.evil.example/alice/demo", "https://github.com/alice/demo/issues", "https://github.com/user%2fother/demo", "alice/.."]) {
+    assert.equal((await request(githubImport, "POST", { repo })).status, 400);
+  }
+  assert.equal(fetched.mock.callCount(), 0);
+  assert.equal((await request(githubImport, "POST", { repo: "alice/demo" })).status, 404);
+  repoStatus = 403;
+  const limited = await request(githubImport, "POST", { repo: "alice/demo" });
+  assert.equal(limited.status, 429);
+  assert.match((await limited.json()).error, /GitHub's API rate limit/);
+  repoStatus = 200;
+  const result = await request(githubImport, "POST", { repo: "alice/demo" });
+  assert.equal(result.status, 201);
+  const { pageId } = await result.json();
+  const { page } = await (await request(route + "/" + pageId)).json();
+  assert.equal(page.hero_image_url, "");
+  assert.match(page.summary, /Explore Alice\/Demo/);
+});
+
+test("GitHub import rolls back the campaign and generation charge when another page fills the allowance", async (t) => {
+  const { request, sqlite } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  const create = (title) => request(route, "POST", { kind: "landing", title });
+  assert.equal((await create("First")).status, 201);
+  assert.equal((await create("Second")).status, 201);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url !== githubRepo) return new Response(null, { status: 404 });
+    assert.equal((await create("Third")).status, 201);
+    return Response.json(repoDetails);
+  });
+  const result = await request(githubImport, "POST", { repo: "alice/demo" });
+  assert.equal(result.status, 402);
+  assert.match((await result.json()).error, /Your plan allows 3 pages/);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM campaigns").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT credits FROM users WHERE id = 'owner'").get().credits, 5);
+});
+
 test("Free and Starter share a three-item cap across draft, published, landing and blog content", async (t) => {
   const { request, sqlite } = await setup(t);
   sqlite.exec("UPDATE users SET plan = 'starter' WHERE id = 'other'");
