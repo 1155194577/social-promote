@@ -52,6 +52,7 @@ const uniqueColumns: Record<string, string> = {
   queue_pending_post: ": queue.user_id, queue.post_id, queue.variant",
   usage_pkey: ": usage.id",
   posts_campaign_id_platform_key: ": posts.campaign_id, posts.platform",
+  site_pages_kind_slug_key: ": site_pages.kind, site_pages.slug",
 };
 
 function d1Error(error: unknown): unknown {

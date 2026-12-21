@@ -7,6 +7,7 @@ import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
 import BoltRounded from "@mui/icons-material/BoltRounded";
 import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
+import ArticleOutlined from "@mui/icons-material/ArticleOutlined";
 import ContactsOutlined from "@mui/icons-material/ContactsOutlined";
 import CreditCardOutlined from "@mui/icons-material/CreditCardOutlined";
 import HeadsetMicOutlined from "@mui/icons-material/HeadsetMicOutlined";
@@ -33,6 +34,7 @@ import { LanguageProvider, LanguageSwitcher, useLanguage } from "./i18n";
 import { Landing } from "./landing";
 import { Onboarding } from "./onboarding";
 import { Admin, Billing, Campaigns, Connections, Queue, Traction } from "./pages";
+import { SitePages } from "./site-pages";
 import { PlatformLabel } from "./platform-icon";
 import { StudioShare } from "./studio-share";
 import { SupportDesk, SupportWidget } from "./support-desk";
@@ -65,6 +67,7 @@ const theme = createTheme({
 const sections = [
   { path: "/", label: "nav.overview", icon: SpaceDashboardOutlined },
   { path: "/campaigns", label: "nav.campaigns", icon: CampaignOutlined },
+  { path: "/pages", label: "nav.pages", icon: ArticleOutlined },
   { path: "/assets", label: "nav.assets", icon: PermMediaOutlined },
   { path: "/videos", label: "nav.video", icon: MovieCreationOutlined },
   { path: "/studio", label: "nav.studio", icon: ViewInArOutlined },
@@ -302,6 +305,7 @@ function App() {
       <Box component="main" className="content">
         {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
         {overview ? <Overview user={user} /> : path === "/campaigns" ? <Campaigns user={user} refresh={refresh} /> :
+          path === "/pages" ? <SitePages refresh={refresh} navigate={navigate} /> :
           path === "/assets" ? <AssetLibrary /> :
           path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio user={user} refresh={refresh} /></Suspense> :

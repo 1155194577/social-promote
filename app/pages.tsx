@@ -73,7 +73,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const customName = customPlatform ?? preferences?.customPlatform ?? "";
   const draftCount = (preset?.platforms.length ?? defaultPlatformIds.length) + Number(showOther && Boolean(customName.trim()));
   const [recent, setRecent] = useState<Campaign>();
-  const [selection, setSelection] = useState("");
+  const [selection, setSelection] = useState(() => new URLSearchParams(location.search).get("campaign") ?? "");
   const [channelChoice, setChannel] = useState<Draft["platform"]>();
   const [publish, setPublish] = useState<{ post: Draft; variant: Variant; regionId?: RegionPresetId | "" }>();
   const [track, setTrack] = useState<{ post: Draft; variant: Variant }>();
