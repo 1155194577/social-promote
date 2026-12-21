@@ -28,7 +28,7 @@ export const regionPresets = {
   },
   cn: {
     name: "Mainland China", language: "Simplified Chinese", tone: "conversational",
-    platforms: ["xiaohongshu", "wechat", "tiktok"],
+    platforms: ["xiaohongshu", "wechat"],
     timezone: "Asia/Shanghai", postingWindows: ["12:00–13:30 CST", "20:00–22:30 CST"],
     guidance: "Use idiomatic Simplified Chinese focused on concrete use cases and community sharing.",
     ...point(104.2, 35.9),

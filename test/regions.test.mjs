@@ -20,6 +20,7 @@ test("all target market presets resolve to complete settings and map coordinates
     coordinates.add(`${preset.mapX},${preset.mapY}`);
   }
   assert.equal(coordinates.size, regionPresetIds.length);
+  assert.deepEqual(getRegionPreset("cn").platforms, ["xiaohongshu", "wechat"]);
   assert.equal(getRegionPreset("central_asia").platforms[0], "telegram");
 });
 
