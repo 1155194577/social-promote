@@ -3,6 +3,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { unstable_splitSqlQuery } from "wrangler";
+import { defaultPlatformIds } from "../shared/catalog.ts";
+import { regionPresets } from "../shared/regions.ts";
 
 const wranglerRequire = createRequire(createRequire(import.meta.url).resolve("wrangler"));
 const { build } = wranglerRequire("esbuild");
@@ -164,9 +166,35 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.equal(edited.synthesis, "edited");
   const { payload: { campaign } } = await send("/campaigns", 201, { cookie, data: { title: "Northstar", url: site, description: "Notes for small teams" } });
   assert.ok(campaign.posts.some((post) => post.platform === "carousell"));
+  assert.deepEqual(campaign.posts.map(({ platform }) => platform), defaultPlatformIds);
   const campaignPrompts = prompts.filter(({ data }) => data.title === "Northstar");
   assert.ok(campaignPrompts.length > 0);
   assert.ok(campaignPrompts.every(({ data }) => data.brandDNA.tone === profile.tone && data.brandDNA.soul === profile.soul));
+  assert.ok(campaignPrompts.every(({ data }) => !Object.hasOwn(data, "targetRegion") && !data.customPlatform));
+  const campaignData = { title: "Regional Northstar", url: site, description: "Notes for small teams" };
+  assert.equal((await send("/campaigns", 400, { cookie, data: { ...campaignData, regionPreset: "eu" } })).payload.error, "Unknown target region preset.");
+  await send("/campaigns", 400, { cookie, data: { ...campaignData, customPlatform: "X".repeat(61) } });
+  const { payload: { campaign: global } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, title: "Global Northstar", regionPreset: "", customPlatform: "" } });
+  assert.deepEqual(global.posts.map(({ platform }) => platform), defaultPlatformIds);
+  const { mapX, mapY, ...targetRegion } = regionPresets.central_asia;
+  const { payload: { campaign: regional } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "central_asia", customPlatform: "  VK  " } });
+  assert.deepEqual(regional.posts.map(({ platform }) => platform), [...targetRegion.platforms, "other"]);
+  const regionalPrompt = prompts.find(({ data }) => data.title === campaignData.title);
+  assert.deepEqual(regionalPrompt.data.targetRegion, targetRegion);
+  assert.equal(regionalPrompt.data.customPlatform, "VK");
+  assert.match(regionalPrompt.instruction, /Adapt the draft language, tone and local angle to targetRegion/);
+  assert.match(regionalPrompt.instruction, /Tailor that draft to the named platform's conventions/);
+  const { payload: { campaigns } } = await send("/campaigns", 200, { cookie });
+  assert.ok(campaigns.find(({ id }) => id === regional.id).posts.some(({ platform }) => platform === "other"));
+  const preferences = {
+    name: "Northstar", url: site, category: "Notes for small teams", goal: "awareness", platforms: ["other"], customPlatform: "  LINE  ",
+    audience: "Small teams", regions: "Central Asia", tone: "conversational", frequency: "weekly",
+  };
+  await send("/onboarding", 400, { cookie, method: "PUT", data: { ...preferences, customPlatform: "" } });
+  await send("/onboarding", 200, { cookie, method: "PUT", data: preferences });
+  assert.deepEqual((await send("/onboarding", 200, { cookie })).payload.preferences, { ...preferences, customPlatform: "LINE" });
+  await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, platforms: ["telegram"] } });
+  assert.equal((await send("/onboarding", 200, { cookie })).payload.preferences.customPlatform, undefined);
   const { payload: { value } } = await send("/api-keys", 201, { cookie, data: { name: "Brand video test" } });
   const { payload: storyboard } = await send("/v1/videos/draft", 200, { authorization: `Bearer ${value}`, data: { campaignId: campaign.id } });
   assert.deepEqual(storyboard.theme, { palette: profile.palette, tone: profile.tone, soul: profile.soul });

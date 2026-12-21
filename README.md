@@ -4,7 +4,7 @@
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/1155194577/social-promote"><img alt="Deploy it on my Cloudflare" src="https://img.shields.io/badge/Deploy_it_on_my_Cloudflare-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white"></a>
   <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2F1155194577%2Fsocial-promote&amp;project-name=social-promote&amp;repository-name=social-promote&amp;stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22supabase%22%2C%22productSlug%22%3A%22supabase%22%7D%5D"><img alt="Deploy it on my Vercel" src="https://vercel.com/button"></a>
 </p>
-<p align="center">Turn one product into 13 native social drafts, then see which posts drive traffic.</p>
+<p align="center">Turn one product into native social drafts, then see which posts drive traffic.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5940d2"></a>
@@ -32,7 +32,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 
 ## What you can do
 
-- **Draft for 13 channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, WhatsApp, and Carousell.
+- **Draft for standard or regional channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, WhatsApp, Carousell, and Telegram. Select a market on the map for local channel recommendations, language, tone, and posting windows, or add an uncommon social platform by name.
 - **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
 - **Scan your Brand DNA.** In onboarding or Preferences, confirm you’re authorized to scan a public website and optional social profiles. Review and edit the resulting brand voice, palette, audience, and writing guidance. Social sites and some protected websites may block scanning; paste public sample posts or a bio instead. New campaign drafts, HyperFrames storyboards, and customer-service reply drafts under Traction use your saved profile.
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.
@@ -44,7 +44,7 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 - **Publish on your schedule.** Enable OAuth for X, LinkedIn, or Threads to publish text now or queue posts. Every platform has a one-tap copy pack; manual publishing is the default on the live beta while provider credentials are absent.
 - **Make a promo video.** Open Video Studio, enter a product URL or pitch, and choose 9:16, 16:9, or square. Edit the three scenes and theme, scrub or play the preview, then download the HyperFrames project ZIP. To render an MP4, extract the ZIP and run `npx hyperframes render --output promo.mp4` with Node.js 22.19+ and FFmpeg installed. Download your project before leaving the studio to keep your edits.
 - **Make a 3D product video.** In **3D Studio**, upload a GLB, GLTF, STL, a self-contained USDZ (including an iOS LiDAR mesh export), or a product image. Uploads are limited to 32 MB total. Stage it under editable lighting and record a turntable video.
-- **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating all 13 drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
+- **Start free, upgrade later.** Free Beta grants 50 starter credits by default. Generating a campaign's drafts or one promo video uses one credit from the shared generation allowance. Queuing a post costs one credit, whether it later succeeds, fails, or is cancelled. Paid plans use their included monthly allowances instead. Monthly counters reset on the first day of each month UTC.
 - **Operate the beta.** The admin portal manages credit adjustments, monthly quota overrides, plan overrides, signup grants, and aggregate usage. Stripe Checkout and the Billing Portal are in demo mode until configured.
 
 ## Connect an AI agent

@@ -13,6 +13,6 @@ export function PlatformIcon({ platform }: { platform: Platform }) {
   </svg>;
 }
 
-export function PlatformLabel({ platform }: { platform: Platform }) {
-  return <span className="platform-label"><PlatformIcon platform={platform} />{platforms[platform].name}</span>;
+export function PlatformLabel({ platform, name }: { platform: Platform; name?: string }) {
+  return <span className="platform-label"><PlatformIcon platform={platform} />{name || platforms[platform].name}</span>;
 }

@@ -29,10 +29,12 @@ onboarding.put("/", async (c) => {
       data.platforms.some((id) => typeof id !== "string" || !Object.hasOwn(platforms, id))) {
     throw new HttpError(400, "Select at least one supported platform.");
   }
+  const customPlatform = data.platforms.includes("other") ? str(data.customPlatform, 60, "other social platform") : undefined;
   const preferences: Preferences = {
     name, url, category: str(data.category, 600, "product category or description"),
     goal: option(data.goal, goals, "goal"),
     platforms: [...new Set(data.platforms as Platform[])],
+    ...(customPlatform && { customPlatform }),
     audience: str(data.audience, 300, "target audience"),
     regions: str(data.regions, 200, "target regions", true),
     tone: option(data.tone, tones, "brand tone"),

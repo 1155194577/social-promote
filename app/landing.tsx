@@ -6,7 +6,7 @@ import CalendarMonthOutlined from "@mui/icons-material/CalendarMonthOutlined";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
-import { platformIds, platforms } from "../shared/catalog";
+import { defaultPlatformIds, platforms } from "../shared/catalog";
 import { api } from "./api";
 import { LanguageSwitcher, useLanguage } from "./i18n";
 import { PlanCards } from "./pages";
@@ -57,18 +57,18 @@ export function Landing({ brand }: { brand: ReactNode }) {
     </div></header>
     <main>
       <section className="landing-hero landing-wide">
-        <div><Chip color="primary" variant="outlined" icon={<AutoAwesomeOutlined />} label={t("landing.heroTag")} />
+        <div><Chip color="primary" variant="outlined" icon={<AutoAwesomeOutlined />} label={t("landing.heroTag", { count: defaultPlatformIds.length })} />
           <h1>{t("common.oneProduct")}<br /><em>{t("landing.everySocial")}</em></h1>
-          <p>{t("landing.heroDescription")}</p>
+          <p>{t("landing.heroDescription", { count: defaultPlatformIds.length })}</p>
           <Stack direction="row" flexWrap="wrap" gap={1.25}><Button size="large" href="/signup" variant="contained" endIcon={<NorthEastRounded />}>{cta}</Button><Button size="large" href="#how">{t("landing.seeHow")}</Button></Stack>
           <span className="landing-note">{t("landing.heroNote")}</span>
         </div>
         <div className="landing-viz" aria-label={t("landing.preview")}>
           <div className="landing-preview panel">
-            <div className="section-head"><div><span className="eyebrow">{t("landing.example")}</span><h2>Northstar Notes</h2></div><Chip size="small" label={t("landing.draftCount")} color="primary" /></div>
+            <div className="section-head"><div><span className="eyebrow">{t("landing.example")}</span><h2>Northstar Notes</h2></div><Chip size="small" label={t("landing.draftCount", { count: defaultPlatformIds.length })} color="primary" /></div>
             <div className="landing-draft"><span className="eyebrow draft-channel"><PlatformLabel platform="linkedin" /> · {t("landing.nativeDraft")}</span><h3>{t("landing.draftTitle")}</h3><p>{t("landing.draftDescription")}</p><small>#TeamWork &nbsp; #Productivity</small></div>
             <div className="landing-link"><LinkOutlined /> {t("landing.uniqueLink")} <BarChartOutlined /></div>
-            <ul className="hero-channels" aria-label={t("landing.supportedChannels")}>{platformIds.map((id) => <li key={id} title={platforms[id].name} aria-label={platforms[id].name}><PlatformIcon platform={id} /></li>)}</ul>
+            <ul className="hero-channels" aria-label={t("landing.supportedChannels")}>{defaultPlatformIds.map((id) => <li key={id} title={platforms[id].name} aria-label={platforms[id].name}><PlatformIcon platform={id} /></li>)}</ul>
           </div>
         </div>
       </section>
@@ -83,11 +83,11 @@ export function Landing({ brand }: { brand: ReactNode }) {
       </section>
       <section id="how" className="landing-section landing-wide">
         <span className="eyebrow">{t("landing.howLabel")}</span><h2>{t("landing.howTitle")}</h2>
-        <div className="landing-steps">{steps.map(([Icon, title, note], i) => <article className="panel" key={title}><div className="landing-step"><Icon /><small>0{i + 1}</small></div><h3>{t(title)}</h3><p>{t(note)}</p></article>)}</div>
+        <div className="landing-steps">{steps.map(([Icon, title, note], i) => <article className="panel" key={title}><div className="landing-step"><Icon /><small>0{i + 1}</small></div><h3>{t(title)}</h3><p>{t(note, { count: defaultPlatformIds.length })}</p></article>)}</div>
       </section>
       <section id="channels" className="landing-section landing-wide">
         <span className="eyebrow">{t("landing.channelsLabel")}</span><h2>{t("landing.channelsTitle")}</h2><p>{t("landing.channelsNote")}</p>
-        <div className="landing-platforms">{platformIds.map((id) => <div className="panel" key={id}><PlatformLabel platform={id} /></div>)}</div>
+        <div className="landing-platforms">{defaultPlatformIds.map((id) => <div className="panel" key={id}><PlatformLabel platform={id} /></div>)}</div>
       </section>
       <section id="features" className="landing-section landing-wide">
         <span className="eyebrow">{t("landing.features")}</span><h2>{t("landing.featuresTitle")}</h2>
@@ -99,7 +99,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       </section>
       <section className="landing-section landing-wide landing-faq">
         <span className="eyebrow">{t("landing.faq")}</span><h2>{t("landing.faqTitle")}</h2>
-        {faq.map(([question, answer]) => <Accordion key={question} elevation={0} disableGutters><AccordionSummary expandIcon={<ExpandMoreRounded />}><strong>{t(question)}</strong></AccordionSummary><AccordionDetails>{t(answer)}</AccordionDetails></Accordion>)}
+        {faq.map(([question, answer]) => <Accordion key={question} elevation={0} disableGutters><AccordionSummary expandIcon={<ExpandMoreRounded />}><strong>{t(question)}</strong></AccordionSummary><AccordionDetails>{t(answer, { count: defaultPlatformIds.length })}</AccordionDetails></Accordion>)}
       </section>
     </main>
     <footer className="landing-footer"><div className="landing-wide">{brand}<span>{t("landing.footer")}</span><a href="https://github.com/1155194577/social-promote">{t("landing.github")}</a></div></footer>

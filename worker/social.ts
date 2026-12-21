@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import twitterText from "twitter-text";
 import type { Asset } from "../shared/assets.ts";
-import { platformIds, platforms, type Platform } from "../shared/catalog.ts";
+import { defaultPlatformIds, platforms, type Platform } from "../shared/catalog.ts";
 import { alternate, draft, findPost, type Post } from "./campaigns.ts";
 import { b64, charge, hash, HttpError, json, now, site, token, unb64, usageFailure, type App, type Ctx, type Env } from "./core.ts";
 import { pendingPage, recentActivity } from "./queue-list.ts";
@@ -145,7 +145,7 @@ async function identify(provider: Provider, access: string, threadsId?: string |
 export const social = new Hono<App>();
 social.get("/", async (c) => {
   const found = (await c.env.DB.prepare("SELECT platform, expires_at FROM connections WHERE user_id = ?").bind(c.get("user").id).all<{ platform: Platform; expires_at: number }>()).results;
-  return c.json({ platforms: platformIds.map((platform) => {
+  return c.json({ platforms: defaultPlatformIds.map((platform) => {
     const connection = found.find((row) => row.platform === platform);
     return { platform, supported: Boolean(configuration(c.env, platform)), connected: Boolean(connection), expiresAt: connection?.expires_at };
   }) });

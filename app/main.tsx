@@ -23,7 +23,7 @@ import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
 import ViewInArOutlined from "@mui/icons-material/ViewInArOutlined";
-import { plans, platformIds } from "../shared/catalog";
+import { defaultPlatformIds, plans } from "../shared/catalog";
 import { api, ApiError, message, type Profile } from "./api";
 import { AssetLibrary } from "./assets";
 import { ConnectAgent } from "./connect-agent";
@@ -149,7 +149,7 @@ function Auth({ onLogin, initialSignup }: { onLogin: (user: Profile, signingUp: 
         <span className="kicker"><AutoAwesomeOutlined fontSize="small" /> {t("auth.openBeta")}</span>
         <h1>{t("common.oneProduct")}<br />{t("auth.everyChannel")}</h1>
         <p>{t("auth.pitch")}</p>
-        <div className="auth-platforms">{platformIds.map((id) => <PlatformLabel key={id} platform={id} />)}</div>
+        <div className="auth-platforms">{defaultPlatformIds.map((id) => <PlatformLabel key={id} platform={id} />)}</div>
       </div>
       <small>{t("auth.footer")}</small>
     </section>
@@ -194,7 +194,7 @@ function Overview({ user }: { user: Profile }) {
   return <>
     <div className="page-heading"><span className="eyebrow">{t("common.workspaceLabel")}</span><h1>{t("nav.overview")}</h1><p>{t("overview.description")}</p></div>
     <section className="launch-card">
-      <div><span className="kicker"><AutoAwesomeOutlined fontSize="small" /> {t("overview.studio")}</span><h2>{t("overview.launch")}</h2><p>{t("overview.launchNote")}</p><LinkButton href="/campaigns" variant="contained">{t("overview.createCampaign")}</LinkButton></div>
+      <div><span className="kicker"><AutoAwesomeOutlined fontSize="small" /> {t("overview.studio")}</span><h2>{t("overview.launch")}</h2><p>{t("overview.launchNote", { count: defaultPlatformIds.length })}</p><LinkButton href="/campaigns" variant="contained">{t("overview.createCampaign")}</LinkButton></div>
       <div className="launch-orbit" aria-hidden="true"><CampaignOutlined sx={{ fontSize: 84 }} /></div>
     </section>
     <section className="panel overview-tract"><div><h2>{t("common.studioTitle")}</h2><p>{t("overview.turntable")}</p></div><LinkButton href="/studio">{t("common.openStudio")}</LinkButton></section>
