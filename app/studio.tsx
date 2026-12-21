@@ -12,10 +12,13 @@ import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
 import { initialStudioSettings, loadStudioObject, StudioEngine, type StudioSettings } from "./studio-engine";
 import { useStudioImageTo3d } from "./studio-image-to-3d";
+import { studioMusic } from "./studio-music";
 import { cameras, lighting, lightNames, palettes, pedestals, samples, type Camera, type Light, type LightName, type Pedestal, type Sample } from "./studio-presets";
 
 const choices = <T extends string>(record: Record<T, unknown>) => Object.keys(record) as T[];
 const accept = ".glb,.gltf,.stl,.usdz,.png,.jpg,.jpeg,.webp,.svg,.bin";
+type MusicChoice = keyof typeof studioMusic | "upload" | "";
+const maxMusicBytes = 20 * 1024 * 1024;
 const lightSliders = [
   ["azimuth", "Azimuth", -180, 180, 1, "°"],
   ["elevation", "Elevation", 0, 89, 1, "°"],
@@ -34,6 +37,8 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const stagedGeneration = useRef("");
   const engine = useRef<StudioEngine>(null);
   const exportUrl = useRef("");
+  const musicUploadUrl = useRef("");
+  const soundtrackPreview = useRef<HTMLAudioElement>(null);
   const active = useRef(false);
   const [settings, setSettings] = useState(initialStudioSettings);
   const [fullscreen, setFullscreen] = useState<"native" | "fallback">();
@@ -43,11 +48,16 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhanced, setEnhanced] = useState(false);
+  const [enhanceNote, setEnhanceNote] = useState("");
   const [busy, setBusy] = useState<"recording" | "saving">();
   const [title, setTitle] = useState("");
   const [cta, setCta] = useState("");
   const [campaignId, setCampaign] = useState(new URLSearchParams(location.search).get("campaign") ?? "");
   const [duration, setDuration] = useState(5);
+  const [music, setMusic] = useState<MusicChoice>("");
+  const [musicUpload, setMusicUpload] = useState<{ name: string; url: string }>();
   const [campaigns, setCampaigns] = useState<{ id: string; title: string }[]>([]);
   const [assets, setAssets] = useState<StudioAsset[]>();
   const [preview, setPreview] = useState<{ url: string; extension: string }>();
@@ -65,7 +75,10 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
     } catch {
       setWebglError("3D preview needs WebGL 2. Enable hardware acceleration or open the Studio in another browser.");
     }
-    return () => { active.current = false; engine.current?.dispose(); engine.current = null; URL.revokeObjectURL(exportUrl.current); };
+    return () => {
+      active.current = false; engine.current?.dispose(); engine.current = null;
+      URL.revokeObjectURL(exportUrl.current); URL.revokeObjectURL(musicUploadUrl.current);
+    };
   }, []);
   useEffect(() => { engine.current?.update(settings); }, [settings]);
   useEffect(() => {
@@ -145,15 +158,17 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   function select(sample: Sample) {
     if (!engine.current) return;
     engine.current.setSample(sample);
+    setEnhanced(false); setEnhanceNote("");
     setError(""); setNotice(""); setCurrent({ kind: "sample", name: samples[sample], sample });
   }
   async function upload(files: File[] | (() => Promise<File[]>)) {
     const studio = engine.current;
-    if (!studio || loading || busy || (Array.isArray(files) && !files.length)) return;
+    if (!studio || loading || busy || enhancing || (Array.isArray(files) && !files.length)) return;
     setLoading(true); setError(""); setNotice("");
     try {
       const { object, kind, name } = await loadStudioObject(typeof files === "function" ? await files() : files);
       studio.setObject(object, kind);
+      setEnhanced(false); setEnhanceNote("");
       if (engine.current === studio) setCurrent({ kind, name });
     } catch (e) { if (active.current) setError(message(e)); }
     finally { if (active.current) setLoading(false); }
@@ -174,11 +189,38 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
     event.preventDefault(); setDragging(false);
     void upload(Array.from(event.dataTransfer.files));
   }
+  async function enhanceModel() {
+    const studio = engine.current;
+    if (!studio || busy || loading || enhancing) return;
+    setEnhancing(true); setEnhanceNote(""); setError("");
+    try {
+      const { applied, ai } = await studio.reduceTextureShadows((image) => api("/studio/delight", "POST", { image }));
+      if (!active.current || engine.current !== studio) return;
+      setEnhanced(applied);
+      setEnhanceNote(!applied ? "AI did not find obvious baked-in shadows."
+        : ai ? "AI-guided shadow reduction applied." : "Local shadow reduction applied; AI was unavailable.");
+      if (ai) await refresh();
+    } catch (e) { if (active.current) setError(message(e)); }
+    finally { if (active.current) setEnhancing(false); }
+  }
+  function uploadSoundtrack(file?: File) {
+    if (!file) return;
+    if (!file.size || file.size > maxMusicBytes) {
+      setError("Choose a non-empty audio file up to 20 MB.");
+      return;
+    }
+    setError("");
+    URL.revokeObjectURL(musicUploadUrl.current);
+    musicUploadUrl.current = URL.createObjectURL(file);
+    setMusicUpload({ name: file.name, url: musicUploadUrl.current });
+  }
+  const musicUrl = music === "upload" ? musicUpload?.url : music ? studioMusic[music].url : undefined;
   async function exportVideo() {
-    if (!engine.current || busy || loading) return;
+    if (!engine.current || busy || loading || enhancing || (music === "upload" && !musicUrl)) return;
+    soundtrackPreview.current?.pause();
     setError(""); setNotice(""); setBusy("recording");
     try {
-      const { blob, mimeType } = await engine.current.recordTurntableVideo(duration, title.trim(), cta.trim());
+      const { blob, mimeType } = await engine.current.recordTurntableVideo(duration, title.trim(), cta.trim(), musicUrl);
       if (!active.current) return;
       URL.revokeObjectURL(exportUrl.current);
       exportUrl.current = URL.createObjectURL(blob);
@@ -212,7 +254,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
     finally { setDeleting(""); }
   }
 
-  const locked = Boolean(busy) || loading || Boolean(webglError);
+  const locked = Boolean(busy) || loading || enhancing || Boolean(webglError);
   const [width, height] = aspectRatios[settings.aspect];
   const currentLight = settings.rig[openLight];
   const quota = user.usage.generation;
@@ -285,10 +327,23 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
                 </Stack>}
               </li>
             </ul>}
-            <Stack direction="row" gap={.75} flexWrap="wrap" aria-label="Built-in hardware models">
+            <Stack direction="row" gap={.75} flexWrap="wrap" aria-label="Built-in product models">
               {choices<Sample>(samples).map((sample) => <Chip clickable key={sample} label={samples[sample]} aria-pressed={current.sample === sample}
                 variant={current.sample === sample ? "filled" : "outlined"} color={current.sample === sample ? "primary" : "default"} disabled={locked} onClick={() => select(sample)} />)}
             </Stack>
+            {current.kind !== "sample" && current.kind !== "image" && <Stack alignItems="start" gap={.5}>
+              {enhanced
+                ? <Button variant="outlined" disabled={locked} onClick={() => {
+                  engine.current?.restoreTextures(); setEnhanced(false); setEnhanceNote("");
+                }}>Restore original textures</Button>
+                : <Button variant="outlined" disabled={locked || !engine.current?.hasColorMaps()}
+                    startIcon={enhancing ? <CircularProgress size={16} /> : undefined} onClick={enhanceModel}>
+                  {enhancing ? "Reducing baked shadows…" : "AI enhance textures"}</Button>}
+              <small>{engine.current?.hasColorMaps()
+                ? "Reduces baked shadows on up to four color textures. A small preview is sent for AI analysis (1 generation when AI is available). The source model is unchanged."
+                : "Shadow reduction needs a model with an image-based color texture."}</small>
+              {enhanceNote && <small role="status">{enhanceNote}</small>}
+            </Stack>}
             <TextField select label="Pedestal" value={settings.pedestal} onChange={(e) => update({ pedestal: e.target.value as Pedestal })} disabled={locked}>
               {choices<Pedestal>(pedestals).map((pedestal) => <MenuItem key={pedestal} value={pedestal}>{pedestals[pedestal]}</MenuItem>)}
             </TextField>
@@ -333,12 +388,28 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
           <TextField select label="Duration" value={duration} onChange={(e) => setDuration(Number(e.target.value))} disabled={locked}>
             {[3, 5, 8].map((seconds) => <MenuItem key={seconds} value={seconds}>{seconds} seconds</MenuItem>)}
           </TextField>
+          <TextField select label="Soundtrack" value={music} onChange={(e) => setMusic(e.target.value as MusicChoice)} disabled={locked}>
+            <MenuItem value="">No music</MenuItem>
+            {choices<keyof typeof studioMusic>(studioMusic).map((track) => <MenuItem key={track} value={track}>{studioMusic[track].name}</MenuItem>)}
+            <MenuItem value="upload">Upload your own</MenuItem>
+          </TextField>
+          {music === "upload" && <Stack alignItems="start" gap={.5}>
+            <Button component="label" disabled={locked} startIcon={<FileUploadOutlined />}>
+              Choose audio file
+              <input hidden disabled={locked} type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" aria-label="Upload soundtrack" onChange={(e) => {
+                uploadSoundtrack(e.target.files?.[0]); e.target.value = "";
+              }} />
+            </Button>
+            <small>{musicUpload?.name || "Up to 20 MB. Only use music you have permission to share."}</small>
+          </Stack>}
+          {musicUrl && <audio className="turntable-soundtrack" ref={soundtrackPreview} controls src={musicUrl} preload="none" aria-label="Preview soundtrack" />}
+          <div className="form-note">Built-in tracks are free for any use (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noreferrer">CC0</a>). Music starts at the beginning and loops if shorter than the video.</div>
           <TextField select label="Attach to campaign (optional)" value={selectedCampaignId} onChange={(e) => setCampaign(e.target.value)} disabled={locked}>
             <MenuItem value="">No campaign</MenuItem>{campaigns.map(({ id, title }) => <MenuItem key={id} value={id}>{title}</MenuItem>)}
           </TextField>
           <div className="form-note">Keep this tab visible during capture. Saving uses your generation allowance and creates an unlisted link that anyone with the link can open.</div>
           {exhausted && <Alert severity="warning">You have no studio exports left in your current generation allowance.</Alert>}
-          <Button variant="contained" disabled={locked || exhausted} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <VideoCameraBackOutlined />} onClick={exportVideo}>
+          <Button variant="contained" disabled={locked || exhausted || (music === "upload" && !musicUrl)} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <VideoCameraBackOutlined />} onClick={exportVideo}>
             {busy === "recording" ? "Recording…" : busy === "saving" ? "Saving video…" : "Record & Export Video"}
           </Button>
         </fieldset>

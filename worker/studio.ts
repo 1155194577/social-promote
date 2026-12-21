@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { aspectRatios, assetKinds, lightingNames, maxVideoBytes, videoTypes, type StudioAsset } from "../shared/studio.ts";
-import { charge, HttpError, int, json, site, str, summary, token, usageFailure, type App } from "./core.ts";
+import { charge, HttpError, int, json, site, str, summary, token, usageFailure, useDraftFixtures, type App } from "./core.ts";
 
 type AssetRow = Omit<StudioAsset, "shareUrl"> & { share_code: string };
 const withShare = ({ share_code, ...row }: AssetRow, origin: string): StudioAsset =>
@@ -19,6 +19,28 @@ studio.get("/assets", async (c) => {
     ? c.env.DB.prepare(`SELECT ${fields} FROM studio_assets WHERE user_id = ? AND campaign_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40`).bind(user.id, campaignId)
     : c.env.DB.prepare(`SELECT ${fields} FROM studio_assets WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40`).bind(user.id);
   return c.json({ assets: (await stmt.all<AssetRow>()).results.map((row) => withShare(row, site(c))) });
+});
+
+studio.post("/delight", async (c) => {
+  const { image } = await json(c, 192 * 1024);
+  if (typeof image !== "string" || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image)) {
+    throw new HttpError(400, "Send a JPEG preview of the model's color textures.");
+  }
+  if (useDraftFixtures(c.env)) return c.json({ strength: .75, ai: false });
+  if (c.env.RUNTIME === "vercel" || !c.env.AI) return c.json({ strength: .55, ai: false });
+  const db = c.env.DB, user = c.get("user");
+  const account = await summary(db, user);
+  if (account.usage.generation.used >= account.usage.generation.limit || (account.plan === "beta" && account.credits === 0)) {
+    return c.json({ strength: .55, ai: false });
+  }
+  const result = await c.env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
+    task: "query", image, reasoning: false, max_tokens: 20, temperature: 0,
+    question: "This image shows one or more UV color texture maps from a 3D product scan. How much evidence is there of baked cast shadows or uneven illumination within the surfaces? Ignore solid backgrounds, text, borders between UV islands, and intentionally dark materials. Reply with a single digit: 0 (none), 1 (mild), 2 (clear), or 3 (strong).",
+  }).catch(() => null);
+  const answer = (result as { answer?: unknown } | null)?.answer;
+  if (typeof answer !== "string" || !/^[0-3]\.?$/.test(answer.trim())) return c.json({ strength: .55, ai: false });
+  await charge(db, user.id, "generation", crypto.randomUUID()).run().catch(usageFailure);
+  return c.json({ strength: [0, .4, .7, 1][parseInt(answer, 10)], ai: true });
 });
 
 studio.post("/exports", async (c) => {

@@ -3,6 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { aspectRatios, maxVideoBytes, type AspectRatio, type AssetKind, type LightingPreset, type VideoType } from "../shared/studio";
+import { liftTextureShadows } from "./studio-delight";
 import { kelvinToRgb, lighting, lightNames, palettes, type Camera, type Pedestal, type Rig, type Sample } from "./studio-presets";
 
 export type StudioSettings = {
@@ -20,6 +21,7 @@ const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
 const cylinder = (r: number, y: number) => new THREE.CylinderGeometry(r, r, y, 64);
 const ball = (r: number) => new THREE.SphereGeometry(r, 36, 24);
 const torus = (r: number, tube: number) => new THREE.TorusGeometry(r, tube, 18, 64);
+type ColorMaterial = THREE.Material & { map: THREE.Texture | null };
 
 function mesh(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
   const item = new THREE.Mesh(geometry, material);
@@ -28,6 +30,37 @@ function mesh(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: 
   item.receiveShadow = true;
   parent.add(item);
   return item;
+}
+
+function colaLabel() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024; canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#e21a2d";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const x of [256, 768]) {
+    ctx.save();
+    ctx.translate(x, 254);
+    ctx.rotate(-.16);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fff8ed";
+    ctx.font = 'bold italic 88px "Liberation Serif", Georgia, serif';
+    ctx.fillText("Coca-Cola", 0, 0, 300);
+    ctx.font = "bold 20px sans-serif";
+    ctx.fillText("O R I G I N A L   T A S T E", 0, 46);
+    ctx.beginPath();
+    ctx.moveTo(-225, 104);
+    ctx.bezierCurveTo(-120, 47, 25, 171, 228, 80);
+    ctx.bezierCurveTo(68, 186, -94, 81, -225, 104);
+    ctx.fill();
+    ctx.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.offset.x = .25;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 function sampleModel(sample: Sample) {
@@ -64,6 +97,19 @@ function sampleModel(sample: Sample) {
       mesh(watch, box(.027, length, .015), pbr(color), -Math.sin(angle) * length / 2, Math.cos(angle) * length / 2, .445).rotateZ(angle);
     }
     mesh(watch, cylinder(.095, .09), metal, .61, 0, .27).rotateZ(Math.PI / 2);
+  } else if (sample === "coca-cola") {
+    const red = pbr("#e21a2d", .28, .33, .42), silver = pbr("#c9ccd0", .76, .31);
+    const body = pbr("#ffffff", .14, .36, .4);
+    body.map = colaLabel();
+    mesh(group, cylinder(.57, 1.68), body, 0, 1, 0);
+    mesh(group, new THREE.CylinderGeometry(.51, .57, .13, 64), red, 0, 1.905, 0);
+    mesh(group, new THREE.CylinderGeometry(.57, .5, .12, 64), red, 0, .1, 0);
+    mesh(group, cylinder(.503, .026), silver, 0, 1.963, 0);
+    mesh(group, torus(.509, .025), silver, 0, 1.967, 0).rotateX(Math.PI / 2);
+    mesh(group, torus(.494, .026), silver, 0, .044, 0).rotateX(Math.PI / 2);
+    mesh(group, cylinder(.09, .005), pbr("#606268", .46, .36), 0, 1.977, .16).scale.z = 1.32;
+    mesh(group, torus(.089, .024), silver, 0, 1.99, -.012).rotateX(Math.PI / 2).scale.y = 1.52;
+    mesh(group, cylinder(.032, .012), silver, 0, 1.995, .052);
   } else {
     const barrel = pbr("#272f3e", .62, .35), metal = pbr("#8797ab", .83, .23), grip = pbr("#141923", .19, .63);
     const lens = new THREE.Group();
@@ -219,6 +265,7 @@ export class StudioEngine {
   private cyclorama: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private pivot = new THREE.Group();
   private model?: THREE.Object3D;
+  private originalMaps = new Map<ColorMaterial, THREE.Texture>();
   private kind: AssetKind = "sample";
   private lights = lightNames.map(() => new THREE.DirectionalLight());
   private settings = initialStudioSettings;
@@ -369,11 +416,79 @@ export class StudioEngine {
     normalized.scale.setScalar(2.18 / max);
     object.position.sub(new THREE.Vector3(center.x, bounds.min.y, center.z));
     object.traverse((child) => { if (child instanceof THREE.Mesh) { child.castShadow = true; child.receiveShadow = true; } });
-    if (this.model) { release(this.model); this.model.removeFromParent(); }
+    if (this.model) { this.restoreTextures(); release(this.model); this.model.removeFromParent(); }
     this.kind = kind;
     this.angle = 0;
     this.model = normalized;
     this.pivot.add(normalized);
+  }
+
+  private colorMaps() {
+    const maps = new Map<THREE.Texture, { image: HTMLImageElement | HTMLCanvasElement | ImageBitmap; materials: Set<ColorMaterial> }>();
+    if (this.kind === "sample" || this.kind === "image") return maps;
+    this.model?.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+        const map = (material as Partial<ColorMaterial>).map;
+        const image = map?.image;
+        if (!map || !(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement || (typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap))
+          || !image.width || !image.height) continue;
+        if (!maps.has(map)) maps.set(map, { image, materials: new Set() });
+        maps.get(map)!.materials.add(material);
+      }
+    });
+    return maps;
+  }
+
+  hasColorMaps() { return this.colorMaps().size > 0; }
+
+  async reduceTextureShadows(assess: (image: string) => Promise<{ strength: number; ai: boolean }>) {
+    const model = this.model;
+    const maps = [...this.colorMaps()].slice(0, 4);
+    if (!maps.length) throw new Error("This model has no supported color textures to enhance.");
+    const preview = document.createElement("canvas");
+    preview.width = 192 * Math.min(maps.length, 2); preview.height = 192 * Math.ceil(maps.length / 2);
+    const previewCtx = preview.getContext("2d")!;
+    previewCtx.fillStyle = "#808080";
+    previewCtx.fillRect(0, 0, preview.width, preview.height);
+    maps.forEach(([, { image }], i) => {
+      const { width, height } = image;
+      const scale = 192 / Math.max(width, height);
+      previewCtx.drawImage(image, 192 * (i % 2) + (192 - width * scale) / 2, 192 * Math.floor(i / 2) + (192 - height * scale) / 2, width * scale, height * scale);
+    });
+    const { strength, ai } = await assess(preview.toDataURL("image/jpeg", .76));
+    if (this.disposed || this.model !== model || !strength) return { applied: false, ai };
+    const enhancedMaps = maps.map(([original, { image, materials }]) => {
+      const canvas = document.createElement("canvas");
+      const { width, height } = image;
+      const scale = Math.min(1, 2048 / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+      canvas.getContext("2d", { willReadFrequently: true })!.drawImage(image, 0, 0, canvas.width, canvas.height);
+      liftTextureShadows(canvas, strength);
+      const enhanced = original.clone();
+      enhanced.source = new THREE.Source(canvas);
+      enhanced.needsUpdate = true;
+      return { original, enhanced, materials };
+    });
+    for (const { original, enhanced, materials } of enhancedMaps) {
+      for (const material of materials) {
+        this.originalMaps.set(material, original);
+        material.map = enhanced;
+        material.needsUpdate = true;
+      }
+    }
+    return { applied: true, ai };
+  }
+
+  restoreTextures() {
+    const enhanced = new Set<THREE.Texture>();
+    for (const [material, map] of this.originalMaps) {
+      if (material.map) enhanced.add(material.map);
+      material.map = map;
+      material.needsUpdate = true;
+    }
+    enhanced.forEach((texture) => texture.dispose());
+    this.originalMaps.clear();
   }
 
   private tick = (time: number) => {
@@ -401,11 +516,13 @@ export class StudioEngine {
     this.frame = requestAnimationFrame(this.tick);
   };
 
-  async recordTurntableVideo(seconds: number, title: string, cta: string) {
+  async recordTurntableVideo(seconds: number, title: string, cta: string, musicUrl?: string) {
     if (this.recording || this.disposed) throw new Error("The studio is not ready to record.");
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error("This browser does not support video recording. Try a current Chrome, Edge, Firefox, or Safari.");
-    const format = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/mp4;codecs=avc1.42001E", "video/mp4", "video/webm"]
-      .find((mime) => MediaRecorder.isTypeSupported(mime));
+    const formats = musicUrl
+      ? ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/mp4;codecs=avc1.42001E,mp4a.40.2", "video/mp4", "video/webm"]
+      : ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/mp4;codecs=avc1.42001E", "video/mp4", "video/webm"];
+    const format = formats.find((mime) => MediaRecorder.isTypeSupported(mime));
     if (!format) throw new Error("No supported WebM or MP4 encoder was found.");
     const canvas = document.createElement("canvas");
     const [width, height] = aspectRatios[this.settings.aspect];
@@ -417,10 +534,32 @@ export class StudioEngine {
       overlay(ctx, width, height, title, cta, this.settings.accent);
     };
     const stream = canvas.captureStream(30);
+    let audio: AudioContext | undefined;
+    let source: AudioBufferSourceNode | undefined;
+    this.recording = true;
     try {
-      const recorder = new MediaRecorder(stream, { mimeType: format, videoBitsPerSecond: 3_500_000 });
+      if (musicUrl) {
+        if (!window.AudioContext) throw new Error("This browser does not support recording with music.");
+        audio = new AudioContext();
+        try {
+          await audio.resume();
+          const response = await fetch(musicUrl);
+          if (!response.ok) throw new Error();
+          source = audio.createBufferSource();
+          source.buffer = await audio.decodeAudioData(await response.arrayBuffer());
+        } catch {
+          throw new Error("Could not load this soundtrack. Choose a built-in track or a supported audio file.");
+        }
+        const output = audio.createMediaStreamDestination();
+        source.loop = true;
+        const level = audio.createGain();
+        level.gain.value = .65;
+        source.connect(level).connect(output);
+        stream.addTrack(output.stream.getAudioTracks()[0]);
+      }
+      if (this.disposed) throw new Error("The studio is not ready to record.");
+      const recorder = new MediaRecorder(stream, { mimeType: format, videoBitsPerSecond: 3_500_000, ...(source && { audioBitsPerSecond: 96_000 }) });
       const parts: Blob[] = [];
-      this.recording = true;
       this.controls.enabled = false;
       this.resize();
       this.afterRender = draw;
@@ -431,13 +570,14 @@ export class StudioEngine {
         recorder.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
         recorder.onerror = fail;
         recorder.onstop = () => { clearTimeout(timer); resolve(new Blob(parts, { type: format.split(";")[0] })); };
-        try { recorder.start(); }
+        try { recorder.start(); source?.start(); }
         catch { fail(); }
       });
       if (!blob.size || blob.size > maxVideoBytes) throw new Error("No usable video was captured. Keep the tab visible or try a shorter clip.");
       return { blob, mimeType: blob.type as VideoType };
     } finally {
       stream.getTracks().forEach((track) => track.stop());
+      if (audio) void audio.close().catch(() => {});
       this.recording = false;
       this.controls.enabled = true;
       this.cancelRecording = undefined;
@@ -454,6 +594,7 @@ export class StudioEngine {
     this.controls.dispose();
     this.lights.forEach((light) => light.shadow.dispose());
     this.env.dispose();
+    this.restoreTextures();
     release(this.scene);
     this.renderer.dispose();
   }

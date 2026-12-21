@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,22 +15,28 @@ const chrome = spawn(process.env.CHROME_BIN || "google-chrome", [
 ]);
 let socket;
 
-function glb() {
+function glb(texture) {
   const positions = Buffer.alloc(36);
   [-1, -1, 0, 1, -1, 0, 0, 1, 0].forEach((n, i) => positions.writeFloatLE(n, i * 4));
+  const uv = Buffer.alloc(texture ? 24 : 0);
+  if (texture) [0, 1, 1, 1, .5, 0].forEach((n, i) => uv.writeFloatLE(n, i * 4));
   const model = JSON.stringify({
     asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], buffers: [{ byteLength: 36 }],
-    bufferViews: [{ buffer: 0, byteLength: 36, target: 34962 }],
-    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [-1, -1, 0], max: [1, 1, 0] }],
+    meshes: [{ primitives: [texture ? { attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 } : { attributes: { POSITION: 0 } }] }],
+    buffers: [{ byteLength: positions.length + uv.length }],
+    bufferViews: [{ buffer: 0, byteLength: 36, target: 34962 }, ...(texture ? [{ buffer: 0, byteOffset: 36, byteLength: 24, target: 34962 }] : [])],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [-1, -1, 0], max: [1, 1, 0] },
+      ...(texture ? [{ bufferView: 1, componentType: 5126, count: 3, type: "VEC2" }] : [])],
+    ...(texture && { images: [{ uri: texture }], textures: [{ source: 0 }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 } }] }),
   });
   const json = Buffer.from(model.padEnd(Math.ceil(model.length / 4) * 4));
   const header = Buffer.alloc(20);
-  header.write("glTF"); header.writeUInt32LE(2, 4); header.writeUInt32LE(28 + json.length + positions.length, 8);
+  header.write("glTF"); header.writeUInt32LE(2, 4); header.writeUInt32LE(28 + json.length + positions.length + uv.length, 8);
   header.writeUInt32LE(json.length, 12); header.write("JSON", 16);
   const chunk = Buffer.alloc(8);
-  chunk.writeUInt32LE(positions.length); chunk.write("BIN\0", 4);
-  return Buffer.concat([header, json, chunk, positions]);
+  chunk.writeUInt32LE(positions.length + uv.length); chunk.write("BIN\0", 4);
+  return Buffer.concat([header, json, chunk, positions, uv]);
 }
 
 function usdz() {
@@ -80,7 +86,7 @@ try {
   });
   const run = async (fn, ...args) => {
     const expression = `(${fn})(...${JSON.stringify(args)})`;
-    const { result, exceptionDetails } = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    const { result, exceptionDetails } = await cdp("Runtime.evaluate", { expression, userGesture: true, returnByValue: true, awaitPromise: true });
     if (exceptionDetails) throw new Error(result.description);
     return result.value;
   };
@@ -118,6 +124,32 @@ try {
   const waitHeading = (name) => until((name) => [...document.querySelectorAll("h1,h2")].some((h) => h.textContent === name), name);
   const frame = () => run(() => document.querySelector("canvas").toDataURL());
   const changed = (before) => until((before) => document.querySelector("canvas").toDataURL() !== before, before);
+  const shadowRatio = () => {
+    const stage = document.querySelector("canvas"), probe = document.createElement("canvas");
+    probe.width = stage.width; probe.height = stage.height;
+    const ctx = probe.getContext("2d");
+    ctx.drawImage(stage, 0, 0);
+    const red = (x) => ctx.getImageData(Math.round(x * stage.width), Math.round(.54 * stage.height), 1, 1).data[0];
+    return red(.5) / red(.555);
+  };
+  const capture = async (name) => {
+    if (!process.env.STUDIO_SCREENSHOTS) return;
+    const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(process.env.STUDIO_SCREENSHOTS, name + ".png"), Buffer.from(data, "base64"));
+  };
+  const soundtrack = async (option) => {
+    await run(() => {
+      const label = [...document.querySelectorAll("label")].find((label) => label.textContent === "Soundtrack");
+      label.closest(".MuiFormControl-root").querySelector("[role=combobox]")
+        .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    });
+    await until((option) => {
+      const item = [...document.querySelectorAll("[role=option]")].find((item) => item.textContent === option);
+      if (!item) return false;
+      item.click();
+      return true;
+    }, option);
+  };
   const upload = (name, bytes, mime, label = "Upload 3D model or product image") => run((name, bytes, mime, label) => {
     const picker = document.querySelector(`input[type=file][aria-label="${label}"]`);
     const files = new DataTransfer();
@@ -185,6 +217,37 @@ try {
   await button("Chrono Dial");
   await waitHeading("Chrono Dial");
   await changed(sampleFrame);
+  const chronoFrame = await frame();
+  await button("Coca-Cola");
+  await waitHeading("Coca-Cola");
+  await changed(chronoFrame);
+  await capture("turntable-coca-cola");
+  const texture = await run(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ce875b";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = "#4d3423";
+    ctx.fillRect(49, 20, 32, 88);
+    return canvas.toDataURL();
+  });
+  const canFrame = await frame();
+  await upload("textured.glb", glb(texture), "model/gltf-binary");
+  await waitHeading("textured.glb");
+  await changed(canFrame);
+  const originalShadow = await run(shadowRatio);
+  assert.ok(originalShadow > .1 && originalShadow < .85, `Expected visible baked shadow; ratio was ${originalShadow}`);
+  await capture("turntable-original-shadow");
+  await button("AI enhance textures");
+  await until(() => document.querySelector("[role=status]")?.textContent.includes("Local shadow reduction applied"));
+  assert.ok(await run(shadowRatio) > originalShadow + .03, "Expected the dark texture region to lighten relative to its surroundings");
+  await capture("turntable-shadow-reduction");
+  await button("Restore original textures");
+  await until(() => document.querySelector("button") && ![...document.querySelectorAll("button")].some((item) => item.textContent === "Restore original textures"));
+  await delay(200);
+  assert.ok(Math.abs(await run(shadowRatio) - originalShadow) < .035, "Expected the original texture contrast to return");
+  console.log("✓ Coca-Cola rendered; baked texture shadow reduction changed the model preview and restored the original");
   const stl = "solid triangle\nfacet normal 0 0 1\nouter loop\nvertex -1 -1 0\nvertex 1 -1 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid triangle";
   for (const [name, content, mime] of [
     ["triangle.glb", glb(), "model/gltf-binary"],
@@ -290,6 +353,22 @@ try {
   await button("9:16");
   await until(() => document.querySelector("canvas").height > document.querySelector("canvas").width);
   await run(() => document.querySelector("input[type=checkbox]").click());
+  await soundtrack("Soft Focus · mellow synth");
+  const presetUrl = await until(() => document.querySelector("audio")?.src);
+  await soundtrack("Upload your own");
+  await run(async (presetUrl) => {
+    const content = await (await fetch(presetUrl)).blob();
+    const files = new DataTransfer();
+    files.items.add(new File([content], "custom-track.mp3", { type: "audio/mpeg" }));
+    const picker = document.querySelector('input[aria-label="Upload soundtrack"]');
+    picker.files = files.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  }, presetUrl);
+  await until(() => document.querySelector("audio")?.src.startsWith("blob:"));
+  await soundtrack("Soft Focus · mellow synth");
+  await until((source) => document.querySelector("audio")?.src === source, presetUrl);
+  await run(() => document.querySelector('audio').scrollIntoView({ block: "center" }));
+  await capture("turntable-soundtrack");
   await button("Record & Export Video");
   await until(() => [...document.querySelectorAll("[role=alert]")].some((alert) => alert.textContent.includes("Video saved and attached")));
   await until(() => document.querySelector("video")?.videoWidth === 720);
@@ -319,9 +398,26 @@ try {
   await cdp("Page.navigate", { url: asset.shareUrl });
   await waitHeading("scan.USDZ");
   await until(() => document.querySelector("video")?.videoWidth === 720);
+  assert.equal(await run(async () => {
+    const video = document.querySelector("video");
+    const audio = new AudioContext();
+    try {
+      const meter = audio.createAnalyser(), mute = audio.createGain();
+      mute.gain.value = 0;
+      audio.createMediaElementSource(video).connect(meter).connect(mute).connect(audio.destination);
+      await Promise.all([audio.resume(), video.play()]);
+      const wave = new Float32Array(meter.fftSize);
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        meter.getFloatTimeDomainData(wave);
+        if (wave.some((sample) => Math.abs(sample) > .005)) return true;
+      }
+      return false;
+    } finally { video.pause(); await audio.close(); }
+  }), true, "Expected audible music in the shared video");
   assert.equal((await api(`/api/studio/assets/${asset.id}`, "DELETE")).status, 200);
   assert.equal((await fetch(media)).status, 404);
-  console.log("✓ Lighting preset, intensity slider, portrait framing, video capture, credit debit, campaign attachment, and revocable share worked");
+  console.log("✓ Lighting preset, intensity slider, portrait framing, music upload preview, audible soundtrack in shared video, credit debit, campaign attachment, and revocable share worked");
   await cdp("Page.navigate", { url: `${base}/studio?campaign=unknown-campaign` });
   await waitHeading("3D Product Turntable Studio");
   await until(() => {

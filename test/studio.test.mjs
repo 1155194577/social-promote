@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { aspectRatios, assetKinds, lightingNames } from "../shared/studio.ts";
 import { kelvinToRgb, lighting, lightNames, samples } from "../app/studio-presets.ts";
+import { studio } from "../worker/studio.ts";
 
 test("temperature ranges from warm amber to cool blue", () => {
   assert.deepEqual(kelvinToRgb(1000), [255, 68, 0]);
@@ -15,7 +16,7 @@ test("temperature ranges from warm amber to cool blue", () => {
   assert.equal(cool[2], 255);
 });
 
-test("the studio provides five animated rigs, three samples and three exact export ratios", () => {
+test("the studio provides five animated rigs, four samples and three exact export ratios", () => {
   assert.deepEqual(Object.keys(lighting), Object.keys(lightingNames));
   assert.equal(Object.keys(lighting).length, 5);
   for (const { rig, motion } of Object.values(lighting)) {
@@ -26,12 +27,50 @@ test("the studio provides five animated rigs, three samples and three exact expo
       assert.ok(light.intensity > 0 && light.kelvin >= 2000 && light.kelvin <= 12000);
     }
   }
-  assert.deepEqual(Object.keys(samples), ["aeropod", "chrono-dial", "prism-lens"]);
+  assert.deepEqual(Object.keys(samples), ["aeropod", "chrono-dial", "prism-lens", "coca-cola"]);
+  assert.equal(samples["coca-cola"], "Coca-Cola");
   assert.deepEqual(Object.keys(aspectRatios), ["9:16", "16:9", "1:1"]);
   for (const [ratio, [width, height]] of Object.entries(aspectRatios)) {
     const [x, y] = ratio.split(":").map(Number);
     assert.equal(width * y, height * x);
   }
+});
+
+test("studio delight validates the preview, bounds AI guidance and charges only for a usable assessment", async () => {
+  let calls = 0, charges = 0, answer = "2";
+  const env = {
+    SITE_URL: "https://studio.example",
+    DB: { prepare: (sql) => ({ bind: () => ({
+      all: async () => ({ results: [] }),
+      run: async () => { assert.match(sql, /INSERT INTO usage/); charges++; },
+    }) }) },
+    AI: { run: async (model, input) => {
+      calls++;
+      assert.equal(model, "@cf/moondream/moondream3.1-9B-A2B");
+      assert.equal(input.task, "query");
+      assert.equal(input.image, "data:image/jpeg;base64,/9j/4A==");
+      return { answer };
+    } },
+  };
+  // Isolate the studio handler from session authentication.
+  const { Hono } = await import("hono");
+  const { HttpError } = await import("../worker/core.ts");
+  const app = new Hono();
+  app.use("*", async (c, next) => { c.set("user", { id: "u", plan: "beta", credits: 10 }); await next(); });
+  app.onError((error, c) => {
+    if (!(error instanceof HttpError)) throw error;
+    return c.json({ error: error.message }, error.status);
+  });
+  app.route("/", studio);
+  const request = (image) => app.request("/delight", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }),
+  }, env);
+  assert.equal((await request("https://example.com/photo.jpg")).status, 400);
+  assert.deepEqual(await (await request("data:image/jpeg;base64,/9j/4A==")).json(), { strength: .7, ai: true });
+  answer = "9";
+  assert.deepEqual(await (await request("data:image/jpeg;base64,/9j/4A==")).json(), { strength: .55, ai: false });
+  assert.equal(calls, 2);
+  assert.equal(charges, 1);
 });
 
 test("studio migration preserves ownership, rejects invalid values and cleans up video parts", () => {
