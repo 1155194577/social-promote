@@ -7,7 +7,7 @@ import AddOutlined from "@mui/icons-material/AddOutlined";
 import PlayArrowOutlined from "@mui/icons-material/PlayArrowOutlined";
 import {
   addNode, comfyExamples, fluxSchnellExample, isLink, layoutGraph, linkInput, nodeSpecs, parseWorkflow, removeNode,
-  setInput, unlinkInput, type Graph, type Link, type Position,
+  setInput, unlinkInput, workflowOutputKind, type Graph, type Link, type Position,
 } from "../shared/comfy-graph";
 import { api, message } from "./api";
 import { ComfyCanvas } from "./comfy-canvas";
@@ -212,6 +212,8 @@ export function ComfyUI({ account }: { account: string }) {
   }
   function load(updated: Graph) {
     edit(updated);
+    const output = workflowOutputKind(updated);
+    if (output) setKind(output);
     setPositions(layoutGraph(updated));
     setSelection(Object.keys(updated)[0] ?? "");
     setPending(null);
@@ -235,7 +237,7 @@ export function ComfyUI({ account }: { account: string }) {
     try {
       const workflow = parseWorkflow(source);
       setError("");
-      void run.submit("/jobs", { kind, workflow });
+      void run.submit("/jobs", { kind: workflowOutputKind(workflow) ?? kind, workflow });
     } catch (failure) { setError(message(failure)); }
   }
   const selected = Object.hasOwn(graph, selection) ? graph[selection] : null;

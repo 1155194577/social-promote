@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { addNode, fluxSchnellExample, layoutGraph, linkInput, parseWorkflow, removeNode } from "../shared/comfy-graph.ts";
+import { addNode, comfyExamples, fluxSchnellExample, layoutGraph, linkInput, parseWorkflow, removeNode, workflowOutputKind } from "../shared/comfy-graph.ts";
 import { hash } from "../worker/core.ts";
 import { app } from "../worker/index.ts";
 
@@ -14,6 +14,12 @@ const serviceToken = "test-only-upstream-token";
 const alice = "a".repeat(43);
 const bob = "b".repeat(43);
 const position = "fc-ABCD.1999999999." + "0".repeat(64);
+
+test("workflow output type is inferred from an imported save node", () => {
+  assert.equal(workflowOutputKind(comfyExamples.video), "video");
+  assert.equal(workflowOutputKind(comfyExamples.image), "image");
+  assert.equal(workflowOutputKind({ ...comfyExamples.video, image: comfyExamples.image["7"] }), null);
+});
 
 test("the graph round-trips ComfyUI API JSON and edits its topology", () => {
   const original = parseWorkflow(JSON.stringify(fluxSchnellExample));

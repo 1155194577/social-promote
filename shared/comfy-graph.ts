@@ -4,6 +4,13 @@ export type Node = { class_type: string; inputs: Record<string, Input>; _meta?: 
 export type Graph = Record<string, Node>;
 export type Position = { x: number; y: number };
 
+export function workflowOutputKind(graph: Graph) {
+  const classes = new Set(Object.values(graph).map(node => node.class_type));
+  const kinds = ([classes.has("SaveImage") ? "image" : null, classes.has("SaveVideo") ? "video" : null] as const)
+    .filter(kind => kind !== null);
+  return kinds.length === 1 ? kinds[0] : null;
+}
+
 type NodeSpec = { inputs: Node["inputs"]; outputs?: string[] };
 export const nodeSpecs: Record<string, NodeSpec> = {
   CheckpointLoaderSimple: { inputs: { ckpt_name: "v1-5-pruned-emaonly.safetensors" }, outputs: ["MODEL", "CLIP", "VAE"] },
