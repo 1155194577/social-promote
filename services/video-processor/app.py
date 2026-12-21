@@ -490,46 +490,40 @@ def read_timeline(value, duration):
 
 
 async def render_timeline(source, probe, segments, subtitles):
+    source_args = []
     filters = []
     fps = min(120, probe["fps"] or 30)
-    audio_source = "audio"
-    if probe["hasAudio"]:
-        offset = probe["audioOffset"]
-        timing = f"adelay={round(offset * 1000)}:all=1" if offset >= 0 else f"atrim=start={-offset:.9f},asetpts=PTS-STARTPTS"
-        filters.append(f"[0:a:0]asetpts=PTS-STARTPTS,{timing},apad[audio]")
-    else:
-        filters.append("anullsrc=sample_rate=48000:channel_layout=stereo[audio]")
     inputs = []
     for i, (start, end, speed, volume) in enumerate(segments):
-        duration = (end - start) / speed
-        if len(segments) == 1:
-            video, audio = "0:V:0", audio_source
-        else:
-            video, audio = f"sourcev{i}", f"sourcea{i}"
-        filters.append(f"[{video}]setpts=PTS-STARTPTS,trim=start={start:.9f}:end={end:.9f},"
-                       f"settb=AVTB,setpts=(PTS-STARTPTS)/{speed:.9f},fps={fps}:eof_action=pass,"
-                       f"tpad=stop_mode=clone:stop_duration={duration:.9f},trim=duration={duration:.9f},"
+        # Even seeking to zero can skip packets before the first video keyframe.
+        if start > 0:
+            source_args.extend(("-ss", f"{start:.9f}"))
+        source_args.extend(("-threads", "2", *media_input, "-i", source))
+        source_duration = end - start
+        frames = max(1, math.ceil(source_duration / speed * fps - 1e-9))
+        duration = frames / fps
+        filters.append(f"[{i}:V:0]settb=AVTB,setpts=PTS/{speed:.9f},fps={fps}:start_time=0:eof_action=pass,"
+                       f"tpad=stop_mode=clone:stop={frames},trim=end_frame={frames},"
                        f"pad=ceil(iw/2)*2:ceil(ih/2)*2[v{i}]")
-        filters.append(f"[{audio}]atrim=start={start:.9f}:end={end:.9f},asetpts=PTS-STARTPTS,"
-                       f"atempo={speed:.9f},volume={volume:.9f},apad,atrim=duration={duration:.9f}[a{i}]")
+        if probe["hasAudio"]:
+            filters.append(f"[{i}:a:0]aresample=async=1:first_pts=0,atrim=duration={source_duration:.9f},"
+                           f"atempo={speed:.9f},volume={volume:.9f},apad,atrim=duration={duration:.9f}[a{i}]")
+        else:
+            filters.append(f"anullsrc=sample_rate=48000:channel_layout=stereo:d={duration:.9f}[a{i}]")
         inputs.append(f"[v{i}][a{i}]")
-    if len(segments) > 1:
-        filters.insert(1, f"[0:V:0]split={len(segments)}" + "".join(f"[sourcev{i}]" for i in range(len(segments))))
-        filters.insert(2, f"[{audio_source}]asplit={len(segments)}" + "".join(f"[sourcea{i}]" for i in range(len(segments))))
-    filters.append(f"{''.join(inputs)}concat=n={len(segments)}:v=1:a=1[joined][outa]")
-    video_filter = f"[joined]fps={fps}:eof_action=pass"
+    video = "joined" if subtitles else "video"
+    filters.append(f"{''.join(inputs)}concat=n={len(segments)}:v=1:a=1[{video}][outa]")
     if subtitles:
         source.with_name("timeline.srt").write_text("\n".join(subtitles), encoding="utf-8")
-        video_filter += ",subtitles=filename=timeline.srt"
-    filters.append(video_filter + "[video]")
+        filters.append("[joined]subtitles=filename=timeline.srt[video]")
     if not probe["hasAudio"]:
         filters.append("[outa]anullsink")
     output = source.with_name("timeline.mp4")
     audio_map = ("-map", "[outa]") if probe["hasAudio"] else ()
-    output_duration = sum((end - start) / speed for start, end, speed, _ in segments)
     try:
-        await ffmpeg(source, "-filter_complex_threads", "1", "-filter_complex", ";".join(filters),
-                     "-map", "[video]", *audio_map, "-t", f"{output_duration:.9f}", *video_encode, output)
+        await run_tool("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                       *source_args, "-filter_complex_threads", "1", "-filter_complex", ";".join(filters),
+                       "-map", "[video]", *audio_map, "-r", str(fps), *video_encode, output, cwd=source.parent)
     except MediaCommandFailed as exc:
         raise HTTPException(422, "The timeline could not be rendered.") from exc
     result = await probe_media(output)
@@ -545,7 +539,7 @@ async def timeline(request: Request):
     try:
         async with received_media(request, directory.name, ("timeline",), max_part_size=320 * 1024) as (source, fields):
             async with job():
-                probe = await probe_media(source, audio_timing=True)
+                probe = await probe_media(source)
                 if not probe["hasVideo"] or not probe["duration"]:
                     raise HTTPException(422, "A video with a known duration is required.")
                 segments, subtitles = read_timeline(fields.get("timeline"), probe["duration"])

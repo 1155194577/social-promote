@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -254,10 +255,20 @@ class VideoProcessorTest(unittest.TestCase):
         self.assertEqual(self.upload("scenes", media=b"invalid").status_code, 422)
 
     def test_timeline_renders_reordered_clips_with_speed_volume_and_captions(self):
+        source = Path(self.directory.name) / "reorder-source.mp4"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-i", str(self.path),
+            "-vf", "drawbox=color=gray:t=fill:enable='gte(t,2)'", "-c:v", "libx264", "-c:a", "copy", str(source),
+        ], check=True)
         timeline = {"clips": [{"start": 2, "end": 3, "speed": 0.5}, {"start": 0, "end": 2, "speed": 2, "volume": 0}],
                     "captions": [{"text": "A caption", "start": 0, "end": 1, "kind": "add_text"}]}
-        response = self.upload("timeline", {"timeline": json.dumps(timeline)})
+        with patch.object(app, "run_tool", new=AsyncMock(wraps=app.run_tool)) as media_tool:
+            response = self.upload("timeline", {"timeline": json.dumps(timeline)}, media=source.read_bytes())
         self.assertEqual(response.status_code, 200, response.text[:200])
+        command = next(call.args for call in media_tool.await_args_list if call.args[0] == "ffmpeg")
+        self.assertEqual(command[command.index("-ss") + 1], "2.000000000")
+        self.assertLess(command.index("-ss"), command.index("-i"))
+        self.assertEqual(command.count("-i"), 2)
         self.assertEqual(response.headers["Content-Type"], "video/mp4")
         self.assertIn("attachment", response.headers["Content-Disposition"])
         metadata = json.loads(response.headers["X-Video-Probe"])
@@ -271,6 +282,53 @@ class VideoProcessorTest(unittest.TestCase):
             "-f", "rawvideo", "-",
         ])
         self.assertGreater(max(frame), 200)
+        self.assertGreater(frame[0], 100)
+        last = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-ss", "2.5", "-i", str(output), "-frames:v", "1", "-pix_fmt", "gray",
+            "-f", "rawvideo", "-",
+        ])
+        self.assertLess(last[0], 60)
+
+    def test_timeline_preserves_audio_before_the_first_video_frame(self):
+        source = Path(self.directory.name) / "opening-audio.mp4"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-itsoffset", "1", "-f", "lavfi", "-i", "color=black:s=320x180:r=12:d=1",
+            "-f", "lavfi", "-i", r"aevalsrc=if(lt(t\,0.35)\,0.4*sin(2*PI*440*t)\,0):s=48000:d=2",
+            "-vsync", "0", "-c:v", "libx264", "-c:a", "aac", str(source),
+        ], check=True)
+        video_start = subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time",
+            "-of", "csv=p=0", str(source),
+        ])
+        self.assertAlmostEqual(float(video_start), 1, delta=0.05)
+        timeline = {"clips": [{"start": 0, "end": 2}]}
+        response = self.upload("timeline", {"timeline": json.dumps(timeline)}, media=source.read_bytes())
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        output = Path(self.directory.name) / "opening-audio-export.mp4"
+        output.write_bytes(response.content)
+        audio = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(output), "-t", "0.2", "-vn", "-f", "s16le", "-",
+        ])
+        self.assertGreater(max(map(abs, array("h", audio))), 1000)
+        self.assertAlmostEqual(json.loads(response.headers["X-Video-Probe"])["duration"], 2, delta=0.05)
+
+    def test_timeline_keeps_the_last_frame_of_fractional_clips(self):
+        source = Path(self.directory.name) / "fractional-clips.mp4"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=12:d=1",
+            "-vf", "drawbox=color=white:t=fill:enable='gte(t,0.5)'", "-c:v", "libx264", str(source),
+        ], check=True)
+        timeline = {"clips": [{"start": 0, "end": 0.17}, {"start": 0.5, "end": 0.67}]}
+        response = self.upload("timeline", {"timeline": json.dumps(timeline)}, media=source.read_bytes())
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        output = Path(self.directory.name) / "fractional-export.mp4"
+        output.write_bytes(response.content)
+        frames = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(output), "-pix_fmt", "gray", "-f", "rawvideo", "-",
+        ])
+        frame_size = 320 * 180
+        self.assertEqual(len(frames), 6 * frame_size)
+        self.assertEqual([frames[i * frame_size] for i in range(6)], [0, 0, 0, 255, 255, 255])
 
     def test_timeline_without_captions_or_audio(self):
         source = Path(self.directory.name) / "silent-source.mp4"
