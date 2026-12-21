@@ -103,6 +103,16 @@ test("Markdown emits only safe markup and public rendering includes escaped SEO 
   assert.match(renderSitePage(starterContent("launch"), origin), /twitter:card" content="summary"/);
 });
 
+test("Markdown links and images accept balanced parentheses in URLs", () => {
+  const wiki = "https://en.wikipedia.org/wiki/Foo_(bar)";
+  const image = "https://images.example/Diagram_(v2_(detail)).png";
+  assert.equal(renderSiteMarkdown(`Read [Foo](${wiki}) and see ![Diagram](${image}).`),
+    `<p>Read <a href="${wiki}" rel="noopener noreferrer ugc">Foo</a> and see <img loading="lazy" src="${image}" alt="Diagram">.</p>`);
+  assert.equal(renderSiteMarkdown(`[Incomplete](${wiki} [Next](${wiki})`),
+    `<p>[Incomplete](${wiki} <a href="${wiki}" rel="noopener noreferrer ugc">Next</a></p>`);
+  assert.equal(renderSiteMarkdown("[Unsafe](data:text/plain,(example))"), "<p>[Unsafe](data:text/plain,(example))</p>");
+});
+
 test("Worker authenticates CRUD, isolates owners, validates URLs, and only serves published content", async (t) => {
   const { request, sqlite } = await setup(t);
   assert.equal((await request(route, "GET", undefined, null)).status, 401);

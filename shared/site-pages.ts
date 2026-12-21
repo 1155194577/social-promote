@@ -102,16 +102,42 @@ export function safeSiteUrl(value: string) {
   } catch { return ""; }
 }
 
+function closingParentheses(line: string) {
+  const matches = new Map<number, number>();
+  const stack: number[] = [];
+  for (const { 0: character, index } of line.matchAll(/[()\s]/g)) {
+    if (character === "(") stack.push(index);
+    else if (character === ")") {
+      const opening = stack.pop();
+      if (opening !== undefined) matches.set(opening, index);
+    } else stack.length = 0;
+  }
+  return matches;
+}
+
 function inline(line: string): string {
+  const tokens = /(!?)\[([^\[\]\n]*)\]\(|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+  let parentheses: Map<number, number> | undefined;
   let cursor = 0;
   let html = "";
-  for (const match of line.matchAll(/(!?)\[([^\[\]\n]*)\]\(([^()\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g)) {
+  for (let match = tokens.exec(line); match; match = tokens.exec(line)) {
+    const [, image, label, code, strong, emphasis] = match;
+    let destination: string | undefined;
+    if (label !== undefined) {
+      parentheses ??= closingParentheses(line);
+      const end = parentheses.get(tokens.lastIndex - 1);
+      if (end === undefined || end === tokens.lastIndex) {
+        tokens.lastIndex = match.index + 1;
+        continue;
+      }
+      destination = line.slice(tokens.lastIndex, end);
+      tokens.lastIndex = end + 1;
+    }
     html += escapeHtml(line.slice(cursor, match.index));
-    cursor = match.index + match[0].length;
-    const [, image, label, destination, code, strong, emphasis] = match;
+    cursor = tokens.lastIndex;
     if (destination) {
       const url = safeSiteUrl(destination);
-      html += !url ? escapeHtml(match[0]) : image
+      html += !url ? escapeHtml(line.slice(match.index, cursor)) : image
         ? `<img loading="lazy" src="${escapeHtml(url)}" alt="${escapeHtml(label)}">`
         : `<a href="${escapeHtml(url)}" rel="noopener noreferrer ugc">${escapeHtml(label)}</a>`;
     } else if (code) html += `<code>${escapeHtml(code)}</code>`;
