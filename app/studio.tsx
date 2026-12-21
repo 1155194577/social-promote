@@ -182,10 +182,10 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
     });
   }
   useEffect(() => {
-    if (generation?.status !== "ready" || stagedGeneration.current === generation.url || busy || loading || webglError) return;
+    if (generation?.status !== "ready" || stagedGeneration.current === generation.url || busy || loading || enhancing || webglError) return;
     stagedGeneration.current = generation.url;
     void openGenerated(generation);
-  }, [generation, busy, loading, webglError]);
+  }, [generation, busy, loading, enhancing, webglError]);
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault(); setDragging(false);
     void upload(Array.from(event.dataTransfer.files));
