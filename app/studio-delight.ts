@@ -32,14 +32,21 @@ export function textureShadowLift(pixels: Uint8ClampedArray) {
     ? Math.min(.7, Math.max(0, (reference[i] - value - 6) / Math.max(26, value))) : 0), 2, "blur", false);
 }
 
-export function liftTextureShadows(canvas: HTMLCanvasElement, strength: number) {
+export function liftTextureShadows(source: HTMLImageElement | HTMLCanvasElement | ImageBitmap, strength: number) {
   const low = document.createElement("canvas");
   low.width = low.height = grid;
   const lowCtx = low.getContext("2d", { willReadFrequently: true })!;
-  lowCtx.drawImage(canvas, 0, 0, grid, grid);
+  lowCtx.drawImage(source, 0, 0, grid, grid);
   const lift = textureShadowLift(lowCtx.getImageData(0, 0, grid, grid).data);
+  if (!lift.some((value) => value > 0)) return;
+  const canvas = document.createElement("canvas");
+  const { width, height } = source;
+  const scale = Math.min(1, 2048 / Math.max(width, height));
+  canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let changed = false;
   for (let y = 0; y < canvas.height; y++) {
     const py = y / Math.max(1, canvas.height - 1) * (grid - 1), iy = Math.floor(py);
     const a = iy * grid, b = Math.min(iy + 1, grid - 1) * grid;
@@ -51,8 +58,16 @@ export function liftTextureShadows(canvas: HTMLCanvasElement, strength: number) 
       const i = (y * canvas.width + x) * 4;
       const peak = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
       const cappedGain = peak ? Math.min(gain, 255 / peak) : gain;
-      for (let channel = 0; channel < 3; channel++) image.data[i + channel] *= cappedGain;
+      if (cappedGain <= 1 || !image.data[i + 3]) continue;
+      for (let channel = 0; channel < 3; channel++) {
+        const original = image.data[i + channel];
+        image.data[i + channel] = original * cappedGain;
+        changed ||= image.data[i + channel] !== original;
+      }
     }
   }
-  ctx.putImageData(image, 0, 0);
+  if (changed) {
+    ctx.putImageData(image, 0, 0);
+    return canvas;
+  }
 }

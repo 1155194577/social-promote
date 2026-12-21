@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { aspectRatios, assetKinds, lightingNames } from "../shared/studio.ts";
 import { kelvinToRgb, lighting, lightNames, samples } from "../app/studio-presets.ts";
-import { textureShadowLift } from "../app/studio-delight.ts";
+import { liftTextureShadows, textureShadowLift } from "../app/studio-delight.ts";
 import { studio } from "../worker/studio.ts";
 
 test("temperature ranges from warm amber to cool blue", () => {
@@ -46,6 +46,22 @@ test("shadow smoothing includes zero-lift neighbors rather than pulling lift int
   const lift = textureShadowLift(pixels);
   assert.ok(lift[32 * 64 + 26] > .5, "The shadow interior should receive visible lift");
   assert.ok(lift[32 * 64 + 36] < .025, "Nearby lit pixels should stay nearly unchanged");
+});
+
+test("a large texture without shadow lift does not allocate a resized replacement", (t) => {
+  const source = { width: 4096, height: 4096 };
+  const drawImage = t.mock.fn();
+  const createElement = t.mock.fn(() => ({
+    getContext: () => ({
+      drawImage,
+      getImageData: () => ({ data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }),
+    }),
+  }));
+  Object.defineProperty(globalThis, "document", { value: { createElement }, configurable: true });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  assert.equal(liftTextureShadows(source, .75), undefined);
+  assert.equal(createElement.mock.callCount(), 1);
+  assert.deepEqual(drawImage.mock.calls[0].arguments, [source, 0, 0, 64, 64]);
 });
 
 test("studio delight validates the preview and meters AI before each assessment", async () => {

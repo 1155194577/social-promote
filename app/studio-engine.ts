@@ -458,17 +458,13 @@ export class StudioEngine {
     });
     const { strength, ai, charged } = await assess(preview.toDataURL("image/jpeg", .76));
     if (this.disposed || this.model !== model || !strength) return { applied: false, ai, charged };
-    const enhancedMaps = maps.map(([original, { image, materials }]) => {
-      const canvas = document.createElement("canvas");
-      const { width, height } = image;
-      const scale = Math.min(1, 2048 / Math.max(width, height));
-      canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
-      canvas.getContext("2d", { willReadFrequently: true })!.drawImage(image, 0, 0, canvas.width, canvas.height);
-      liftTextureShadows(canvas, strength);
+    const enhancedMaps = maps.flatMap(([original, { image, materials }]) => {
+      const canvas = liftTextureShadows(image, strength);
+      if (!canvas) return [];
       const enhanced = original.clone();
       enhanced.source = new THREE.Source(canvas);
       enhanced.needsUpdate = true;
-      return { original, enhanced, materials };
+      return [{ original, enhanced, materials }];
     });
     for (const { original, enhanced, materials } of enhancedMaps) {
       for (const material of materials) {
@@ -477,7 +473,7 @@ export class StudioEngine {
         material.needsUpdate = true;
       }
     }
-    return { applied: true, ai, charged };
+    return { applied: enhancedMaps.length > 0, ai, charged };
   }
 
   restoreTextures() {

@@ -198,7 +198,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
       const { applied, ai, charged } = await studio.reduceTextureShadows((image) => api("/studio/delight", "POST", { image }));
       if (!active.current || engine.current !== studio) return;
       setEnhanced(applied);
-      setEnhanceNote(!applied ? "AI did not find obvious baked-in shadows."
+      setEnhanceNote(!applied ? "No texture shadow correction was applied."
         : ai ? "AI-guided shadow reduction applied."
           : charged ? "Local shadow reduction applied; AI returned no usable assessment." : "Local shadow reduction applied; AI was unavailable.");
       if (charged) await refresh();
