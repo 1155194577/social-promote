@@ -53,7 +53,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const [preview, setPreview] = useState<{ url: string; extension: string }>();
   const [openLight, setOpenLight] = useState<LightName>("Key");
   const [deleting, setDeleting] = useState("");
-  const { generation, generate } = useStudioImageTo3d();
+  const { generation, generate } = useStudioImageTo3d(user.id);
 
   useEffect(() => {
     active.current = true;

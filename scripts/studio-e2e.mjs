@@ -134,7 +134,8 @@ try {
   assert.deepEqual((await api("/api/studio/assets", "GET")).data, { assets: [] });
   const campaign = await api("/api/campaigns", "POST", { title: "Studio Fixture", url: "https://example.com", description: "A browser test fixture for the 3D product studio." });
   assert.equal(campaign.status, 201);
-  await cdp("Page.navigate", { url: `${base}/studio?campaign=${campaign.data.campaign.id}` });
+  const studioUrl = `${base}/studio?campaign=${campaign.data.campaign.id}`;
+  await cdp("Page.navigate", { url: studioUrl });
   await waitHeading("3D Product Turntable Studio");
   await waitHeading("Aeropod");
   await until(() => document.querySelector("canvas")?.getContext("webgl2")?.getParameter(7938));
@@ -211,7 +212,8 @@ try {
   const job = "fc-MOCK.1999999999." + "0".repeat(64);
   const generationRequests = [];
   const imagePosted = Promise.withResolvers();
-  let statusChecks = 0;
+  const completion = Promise.withResolvers();
+  let returningToStudio = false;
   const intercept = async ({ data }) => {
     const event = JSON.parse(data);
     if (event.method !== "Fetch.requestPaused") return;
@@ -229,31 +231,44 @@ try {
     } else if (path.endsWith("/outputs/0")) {
       await reply(glb(), "model/gltf-binary");
     } else {
-      statusChecks++;
-      await reply(statusChecks === 1 ? { status: "running" } : {
-        status: "completed", outputs: [{ type: "model/gltf-binary" }],
-      });
+      if (returningToStudio) {
+        completion.resolve(() => reply({ status: "completed", outputs: [{ type: "model/gltf-binary" }] }));
+      } else {
+        await reply({ status: "running" });
+      }
     }
   };
   let mockError;
   const onMock = (event) => { void intercept(event).catch((error) => { mockError = error; imagePosted.resolve(() => { throw error; }); }); };
   socket.addEventListener("message", onMock);
   await cdp("Fetch.enable", { patterns: [{ urlPattern: base + "/api/comfyui-studio/jobs/*" }] });
-  const beforeGenerated = await frame();
   await button("Generate 3D from image");
   await upload("product.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+pN2kAAAAASUVORK5CYII=", "base64"), "image/png", "Image for 3D generation");
   await until(() => /product\.png\s*Processing/.test(document.querySelector("[aria-label='Generated 3D models']")?.textContent));
   assert.ifError(mockError);
   await (await imagePosted.promise)();
+  const pendingKey = `social-promote:studio-image-to-3d:${signup.data.user.id}`;
+  await until((key) => localStorage.getItem(key), pendingKey);
+  await cdp("Page.navigate", { url: base });
+  await until(() => location.pathname === "/" && !document.querySelector("[aria-label='Generated 3D models']"));
+  returningToStudio = true;
+  await cdp("Page.navigate", { url: studioUrl });
+  await waitHeading("Aeropod");
+  await until(() => /product\.png\s*Processing/.test(document.querySelector("[aria-label='Generated 3D models']")?.textContent));
+  await run(() => document.querySelector("input[type=checkbox]").click());
+  const beforeGenerated = await frame();
+  await (await completion.promise)();
   await waitHeading("product.glb");
   await changed(beforeGenerated);
   await until(() => document.querySelector("[aria-label='Generated 3D models']")?.textContent.includes("Model ready"));
   assert.ifError(mockError);
-  assert.deepEqual(generationRequests, ["/api/comfyui-studio/jobs/image-to-3d", `/api/comfyui-studio/jobs/${job}`,
-    `/api/comfyui-studio/jobs/${job}`, `/api/comfyui-studio/jobs/${job}/outputs/0`]);
+  assert.equal(generationRequests.filter((path) => path.endsWith("/image-to-3d")).length, 1);
+  assert.deepEqual(generationRequests.slice(-2), [`/api/comfyui-studio/jobs/${job}`, `/api/comfyui-studio/jobs/${job}/outputs/0`]);
+  assert.equal(await run((key) => localStorage.getItem(key), pendingKey), null);
   await cdp("Fetch.disable");
   socket.removeEventListener("message", onMock);
   console.log("✓ Mocked image generation showed a pending row, polled the job and staged the resulting GLB");
+  console.log("✓ Returning to Studio resumed the pending image job without resubmitting and cleared it on completion");
   await upload("scan.USDZ", usdz(), "model/vnd.usdz+zip");
   await waitHeading("scan.USDZ");
   await button("Cyberpunk Neon");

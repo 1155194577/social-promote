@@ -14,8 +14,19 @@ async function result<T>(url: string, init: RequestInit): Promise<T> {
   return data;
 }
 
-export function useStudioImageTo3d() {
-  const [generation, setGeneration] = useState<Generation>();
+function readPending(key: string): { name: string; job: string } | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (typeof value?.name === "string" && typeof value?.job === "string" && value.job) return value;
+  } catch {}
+}
+
+export function useStudioImageTo3d(accountId: string) {
+  const key = `social-promote:studio-image-to-3d:${accountId}`;
+  const [generation, setGeneration] = useState<Generation | undefined>(() => {
+    const pending = readPending(key);
+    if (pending) return { name: pending.name, job: pending.job, status: "processing" };
+  });
   const submission = useRef<AbortController>(null);
 
   useEffect(() => () => submission.current?.abort(), []);
@@ -25,6 +36,12 @@ export function useStudioImageTo3d() {
     const controller = new AbortController();
     const url = `/api${comfyStudioJobsPath}/${encodeURIComponent(job)}`;
     let timer: ReturnType<typeof setTimeout>;
+    function complete(next: Generation) {
+      try {
+        if (readPending(key)?.job === job) localStorage.removeItem(key);
+      } catch {}
+      setGeneration(next);
+    }
     async function poll() {
       try {
         const state = await result<{ status: string; error?: string; outputs?: { type: string }[] }>(url, { signal: controller.signal });
@@ -32,17 +49,17 @@ export function useStudioImageTo3d() {
         if (state.status === "running") {
           timer = setTimeout(poll, 3000);
         } else if (state.status === "completed" && state.outputs?.[0]?.type === "model/gltf-binary") {
-          setGeneration({ name, status: "ready", url: url + "/outputs/0" });
+          complete({ name, status: "ready", url: url + "/outputs/0" });
         } else {
           throw new Error(state.error || "Generation did not return a 3D model.");
         }
       } catch (error) {
-        if (!controller.signal.aborted) setGeneration({ name, status: "failed", error: message(error) });
+        if (!controller.signal.aborted) complete({ name, status: "failed", error: message(error) });
       }
     }
     void poll();
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [generation]);
+  }, [generation, key]);
 
   async function generate(file: File) {
     if (generation?.status === "processing") return;
@@ -59,7 +76,10 @@ export function useStudioImageTo3d() {
         method: "POST", headers: { "Content-Type": file.type }, body: file, signal: controller.signal,
       });
       if (!job || typeof job !== "string") throw new Error("Generation did not return a job ID.");
-      if (!controller.signal.aborted) setGeneration({ name, status: "processing", job });
+      if (!controller.signal.aborted) {
+        try { localStorage.setItem(key, JSON.stringify({ name, job })); } catch {}
+        setGeneration({ name, status: "processing", job });
+      }
     } catch (error) {
       if (!controller.signal.aborted) setGeneration({ name, status: "failed", error: message(error) });
     }
