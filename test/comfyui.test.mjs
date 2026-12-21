@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { addNode, comfyExamples, fluxSchnellExample, layoutGraph, linkInput, parseWorkflow, removeNode, workflowOutputKind } from "../shared/comfy-graph.ts";
+import { addNode, comfyExamples, fluxSchnellExample, layoutGraph, linkInput, parseWorkflow, removeNode, unlinkInput, workflowOutputKind } from "../shared/comfy-graph.ts";
 import { hash } from "../worker/core.ts";
 import { app } from "../worker/index.ts";
 
@@ -33,6 +33,12 @@ test("the graph round-trips ComfyUI API JSON and edits its topology", () => {
   assert.equal(deleted[next.id].inputs.images, "");
   assert.equal(deleted["7"].inputs.images, "");
   assert.throws(() => parseWorkflow(JSON.stringify({ nodes: [] })), /API Format/);
+});
+
+test("unlink and delete remove optional sockets without replacing them with strings", () => {
+  const graph = linkInput({ ...comfyExamples.video, ref: { class_type: "EmptyImage", inputs: {} } }, ["ref", 0], "6", "start_image");
+  assert.equal(Object.hasOwn(unlinkInput(graph, "6", "start_image")["6"].inputs, "start_image"), false);
+  assert.equal(Object.hasOwn(removeNode(graph, "ref")["6"].inputs, "start_image"), false);
 });
 
 test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits between both clients", async (t) => {

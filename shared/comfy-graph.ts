@@ -125,7 +125,12 @@ export function setInput(graph: Graph, id: string, key: string, value: Input): G
 }
 
 export function unlinkInput(graph: Graph, id: string, key: string): Graph {
-  return setInput(graph, id, key, nodeSpecs[graph[id].class_type]?.inputs?.[key] ?? "");
+  const node = graph[id];
+  const defaults = nodeSpecs[node.class_type]?.inputs;
+  if (defaults && Object.hasOwn(defaults, key)) return setInput(graph, id, key, defaults[key]);
+  const inputs = { ...node.inputs };
+  delete inputs[key];
+  return { ...graph, [id]: { ...node, inputs } };
 }
 
 export function removeNode(graph: Graph, id: string): Graph {
