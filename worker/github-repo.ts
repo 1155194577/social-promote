@@ -27,7 +27,7 @@ async function github(path: string, limit: number, optional = false): Promise<un
   try {
     const response = await fetch(githubApi + path, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "SocialPromote", "X-GitHub-Api-Version": "2022-11-28" },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {

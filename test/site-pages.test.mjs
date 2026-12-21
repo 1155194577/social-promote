@@ -254,7 +254,7 @@ const repoDetails = { full_name: "Alice/Demo", private: false, default_branch: "
 test("GitHub import generates campaign drafts and an editable landing page using repo metadata, releases and screenshots", async (t) => {
   const { request, sqlite } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
   const fetched = t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.equal(init.headers.Accept, "application/vnd.github+json");
     if (url === githubRepo) return Response.json(repoDetails);
     if (url === githubRepo + "/readme") return Response.json({ path: "docs/README.md", encoding: "base64", content: Buffer.from(
