@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { app } from "../worker/index.ts";
+import { comfyOpenapiPath } from "../worker/comfyui.ts";
 import { same, type Env } from "../worker/core.ts";
 import { runEngagement } from "../worker/engagement.ts";
 import { runEvergreen } from "../worker/evergreen.ts";
@@ -78,7 +79,7 @@ export async function handleVercelRequest(request: Request, envVars: VercelEnv =
     }
   }
   const env = createVercelEnv(envVars);
-  if (env.DB === noDatabase && pathname !== "/api/health" && pathname !== "/openapi.json") return unavailable();
+  if (env.DB === noDatabase && !["/api/health", "/openapi.json", comfyOpenapiPath].includes(pathname)) return unavailable();
   if (pathname === "/api/cron") {
     await Promise.all([runQueue(env), runEngagement(env), runEvergreen(env)]);
     return Response.json({ ok: true });

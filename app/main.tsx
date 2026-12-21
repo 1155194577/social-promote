@@ -41,6 +41,7 @@ import { tutorialSteps, WorkspaceTutorial } from "./workspace-tutorial";
 import "./style.css";
 
 const Studio = lazy(() => import("./studio").then(({ Studio }) => ({ default: Studio })));
+const ComfyUI = lazy(() => import("./comfyui").then(({ ComfyUI }) => ({ default: ComfyUI })));
 const Crm = lazy(() => import("./crm").then(({ Crm }) => ({ default: Crm })));
 
 const theme = createTheme({
@@ -67,6 +68,7 @@ const sections = [
   { path: "/assets", label: "nav.assets", icon: PermMediaOutlined },
   { path: "/videos", label: "nav.video", icon: MovieCreationOutlined },
   { path: "/studio", label: "nav.studio", icon: ViewInArOutlined },
+  { path: "/comfyui", label: "nav.comfyui", icon: HubOutlined },
   { path: "/traction", label: "nav.traction", icon: BarChartOutlined },
   { path: "/support", label: "nav.support", icon: HeadsetMicOutlined },
   { path: "/evergreen", label: "nav.evergreen", icon: RepeatOutlined },
@@ -303,6 +305,7 @@ function App() {
           path === "/assets" ? <AssetLibrary /> :
           path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
           path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio user={user} refresh={refresh} /></Suspense> :
+          path === "/comfyui" ? <Suspense fallback={<CircularProgress aria-label={t("nav.comfyui")} />}><ComfyUI key={user.id} account={user.id} /></Suspense> :
           path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingCrm")} />}><Crm /></Suspense> :
           path === "/traction" ? <Traction /> : path === "/decisions" ? <DecisionEngine /> : path === "/connections" ? <Connections /> : path === "/connect-agent" ? <ConnectAgent /> : path === "/queue" ? <Queue /> :
