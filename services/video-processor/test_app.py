@@ -246,6 +246,20 @@ class VideoProcessorTest(unittest.TestCase):
         ]})
         self.assertEqual(self.upload("scenes", {"minDuration": "2.5"}, media=self.cuts).json()["total"], 1)
 
+    def test_scenes_uses_container_timestamps_when_audio_starts_before_video(self):
+        source = Path(self.directory.name) / "delayed-video-cut.mp4"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-itsoffset", "1", "-f", "lavfi", "-i", "color=black:s=320x180:r=12:d=2",
+            "-f", "lavfi", "-i", "sine=duration=3", "-vf", "drawbox=color=white:t=fill:enable='gte(t,2)'",
+            "-vsync", "0", "-c:v", "libx264", "-c:a", "aac", str(source),
+        ], check=True)
+        response = self.upload("scenes", media=source.read_bytes())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"duration": 3, "total": 2, "scenes": [
+            {"number": 1, "start": 0, "end": 2, "duration": 2},
+            {"number": 2, "start": 2, "end": 3, "duration": 1},
+        ]})
+
     def test_scenes_no_cuts_and_invalid_input(self):
         self.assertEqual(self.upload("scenes").json(), {"duration": 3, "total": 1, "scenes": [
             {"number": 1, "start": 0, "end": 3, "duration": 3},

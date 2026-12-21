@@ -432,7 +432,7 @@ async def scenes(request: Request):
                 duration = probe["duration"]
                 if not probe["hasVideo"] or not duration:
                     raise HTTPException(422, "A video with a known duration is required.")
-                filters = (f"setpts=PTS-STARTPTS,scale='min(iw,320)':-2,scdet=threshold={threshold}:"
+                filters = (f"scale='min(iw,320)':-2,scdet=threshold={threshold}:"
                            "sc_pass=1,metadata=mode=print:key=lavfi.scd.time:file=-")
                 try:
                     cuts = await run_tool("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
