@@ -442,7 +442,7 @@ export class StudioEngine {
 
   hasColorMaps() { return this.colorMaps().size > 0; }
 
-  async reduceTextureShadows(assess: (image: string) => Promise<{ strength: number; ai: boolean }>) {
+  async reduceTextureShadows(assess: (image: string) => Promise<{ strength: number; ai: boolean; charged: boolean }>) {
     const model = this.model;
     const maps = [...this.colorMaps()].slice(0, 4);
     if (!maps.length) throw new Error("This model has no supported color textures to enhance.");
@@ -456,8 +456,8 @@ export class StudioEngine {
       const scale = 192 / Math.max(width, height);
       previewCtx.drawImage(image, 192 * (i % 2) + (192 - width * scale) / 2, 192 * Math.floor(i / 2) + (192 - height * scale) / 2, width * scale, height * scale);
     });
-    const { strength, ai } = await assess(preview.toDataURL("image/jpeg", .76));
-    if (this.disposed || this.model !== model || !strength) return { applied: false, ai };
+    const { strength, ai, charged } = await assess(preview.toDataURL("image/jpeg", .76));
+    if (this.disposed || this.model !== model || !strength) return { applied: false, ai, charged };
     const enhancedMaps = maps.map(([original, { image, materials }]) => {
       const canvas = document.createElement("canvas");
       const { width, height } = image;
@@ -477,7 +477,7 @@ export class StudioEngine {
         material.needsUpdate = true;
       }
     }
-    return { applied: true, ai };
+    return { applied: true, ai, charged };
   }
 
   restoreTextures() {

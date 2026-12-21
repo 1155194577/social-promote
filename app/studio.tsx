@@ -194,12 +194,13 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
     if (!studio || busy || loading || enhancing) return;
     setEnhancing(true); setEnhanceNote(""); setError("");
     try {
-      const { applied, ai } = await studio.reduceTextureShadows((image) => api("/studio/delight", "POST", { image }));
+      const { applied, ai, charged } = await studio.reduceTextureShadows((image) => api("/studio/delight", "POST", { image }));
       if (!active.current || engine.current !== studio) return;
       setEnhanced(applied);
       setEnhanceNote(!applied ? "AI did not find obvious baked-in shadows."
-        : ai ? "AI-guided shadow reduction applied." : "Local shadow reduction applied; AI was unavailable.");
-      if (ai) await refresh();
+        : ai ? "AI-guided shadow reduction applied."
+          : charged ? "Local shadow reduction applied; AI returned no usable assessment." : "Local shadow reduction applied; AI was unavailable.");
+      if (charged) await refresh();
     } catch (e) { if (active.current) setError(message(e)); }
     finally { if (active.current) setEnhancing(false); }
   }
@@ -340,7 +341,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
                     startIcon={enhancing ? <CircularProgress size={16} /> : undefined} onClick={enhanceModel}>
                   {enhancing ? "Reducing baked shadows…" : "AI enhance textures"}</Button>}
               <small>{engine.current?.hasColorMaps()
-                ? "Reduces baked shadows on up to four color textures. A small preview is sent for AI analysis (1 generation when AI is available). The source model is unchanged."
+                ? "Reduces baked shadows on up to four color textures. Each AI attempt sends a small preview and uses 1 generation. The source model is unchanged."
                 : "Shadow reduction needs a model with an image-based color texture."}</small>
               {enhanceNote && <small role="status">{enhanceNote}</small>}
             </Stack>}

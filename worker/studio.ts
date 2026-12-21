@@ -26,21 +26,21 @@ studio.post("/delight", async (c) => {
   if (typeof image !== "string" || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image)) {
     throw new HttpError(400, "Send a JPEG preview of the model's color textures.");
   }
-  if (useDraftFixtures(c.env)) return c.json({ strength: .75, ai: false });
-  if (c.env.RUNTIME === "vercel" || !c.env.AI) return c.json({ strength: .55, ai: false });
+  if (useDraftFixtures(c.env)) return c.json({ strength: .75, ai: false, charged: false });
+  if (c.env.RUNTIME === "vercel" || !c.env.AI) return c.json({ strength: .55, ai: false, charged: false });
   const db = c.env.DB, user = c.get("user");
   const account = await summary(db, user);
   if (account.usage.generation.used >= account.usage.generation.limit || (account.plan === "beta" && account.credits === 0)) {
-    return c.json({ strength: .55, ai: false });
+    return c.json({ strength: .55, ai: false, charged: false });
   }
+  await charge(db, user.id, "generation", crypto.randomUUID()).run().catch(usageFailure);
   const result = await c.env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
     task: "query", image, reasoning: false, max_tokens: 20, temperature: 0,
     question: "This image shows one or more UV color texture maps from a 3D product scan. How much evidence is there of baked cast shadows or uneven illumination within the surfaces? Ignore solid backgrounds, text, borders between UV islands, and intentionally dark materials. Reply with a single digit: 0 (none), 1 (mild), 2 (clear), or 3 (strong).",
   }).catch(() => null);
   const answer = (result as { answer?: unknown } | null)?.answer;
-  if (typeof answer !== "string" || !/^[0-3]\.?$/.test(answer.trim())) return c.json({ strength: .55, ai: false });
-  await charge(db, user.id, "generation", crypto.randomUUID()).run().catch(usageFailure);
-  return c.json({ strength: [0, .4, .7, 1][parseInt(answer, 10)], ai: true });
+  if (typeof answer !== "string" || !/^[0-3]\.?$/.test(answer.trim())) return c.json({ strength: .55, ai: false, charged: true });
+  return c.json({ strength: [0, .4, .7, 1][parseInt(answer, 10)], ai: true, charged: true });
 });
 
 studio.post("/exports", async (c) => {

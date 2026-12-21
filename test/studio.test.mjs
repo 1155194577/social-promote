@@ -36,16 +36,21 @@ test("the studio provides five animated rigs, four samples and three exact expor
   }
 });
 
-test("studio delight validates the preview, bounds AI guidance and charges only for a usable assessment", async () => {
-  let calls = 0, charges = 0, answer = "2";
+test("studio delight validates the preview and meters AI before each assessment", async () => {
+  let calls = 0, charges = 0, answer = "2", exhausted = false;
   const env = {
     SITE_URL: "https://studio.example",
     DB: { prepare: (sql) => ({ bind: () => ({
       all: async () => ({ results: [] }),
-      run: async () => { assert.match(sql, /INSERT INTO usage/); charges++; },
+      run: async () => {
+        assert.match(sql, /INSERT INTO usage/);
+        if (exhausted) throw new Error("quota_exhausted");
+        charges++;
+      },
     }) }) },
     AI: { run: async (model, input) => {
       calls++;
+      assert.equal(charges, calls);
       assert.equal(model, "@cf/moondream/moondream3.1-9B-A2B");
       assert.equal(input.task, "query");
       assert.equal(input.image, "data:image/jpeg;base64,/9j/4A==");
@@ -66,11 +71,13 @@ test("studio delight validates the preview, bounds AI guidance and charges only 
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }),
   }, env);
   assert.equal((await request("https://example.com/photo.jpg")).status, 400);
-  assert.deepEqual(await (await request("data:image/jpeg;base64,/9j/4A==")).json(), { strength: .7, ai: true });
+  assert.deepEqual(await (await request("data:image/jpeg;base64,/9j/4A==")).json(), { strength: .7, ai: true, charged: true });
   answer = "9";
-  assert.deepEqual(await (await request("data:image/jpeg;base64,/9j/4A==")).json(), { strength: .55, ai: false });
+  assert.deepEqual(await (await request("data:image/jpeg;base64,/9j/4A==")).json(), { strength: .55, ai: false, charged: true });
+  exhausted = true;
+  assert.equal((await request("data:image/jpeg;base64,/9j/4A==")).status, 429);
   assert.equal(calls, 2);
-  assert.equal(charges, 1);
+  assert.equal(charges, 2);
 });
 
 test("studio migration preserves ownership, rejects invalid values and cleans up video parts", () => {
