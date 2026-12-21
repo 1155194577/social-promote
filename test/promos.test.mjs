@@ -172,6 +172,9 @@ test("promo code redemption enforces uniqueness, max uses, active flag, and expi
   await request("/api/admin/promos", "POST", { code: "OLD10", credits: 10, expiresAt: "2020-01-01" }, "admin");
   assert.equal((await request("/api/billing/redeem", "POST", { code: "OLD10" }, "carol")).status, 400);
 
+  // Used promo cannot be deleted so customer redemption history is preserved
+  assert.equal((await request(`/api/admin/promos/${promo.id}`, "DELETE", undefined, "admin")).status, 409);
+
   // Rewards history shows Alice's redeemed promo
   const rewards = await (await request("/api/billing/rewards", "GET", undefined, "alice")).json();
   assert.equal(rewards.redemptions.length, 1);

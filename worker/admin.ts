@@ -169,8 +169,13 @@ admin.patch("/promos/:id", async (c) => {
 });
 
 admin.delete("/promos/:id", async (c) => {
-  const result = await c.env.DB.prepare("DELETE FROM promo_codes WHERE id = ?").bind(c.req.param("id")).run();
-  if (!result.meta.changes) throw new HttpError(404, "No matching promo code.");
+  const id = c.req.param("id");
+  const result = await c.env.DB.prepare("DELETE FROM promo_codes WHERE id = ? AND redemptions_count = 0").bind(id).run();
+  if (!result.meta.changes) {
+    const existing = await c.env.DB.prepare("SELECT redemptions_count FROM promo_codes WHERE id = ?").bind(id).first<{ redemptions_count: number }>();
+    if (existing) throw new HttpError(409, "Used promo codes cannot be deleted; pause them instead.");
+    throw new HttpError(404, "No matching promo code.");
+  }
   return c.json({ ok: true });
 });
 

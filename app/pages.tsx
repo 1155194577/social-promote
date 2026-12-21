@@ -930,7 +930,7 @@ export function Admin() {
             <Stack direction="row" alignItems="center" gap={0.75}>
               <Chip size="small" color={promo.active === 1 ? "success" : "default"} label={promo.active === 1 ? "Active" : "Paused"} />
               <Button size="small" variant="outlined" disabled={busy} onClick={() => togglePromo(promo)}>{promo.active === 1 ? "Pause" : "Activate"}</Button>
-              <Button size="small" color="error" disabled={busy} onClick={() => deletePromo(promo)}>Delete</Button>
+              <Button size="small" color="error" disabled={busy || promo.redemptions_count > 0} onClick={() => deletePromo(promo)}>Delete</Button>
             </Stack>
           </li>)}</ul> : <p>No promo codes created yet.</p>}
         </section>
