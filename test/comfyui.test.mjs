@@ -109,6 +109,12 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
       return Response.json({ job: position }, { status: 202 });
     }
     if (owner !== init.headers["X-Comfy-Owner"]) return Response.json({ error: "Job not found." }, { status: 404 });
+    if (init.headers.Range) {
+      assert.equal(init.headers.Range, "bytes=0-3");
+      return new Response("vide", { status: 206, headers: {
+        "Content-Type": "video/mp4", "Content-Range": "bytes 0-3/10", "Accept-Ranges": "bytes", "Content-Length": "4",
+      } });
+    }
     return new Response("fixture PNG", { headers: { "Content-Type": "image/png", "Set-Cookie": "no" } });
   });
   const workflow = { kind: "image", workflow: { 1: { class_type: "SaveImage", inputs: {} } } };
@@ -125,6 +131,11 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
   assert.equal(image.headers.get("content-type"), "image/png");
   assert.equal(image.headers.get("set-cookie"), null);
   assert.equal(await image.text(), "fixture PNG");
+  const part = await dispatch(output, { ...key(first.value), Range: "bytes=0-3" });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("Content-Range"), "bytes 0-3/10");
+  assert.equal(part.headers.get("Content-Length"), "4");
+  assert.equal(await part.text(), "vide");
   assert.equal((await dispatch(studio + "/keys/" + first.key.id, cookie(alice), "DELETE")).status, 200);
   assert.equal((await dispatch(output, key(first.value))).status, 401);
 });

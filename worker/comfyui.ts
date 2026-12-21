@@ -42,25 +42,33 @@ async function proxy(c: Ctx, path: string, body?: unknown, action?: "run" | "ins
   if (action) await rateLimit(c, action);
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("social-promote-comfy:" + c.get("user").id));
   const owner = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const range = output ? c.req.header("Range") : undefined;
   const response = await fetch(service.url + path, {
     method: c.req.method, redirect: "manual", signal: AbortSignal.timeout(output ? 120_000 : 30_000),
     headers: {
       Authorization: `Bearer ${service.token}`,
       "X-Comfy-Owner": owner,
+      ...(range ? { Range: range } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => null);
   const status = response?.status;
   const type = response?.headers.get("Content-Type")?.split(";")[0] ?? "";
-  if (!response || !status || ![200, 202, 400, 404, 413, 429].includes(status)
+  if (!response || !status || ![200, 202, 206, 400, 404, 413, 416, 429].includes(status)
       || (output && response.ok ? !media.has(type) : type !== "application/json")) {
     await response?.body?.cancel().catch(() => {});
     throw new HttpError(502, "ComfyUI is unavailable or returned an unexpected response.");
   }
   c.header("Content-Type", type);
-  if (output && response.ok) c.header("Content-Disposition", "attachment");
-  const code = response.status as 200 | 202 | 400 | 404 | 413 | 429;
+  if (output) {
+    if (response.ok) c.header("Content-Disposition", "attachment");
+    for (const name of ["Accept-Ranges", "Content-Range", "Content-Length"]) {
+      const value = response.headers.get(name);
+      if (value !== null) c.header(name, value);
+    }
+  }
+  const code = response.status as 200 | 202 | 206 | 400 | 404 | 413 | 416 | 429;
   return response.body ? c.body(response.body, code) : c.body(null, code);
 }
 
