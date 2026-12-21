@@ -19,8 +19,11 @@ type Entry = { id: string; name: string; kind: string; note: string; url: string
 type Job = { status: "running" | "completed" | "failed"; error?: string; node_errors?: string[]; outputs?: { name: string; type: string }[] };
 type Kind = keyof typeof comfyExamples;
 
-function useJob() {
-  const [job, setJob] = useState("");
+function useJob(account: string, channel: "run" | "install") {
+  const key = `social-promote:comfyui:${account}:${channel}`;
+  const [job, setJob] = useState(() => {
+    try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
+  });
   const [state, setState] = useState<Job>();
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -33,7 +36,12 @@ function useJob() {
         const response = await fetch(`/api${path}/jobs/${encodeURIComponent(job)}`, { signal: controller.signal });
         const status = await response.json<Job>();
         if (controller.signal.aborted) return;
-        if (!response.ok) throw new Error(status.error || "Could not check job status.");
+        if (!response.ok) {
+          if (response.status === 404) {
+            try { localStorage.removeItem(key); } catch {}
+          }
+          throw new Error(status.error || "Could not check job status.");
+        }
         if (!["running", "completed", "failed"].includes(status.status)) throw new Error("ComfyUI returned an invalid job status.");
         setState(status);
         if (status.status === "running") timer = setTimeout(poll, 4000);
@@ -46,7 +54,7 @@ function useJob() {
     }
     timer = setTimeout(poll, 1500);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [job]);
+  }, [job, key]);
   async function submit(route: string, data: unknown) {
     setSubmitting(true);
     setError("");
@@ -57,13 +65,14 @@ function useJob() {
       if (typeof started.job !== "string" || !started.job) throw new Error("ComfyUI returned an invalid job ID.");
       setState({ status: "running" });
       setJob(started.job);
+      try { localStorage.setItem(key, started.job); } catch {}
     } catch (failure) {
       setError(message(failure));
     } finally {
       setSubmitting(false);
     }
   }
-  return { job, state, error, busy: submitting || state?.status === "running", submit };
+  return { job, state, error, busy: submitting || (!!job && !state && !error) || state?.status === "running", submit };
 }
 
 function JobStatus({ job, state, error, busy }: ReturnType<typeof useJob>) {
@@ -154,7 +163,7 @@ function AgentKeys() {
   </Stack>;
 }
 
-export function ComfyUI() {
+export function ComfyUI({ account }: { account: string }) {
   const [tab, setTab] = useState(0);
   const [mode, setMode] = useState<"graph" | "json">("graph");
   const [kind, setKind] = useState<Kind>("image");
@@ -171,8 +180,8 @@ export function ComfyUI() {
   const [nodes, setNodes] = useState<string[]>([]);
   const [catalog, setCatalog] = useState<Entry[]>([]);
   const [models, setModels] = useState<string[]>([]);
-  const run = useJob();
-  const install = useJob();
+  const run = useJob(account, "run");
+  const install = useJob(account, "install");
   const installed = install.state?.status === "completed" ? install.job : "";
 
   useEffect(() => {
