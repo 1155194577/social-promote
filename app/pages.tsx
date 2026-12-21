@@ -8,7 +8,7 @@ import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { canPreviewAsset, type Asset } from "../shared/assets";
-import { campaignPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { campaignCustomPlatform, campaignPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import { connectorEvents, connectorIds, posthogHost, type ConnectorConfig, type ConnectorId, type ConnectorStatus } from "../shared/connectors";
 import type { OnboardingState } from "../shared/onboarding";
 import { getRegionPreset, matchRegionPreset, regionPresetIds, type RegionPresetId } from "../shared/regions";
@@ -72,7 +72,9 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const preset = getRegionPreset(regionId);
   const showOther = otherOpen ?? Boolean(preferences?.customPlatform);
   const customName = customPlatform ?? preferences?.customPlatform ?? "";
-  const draftCount = campaignPlatformIds(preset?.platforms, preferences?.platforms).length + Number(showOther && Boolean(customName.trim()));
+  const channelIds = campaignPlatformIds(preset?.platforms, preferences?.platforms);
+  const effectiveCustomPlatform = campaignCustomPlatform(channelIds, showOther ? customName : "");
+  const draftCount = channelIds.length + Number(Boolean(effectiveCustomPlatform));
   const [recent, setRecent] = useState<Campaign>();
   const [selection, setSelection] = useState(() => new URLSearchParams(location.search).get("campaign") ?? "");
   const [channelChoice, setChannel] = useState<Draft["platform"]>();
@@ -94,9 +96,8 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     setBusy(true); setError(""); setNotice("");
     try {
       const fields = Object.fromEntries(new FormData(e.currentTarget));
-      const customPlatform = showOther ? customName.trim() : "";
-      const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", { ...fields, customPlatform });
-      setTargets((previous) => ({ ...previous, [campaign.id]: { regionId, customPlatform } }));
+      const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", { ...fields, customPlatform: effectiveCustomPlatform });
+      setTargets((previous) => ({ ...previous, [campaign.id]: { regionId, customPlatform: effectiveCustomPlatform } }));
       setRecent(campaign); setSelection(campaign.id); setChannel(undefined); list.refresh();
       setNotice(campaign.posts.length === draftCount
         ? "Campaign ready. Review each draft before sharing."

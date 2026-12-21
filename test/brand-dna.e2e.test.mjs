@@ -204,6 +204,14 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   await send("/onboarding", 400, { cookie, method: "PUT", data: { ...preferences, customPlatform: "" } });
   await send("/onboarding", 200, { cookie, method: "PUT", data: preferences });
   assert.deepEqual((await send("/onboarding", 200, { cookie })).payload.preferences, { ...preferences, customPlatform: "LINE" });
+  await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, customPlatform: " vK " } });
+  const { payload: { preferences: legacyPreferences } } = await send("/onboarding", 200, { cookie });
+  const legacyTitle = "Central Asia legacy VK";
+  const { payload: { campaign: legacyVK } } = await send("/campaigns", 201, { cookie, data: {
+    ...campaignData, title: legacyTitle, regionPreset: "central_asia", customPlatform: legacyPreferences.customPlatform,
+  } });
+  assert.deepEqual(legacyVK.posts.map(({ platform }) => platform), [...targetRegion.platforms]);
+  assert.equal(prompts.find(({ data }) => data.title === legacyTitle).data.customPlatform, "");
   await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, platforms: ["telegram"] } });
   assert.equal((await send("/onboarding", 200, { cookie })).payload.preferences.customPlatform, undefined);
   await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, regions: "", platforms: ["xing"] } });

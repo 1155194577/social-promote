@@ -39,6 +39,12 @@ export function campaignPlatformIds(regionPlatforms?: readonly Platform[], saved
   return regionPlatforms ?? [...defaultPlatformIds, ...copyPlatformIds.filter((id) => "regionalOnly" in platforms[id] && savedPlatforms.includes(id))];
 }
 
+export function campaignCustomPlatform(channels: readonly Platform[], customPlatform = ""): string {
+  const name = customPlatform.trim();
+  const key = name.toLowerCase();
+  return channels.some((id) => id === key || platforms[id].name.toLowerCase() === key) ? "" : name;
+}
+
 export const plans = {
   beta: { name: "Free Beta", generation: 50, publishing: 50 },
   starter: { name: "Starter", generation: 100, publishing: 100 },
