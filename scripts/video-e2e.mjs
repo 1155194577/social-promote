@@ -41,8 +41,21 @@ async function checkRecording(page) {
   await page.waitForFunction(() => document.querySelector('[aria-label="Live recording preview"]')?.currentTime > 0.6);
   const tracks = await live.evaluateHandle((video) => video.srcObject.getTracks());
   assert.deepEqual(await tracks.evaluate((tracks) => tracks.map((track) => track.kind).sort()), ["audio", "video"]);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  assert.ok(await live.isVisible());
   await dialog.getByRole("button", { name: "Stop recording" }).click();
   await assertVideoPlays(page, "Recorded video preview");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  assert.ok(await dialog.getByLabel("Recorded video preview").isVisible());
+  const discard = page.waitForEvent("dialog");
+  const closing = close.click();
+  const confirm = await discard;
+  assert.equal(confirm.message(), "Discard this recording?");
+  await confirm.dismiss();
+  await closing;
+  assert.ok(await dialog.getByLabel("Recorded video preview").isVisible());
   assert.ok(await tracks.evaluate((tracks) => tracks.every((track) => track.readyState === "ended")));
   await tracks.dispose();
   const [download] = await Promise.all([
@@ -98,7 +111,9 @@ async function checkRecording(page) {
     track.dispatchEvent(new Event("ended"));
   });
   await assertVideoPlays(page, "Recorded video preview");
+  page.once("dialog", (confirm) => confirm.accept());
   await close.click();
+  await dialog.waitFor({ state: "detached" });
   console.log("✓ Screen capture handles picker cancellation and produces playable video when sharing ends");
 }
 

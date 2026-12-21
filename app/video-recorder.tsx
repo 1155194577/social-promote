@@ -52,6 +52,7 @@ function RecorderDialog({ onClose }: { onClose: () => void }) {
   const active = useRef<Capture>(undefined);
   const livePreview = useRef<HTMLVideoElement>(null);
   const saving = progress !== undefined;
+  const unsaved = phase === "recording" || phase === "stopping" || Boolean(file && !saved);
   const unsupported = !format ? "This browser does not support video recording."
     : !(source === "screen" ? canShareScreen : canUseCamera)
       ? `${source === "screen" ? "Screen" : "Camera"} recording is not available in this browser.` : "";
@@ -161,7 +162,11 @@ function RecorderDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return <Dialog open onClose={() => { if (!saving) onClose(); }} fullWidth maxWidth="sm" aria-labelledby="video-recorder-title">
+  function closeRecorder() {
+    if (!unsaved || window.confirm("Discard this recording?")) onClose();
+  }
+
+  return <Dialog open onClose={() => { if (!saving && !unsaved) onClose(); }} fullWidth maxWidth="sm" aria-labelledby="video-recorder-title">
     <DialogTitle id="video-recorder-title">Record Video</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ pt: 1 }}>
@@ -194,7 +199,7 @@ function RecorderDialog({ onClose }: { onClose: () => void }) {
         {saved && <Alert severity="success">Video saved to your Asset Library.</Alert>}
       </Stack>
     </DialogContent>
-    <DialogActions><Button disabled={saving} onClick={onClose}>Close</Button></DialogActions>
+    <DialogActions><Button disabled={saving} onClick={closeRecorder}>Close</Button></DialogActions>
   </Dialog>;
 }
 
