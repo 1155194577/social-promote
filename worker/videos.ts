@@ -82,7 +82,7 @@ function fetchElevenLabs(env: Env, path: string, body?: Record<string, string>) 
   return fetch(`${env.ELEVENLABS_API_URL?.trim().replace(/\/+$/, "")}/v1/${path}`, {
     headers,
     ...(body && { method: "POST", body: JSON.stringify(body) }),
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(body ? 60_000 : 5_000),
   });
 }
