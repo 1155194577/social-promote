@@ -15,6 +15,7 @@ export const platforms = {
   whatsapp: { name: "WhatsApp", strategy: "A short personal message for an opt-in audience", max: 700 },
   carousell: { name: "Carousell", strategy: "A clear marketplace listing title and concise description highlighting key features, use cases, and a call to action", max: 1600 },
   telegram: { name: "Telegram", strategy: "A concise channel announcement with a clear link and call to action", max: 1200 },
+  substack: { name: "Substack", strategy: "A compelling newsletter subject and opening, followed by useful context and a clear invitation to subscribe or reply", max: 2000 },
   other: { name: "Other", strategy: "A tailored post for a custom or regional social platform", max: 1600 },
 } as const;
 

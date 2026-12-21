@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fetchPublicConnector } from "../vercel/connector-fetch.ts";
 import { app } from "../worker/index.ts";
 import { comfyOpenapiPath } from "../worker/comfyui.ts";
 import { same, type Env } from "../worker/core.ts";
@@ -65,6 +66,7 @@ export function createVercelEnv(envVars: VercelEnv = process.env): Env {
   return {
     ...envVars,
     DB: db, AI: noAi, AUTH_LIMIT: authLimit, RUNTIME: "vercel", DRAFT_PROVIDER: "fixtures", BRAND_PAGE_FETCH: false,
+    CONNECTOR_FETCH: fetchPublicConnector,
     LOCAL_FIXTURES: envVars.LOCAL_FIXTURES ?? "true",
     SITE_URL: envVars.SITE_URL || (host ? `https://${host}` : "http://localhost:3000"),
   };

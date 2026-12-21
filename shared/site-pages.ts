@@ -191,7 +191,8 @@ export function renderSiteMarkdown(markdown: string) {
 
 export const siteCsp = "default-src 'none'; style-src 'unsafe-inline'; img-src https: http:; base-uri 'none'; form-action 'none'";
 
-export function renderSitePage(page: SiteContent & { published_at?: string | null }, origin: string, preview = false) {
+export function renderSitePage(page: SiteContent & { published_at?: string | null }, origin: string, preview = false,
+  analytics?: { head: string; csp: string }) {
   const e = escapeHtml;
   const template = siteTemplates.find((item) => item.id === page.template_id && item.kind === page.kind)
     ?? siteTemplates.find((item) => item.kind === page.kind)!;
@@ -215,7 +216,7 @@ export function renderSitePage(page: SiteContent & { published_at?: string | nul
     ${page.sections.length ? `<div id="details" class="sections">${page.sections.map(({ heading, body }, i) => `<section>
       <span class="number" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span><div>${heading ? `<h2>${e(heading)}</h2>` : ""}${renderSiteMarkdown(body)}</div></section>`).join("")}</div>` : ""}`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="${siteCsp}"><title>${e(title)}</title>
+    <meta http-equiv="Content-Security-Policy" content="${analytics ? e(analytics.csp) : siteCsp}"><title>${e(title)}</title>
     ${preview ? meta("robots", "noindex,nofollow") : `<link rel="canonical" href="${e(canonical)}">`}
     ${meta("description", summary)}${meta("og:title", title)}${meta("og:description", summary)}
     ${meta("og:url", canonical)}${meta("og:type", page.kind === "blog" ? "article" : "website")}
@@ -224,7 +225,7 @@ export function renderSitePage(page: SiteContent & { published_at?: string | nul
     ${page.kind === "blog" ? (page.published_at ? meta("article:published_time", page.published_at) : "") +
       page.tags.map((tag) => meta("article:tag", tag)).join("") : ""}
     <!-- Layout adapted from ${template.upstream} by Start Bootstrap LLC (MIT): ${template.source} -->
-    <style>${baseCss}${themeCss[template.id]}</style></head><body class="${template.id}"><main>${content}</main></body></html>`;
+    <style>${baseCss}${themeCss[template.id]}</style>${analytics?.head ?? ""}</head><body class="${template.id}"><main>${content}</main></body></html>`;
 }
 
 const baseCss = `

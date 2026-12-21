@@ -4,7 +4,8 @@ import {
   type SiteContent, type SiteKind, type SitePage, type SitePageUsage, type SiteSection,
 } from "../shared/site-pages.ts";
 import { checkGeneration, launchCampaign } from "./campaigns.ts";
-import { charge, HttpError, isAdmin, json, site, str, usageFailure, useDraftFixtures, type App, type Ctx } from "./core.ts";
+import { renderAnalyticsSnippets } from "./connectors.ts";
+import { charge, HttpError, isAdmin, json, site, str, token, usageFailure, useDraftFixtures, type App, type Ctx } from "./core.ts";
 import { readDraftResponse } from "./draft-repair.ts";
 
 type SiteRow = Omit<SitePage, "sections" | "tags"> & { sections_json: string; tags_json: string };
@@ -199,10 +200,16 @@ export async function publicSitePage(c: Ctx, kind: SiteKind) {
   c.header("X-Content-Type-Options", "nosniff");
   const slug = c.req.param("slug");
   if (!slug || slug !== slugify(slug)) return c.text("Page not found.", 404);
-  const row = await c.env.DB.prepare(`SELECT ${fields} FROM site_pages WHERE kind = ? AND slug = ? AND status = 'published'`)
-    .bind(kind, slug).first<SiteRow>();
+  const row = await c.env.DB.prepare(`SELECT user_id, ${fields} FROM site_pages WHERE kind = ? AND slug = ? AND status = 'published'`)
+    .bind(kind, slug).first<SiteRow & { user_id: string }>();
   if (!row) return c.text("Page not found.", 404);
-  c.header("Content-Security-Policy", siteCsp + "; frame-ancestors 'none'");
+  const { user_id, ...page } = row;
+  const policy = { nonce: token(16), scripts: new Set<string>(), connections: new Set<string>() };
+  const head = await renderAnalyticsSnippets(c.env, user_id, policy);
+  const csp = policy.scripts.size > 0
+    ? `${siteCsp}; script-src 'nonce-${policy.nonce}' ${[...policy.scripts].join(" ")}; connect-src ${[...policy.connections].join(" ")}`
+    : siteCsp;
+  c.header("Content-Security-Policy", csp + "; frame-ancestors 'none'");
   c.header("Referrer-Policy", "no-referrer");
-  return c.html(renderSitePage(asPage(row), site(c)));
+  return c.html(renderSitePage(asPage(page), site(c), false, head ? { head, csp } : undefined));
 }

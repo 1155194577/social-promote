@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { forwardLeadCapture, queueConnectorEvent } from "./connectors.ts";
 import { clientIp, HttpError, json, str, type App, type Ctx } from "./core.ts";
 import { readRequestText } from "./request-body.ts";
 import { availableRepostLink } from "./repost-links.ts";
@@ -133,6 +134,8 @@ async function createLead(c: Ctx, data: Record<string, unknown>, campaign: Campa
       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${dealFields}`)
       .bind(crypto.randomUUID(), leadId, ownerId, title, cents, currency, dealNotes),
   ]);
+  if (!manual && campaign) queueConnectorEvent(c, () =>
+    forwardLeadCapture(c.env, ownerId, { id: leadId, campaignId: campaign.id, name, email, company }));
   return c.json({ lead: lead.results[0], deal: deal.results[0] }, 201);
 }
 

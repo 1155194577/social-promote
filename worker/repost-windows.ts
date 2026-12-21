@@ -5,7 +5,7 @@ const defaults: Record<Platform, number[]> = {
   x: [13, 17, 20], linkedin: [13, 15, 17], threads: [12, 17, 22], instagram: [11, 16, 20],
   facebook: [13, 16, 19], youtube: [16, 19, 22], tiktok: [12, 18, 21], reddit: [14, 17, 21],
   discord: [16, 19, 22], xiaohongshu: [4, 11, 13], wechat: [4, 10, 12], whatsapp: [12, 17, 19],
-  carousell: [4, 11, 13], telegram: [7, 13, 16], other: [12, 17, 20],
+  carousell: [4, 11, 13], telegram: [7, 13, 16], substack: [8, 12, 17], other: [12, 17, 20],
 };
 
 export async function postingWindows(db: D1Database, campaign: string) {

@@ -57,7 +57,7 @@ async function htmlCharset(bytes: Uint8Array) {
   return encoding;
 }
 
-async function readText(response: Response, maxBytes: number, sniffHtml = false) {
+export async function readText(response: Response, maxBytes: number, sniffHtml = false) {
   if (!response.body) return "";
   const reader = response.body.getReader();
   try {
@@ -96,11 +96,16 @@ async function lookup(host: string, type: number, signal: AbortSignal) {
   return (data.Answer ?? []).filter((row) => row.type === 1 || row.type === 28).map((row) => row.data);
 }
 
-async function verifyPublicDns(host: string, signal: AbortSignal) {
-  if (ipv4.test(host) || host.startsWith("[")) return;
+export async function verifyPublicDns(host: string, signal: AbortSignal) {
+  if (ipv4.test(host) || host.startsWith("[")) {
+    const address = host.replace(/^\[|\]$/g, "");
+    if (!isPublicAddress(address)) throw publicTarget();
+    return [address];
+  }
   const answers = (await Promise.all([lookup(host, 1, signal), lookup(host, 28, signal)])).flat();
   if (answers.some((address) => !isPublicAddress(address))) throw publicTarget();
   if (!answers.length) throw new Error("No public address");
+  return answers;
 }
 
 export async function readPublicPage(initial: URL, deadline: AbortSignal, accept: "html" | "css" = "html", allowedHosts?: readonly string[]) {

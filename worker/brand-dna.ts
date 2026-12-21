@@ -15,14 +15,17 @@ const socialHosts: Record<BrandSocial, readonly string[]> = {
   linkedin: ["linkedin.com"], youtube: ["youtube.com"], tiktok: ["tiktok.com"],
   xiaohongshu: ["xiaohongshu.com", "xhslink.com", "rednote.com"],
   carousell: ["carousell.com", "carousell.com.hk", "carousell.sg", "carousell.com.my", "carousell.ph", "carousell.co.id"],
+  substack: ["substack.com"],
 };
 
 function socialUrl(input: string, id: BrandSocial) {
   const handle = /^@?[\p{L}\p{M}\p{N}_.·-]{1,100}$/u.test(input);
   const name = input.replace(/^@/, "");
   const prefix = id === "linkedin" ? "in/" : id === "youtube" || id === "tiktok" ? "@" : id === "xiaohongshu" ? "user/profile/" : id === "carousell" ? "u/" : "";
-  const url = scanUrl(handle ? `https://www.${socialHosts[id][0]}/${prefix}${encodeURIComponent(name)}` : input);
-  if (!socialHosts[id].some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) || url.pathname === "/") {
+  const url = scanUrl(handle ? (id === "substack" ? `https://substack.com/@${encodeURIComponent(name)}`
+    : `https://www.${socialHosts[id][0]}/${prefix}${encodeURIComponent(name)}`) : input);
+  const publicationRoot = id === "substack" && url.hostname.endsWith(".substack.com") && url.hostname !== "www.substack.com";
+  if (!socialHosts[id].some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) || (url.pathname === "/" && !publicationRoot)) {
     throw new HttpError(400, `Enter a ${brandSocials[id]} profile URL or handle.`);
   }
   return url;
