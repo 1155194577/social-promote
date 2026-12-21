@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { addNode, comfyExamples, fluxSchnellExample, layoutGraph, linkInput, parseWorkflow, removeNode, unlinkInput, workflowOutputKind } from "../shared/comfy-graph.ts";
+import { addNode, comfyExamples, fluxSchnellExample, inputPortNames, layoutGraph, linkInput, parseWorkflow, removeNode, unlinkInput, workflowOutputKind } from "../shared/comfy-graph.ts";
 import { hash } from "../worker/core.ts";
 import { app } from "../worker/index.ts";
 
@@ -51,6 +51,10 @@ test("unlink and delete remove optional sockets without replacing them with stri
   const graph = linkInput({ ...comfyExamples.video, ref: { class_type: "EmptyImage", inputs: {} } }, ["ref", 0], "6", "start_image");
   assert.equal(Object.hasOwn(unlinkInput(graph, "6", "start_image")["6"].inputs, "start_image"), false);
   assert.equal(Object.hasOwn(removeNode(graph, "ref")["6"].inputs, "start_image"), false);
+  const disconnected = unlinkInput(graph, "6", "start_image");
+  assert.deepEqual(inputPortNames(disconnected["6"]), inputPortNames(graph["6"]));
+  assert.ok(inputPortNames(disconnected["6"]).includes("start_image"));
+  assert.ok(inputPortNames({ class_type: "SaveImage", inputs: {} }).includes("images"));
 });
 
 test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits between both clients", async (t) => {

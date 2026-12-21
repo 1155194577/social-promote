@@ -4,7 +4,7 @@ import AdjustOutlined from "@mui/icons-material/AdjustOutlined";
 import CenterFocusStrongOutlined from "@mui/icons-material/CenterFocusStrongOutlined";
 import ZoomInOutlined from "@mui/icons-material/ZoomInOutlined";
 import ZoomOutOutlined from "@mui/icons-material/ZoomOutOutlined";
-import { isLink, layoutGraph, nodeSpecs, type Graph, type Link, type Position } from "../shared/comfy-graph";
+import { inputPortNames, isLink, layoutGraph, nodeSpecs, type Graph, type Link, type Position } from "../shared/comfy-graph";
 
 const width = 230;
 const header = 46;
@@ -31,8 +31,12 @@ export function ComfyCanvas({ graph, positions, selection, pending, onPosition, 
   const drag = useRef<{ id?: string; start: Position; point: Position } | null>(null);
   const fallback = layoutGraph(graph);
   const pos = (id: string) => Object.hasOwn(positions, id) ? positions[id] : fallback[id];
-  const connections = Object.entries(graph).flatMap(([id, node]) => Object.entries(node.inputs)
-    .flatMap(([input, value], index) => isLink(value) && Object.hasOwn(graph, value[0]) ? [{ id, input, index, from: value }] : []));
+  const ports = new Map(Object.entries(graph).map(([id, node]) => [id, inputPortNames(node)]));
+  const connections = Object.entries(graph).flatMap(([id, node]) => ports.get(id)!
+    .flatMap((input, index) => {
+      const from = node.inputs[input];
+      return isLink(from) && Object.hasOwn(graph, from[0]) ? [{ id, input, index, from }] : [];
+    }));
   const outputCount = (id: string) => Math.max(0, nodeSpecs[graph[id].class_type]?.outputs?.length ?? 0,
     ...connections.filter(({ from }) => from[0] === id).map(({ from }) => from[1] + 1));
 
@@ -44,7 +48,7 @@ export function ComfyCanvas({ graph, positions, selection, pending, onPosition, 
     const minY = Math.min(...points.map(p => p.y));
     const maxX = Math.max(...points.map(p => p.x)) + width;
     const maxY = Math.max(...Object.keys(graph).map(id => pos(id).y + header + row *
-      Math.max(1, Object.keys(graph[id].inputs).length, outputCount(id)) + 16));
+      Math.max(1, ports.get(id)!.length, outputCount(id)) + 16));
     const nextZoom = clampZoom(Math.min(1, (element.clientWidth - 36) / (maxX - minX), (element.clientHeight - 36) / (maxY - minY)));
     setZoom(nextZoom);
     setOffset({ x: 18 - nextZoom * minX, y: 18 - nextZoom * minY });
@@ -125,10 +129,10 @@ export function ComfyCanvas({ graph, positions, selection, pending, onPosition, 
           </Box>
           <Stack direction="row" sx={{ justifyContent: "space-between", minHeight: 30, pb: 1 }}>
             <Box sx={{ minWidth: 0, maxWidth: "68%" }}>
-              {Object.entries(node.inputs).map(([name, value]) => <Stack key={name} direction="row" sx={{ alignItems: "center", height: row }}>
+              {ports.get(id)!.map(name => <Stack key={name} direction="row" sx={{ alignItems: "center", height: row }}>
                 <IconButton aria-label={`${node.class_type} #${id} input ${name}`} title={name}
                   onPointerUp={() => onConnect(id, name)} onClick={event => { if (event.detail === 0) onConnect(id, name); else onSelect(id); }}
-                  sx={{ ...portSx, color: isLink(value) ? "#aa9af9" : "#93a3bd" }}><AdjustOutlined /></IconButton>
+                  sx={{ ...portSx, color: isLink(node.inputs[name]) ? "#aa9af9" : "#93a3bd" }}><AdjustOutlined /></IconButton>
                 <Typography variant="caption" noWrap>{name}</Typography>
               </Stack>)}
             </Box>

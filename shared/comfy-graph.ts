@@ -15,7 +15,7 @@ export function workflowOutputKind(graph: Graph) {
   return kinds.length === 1 ? kinds[0] : null;
 }
 
-type NodeSpec = { inputs: Node["inputs"]; outputs?: string[] };
+type NodeSpec = { inputs: Node["inputs"]; optionalInputs?: string[]; outputs?: string[] };
 export const nodeSpecs: Record<string, NodeSpec> = {
   CheckpointLoaderSimple: { inputs: { ckpt_name: "v1-5-pruned-emaonly.safetensors" }, outputs: ["MODEL", "CLIP", "VAE"] },
   UNETLoader: { inputs: { unet_name: "", weight_dtype: "default" }, outputs: ["MODEL"] },
@@ -42,7 +42,8 @@ export const nodeSpecs: Record<string, NodeSpec> = {
   FluxGuidance: { inputs: { conditioning: "", guidance: 3.5 }, outputs: ["CONDITIONING"] },
   LoraLoader: { inputs: { model: "", clip: "", lora_name: "", strength_model: 1, strength_clip: 1 }, outputs: ["MODEL", "CLIP"] },
   LoraLoaderModelOnly: { inputs: { model: "", lora_name: "", strength_model: 1 }, outputs: ["MODEL"] },
-  WanImageToVideo: { inputs: { positive: "", negative: "", vae: "", width: 832, height: 480, length: 33, batch_size: 1 }, outputs: ["POSITIVE", "NEGATIVE", "LATENT"] },
+  WanImageToVideo: { inputs: { positive: "", negative: "", vae: "", width: 832, height: 480, length: 33, batch_size: 1 },
+    optionalInputs: ["clip_vision_output", "start_image"], outputs: ["POSITIVE", "NEGATIVE", "LATENT"] },
   EmptyHunyuanLatentVideo: { inputs: { width: 848, height: 480, length: 33, batch_size: 1 }, outputs: ["LATENT"] },
   CreateVideo: { inputs: { images: "", fps: 16 }, outputs: ["VIDEO"] },
   SaveImage: { inputs: { images: "", filename_prefix: "ComfyUI" } },
@@ -58,6 +59,11 @@ export const nodeSpecs: Record<string, NodeSpec> = {
 
 function node(class_type: string, inputs: Node["inputs"] = {}): Node {
   return { class_type, inputs: { ...nodeSpecs[class_type]?.inputs, ...inputs } };
+}
+
+export function inputPortNames(node: Node): string[] {
+  const spec = nodeSpecs[node.class_type];
+  return [...new Set([...Object.keys(spec?.inputs ?? {}), ...(spec?.optionalInputs ?? []), ...Object.keys(node.inputs)])];
 }
 
 const imageVideoExamples: Record<"image" | "video", Graph> = {
