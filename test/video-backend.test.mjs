@@ -227,6 +227,93 @@ test("voiceover synthesis handles encoded, binary and streaming audio", async ()
   }
 });
 
+const elevenLabs = { ...env, ELEVENLABS_API_URL: "https://speech.example/elevenlabs/", ELEVENLABS_API_KEY: "test-key", ELEVENLABS_VOICE_ID: "configured" };
+
+test("ElevenLabs-compatible synthesis prefers the selected voice, then the configured voice, then default", async (t) => {
+  const bytes = Uint8Array.of(0xff, 0xf3, 0x18, 0xc4);
+  const outbound = t.mock.method(globalThis, "fetch", async () => new Response(bytes, { headers: { "Content-Type": "audio/mpeg" } }));
+  const bindings = { ...elevenLabs, AI: { run: () => assert.fail("Should not use Workers AI") } };
+  for (const [voiceId, lang, expectedVoice, expectedLanguage] of [
+    ["selected", "jp", "selected", "ja"],
+    [undefined, "kr", "configured", "ko"],
+    [undefined, undefined, "default", undefined],
+  ]) {
+    const result = await voice("tts", { text: " Hello ", lang, voice_id: voiceId }, expectedVoice === "default"
+      ? { ...bindings, ELEVENLABS_VOICE_ID: undefined, ELEVENLABS_API_KEY: undefined } : bindings);
+    const [url, init] = outbound.mock.calls.at(-1).arguments;
+    assert.equal(url, `https://speech.example/elevenlabs/v1/text-to-speech/${expectedVoice}?output_format=mp3_44100_128`);
+    assert.equal(init.method, "POST");
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.headers.get("xi-api-key"), expectedVoice === "default" ? null : "test-key");
+    assert.deepEqual(JSON.parse(init.body), {
+      text: "Hello", ...(expectedLanguage && { language_code: expectedLanguage, model_id: "eleven_flash_v2_5" }),
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("Content-Type"), "audio/mpeg");
+    assert.equal(result.headers.get("Content-Disposition"), 'attachment; filename="voiceover.mp3"');
+    assert.deepEqual(new Uint8Array(await result.arrayBuffer()), bytes);
+  }
+  assert.equal((await voice("tts", { text: "Hello", voice_id: "../voices" }, bindings)).status, 400);
+  assert.equal(outbound.mock.callCount(), 3);
+});
+
+test("an explicit ElevenLabs model overrides the language-specific or provider default", async (t) => {
+  const outbound = t.mock.method(globalThis, "fetch", async () => new Response(Uint8Array.of(0xff), {
+    headers: { "Content-Type": "audio/mpeg" },
+  }));
+  for (const lang of ["fr", undefined]) {
+    const result = await voice("tts", { text: "Hello", lang }, { ...elevenLabs, ELEVENLABS_MODEL_ID: " voxcpm2 " });
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(outbound.mock.calls.at(-1).arguments[1].body), {
+      text: "Hello", ...(lang && { language_code: lang }), model_id: "voxcpm2",
+    });
+  }
+});
+
+test("ElevenLabs-compatible synthesis falls back to MeloTTS on errors or invalid audio, and preserves local fixtures", async (t) => {
+  const outbound = t.mock.method(globalThis, "fetch");
+  const run = t.mock.fn(async () => ({ audio: "//MYxA==" }));
+  for (const implementation of [
+    async () => Response.redirect("https://another.example/speech"),
+    async () => new Response("Unavailable", { status: 503 }),
+    async () => new Response("{}"),
+    async () => new Response("", { headers: { "Content-Type": "audio/mpeg" } }),
+    async () => { throw new Error("Network failure"); },
+  ]) {
+    outbound.mock.mockImplementation(implementation);
+    const result = await voice("tts", { text: "Hello", lang: "fr" }, { ...elevenLabs, AI: { run } });
+    assert.equal(result.status, 200);
+    assert.deepEqual(run.mock.calls.at(-1).arguments, ["@cf/myshell-ai/melotts", { prompt: "Hello", lang: "fr" }]);
+    assert.deepEqual(new Uint8Array(await result.arrayBuffer()), Uint8Array.of(0xff, 0xf3, 0x18, 0xc4));
+  }
+  assert.equal(run.mock.callCount(), 5);
+  const fixture = await voice("tts", { text: "Hello" }, { ...elevenLabs, LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  assert.equal(fixture.status, 200);
+  assert.equal(outbound.mock.callCount(), 6);
+});
+
+test("voice listing requires sign-in and only returns voice IDs and names", async (t) => {
+  const outbound = t.mock.method(globalThis, "fetch", async () => Response.json({ voices: [
+    { voice_id: "default", name: "Default", labels: {} },
+    { voice_id: "saved-voice", name: "Saved voice", preview_url: "https://speech.example/preview" },
+    { voice_id: "../other", name: "Invalid" },
+  ] }));
+  const unauthorized = await app.fetch(new Request(`${portal}/api/videos/voices`), elevenLabs);
+  assert.equal(unauthorized.status, 401);
+  const fallback = { voices: [], provider: "workers-ai" };
+  assert.deepEqual(await (await call("voices")).json(), fallback);
+  assert.equal(outbound.mock.callCount(), 0);
+  const result = await call("voices", elevenLabs);
+  assert.deepEqual(await result.json(), { voices: [{ voice_id: "default", name: "Default" }, { voice_id: "saved-voice", name: "Saved voice" }], provider: "elevenlabs" });
+  const [url, init] = outbound.mock.calls[0].arguments;
+  assert.equal(url, "https://speech.example/elevenlabs/v1/voices");
+  assert.equal(init.method ?? "GET", "GET");
+  assert.equal(init.redirect, "manual");
+  assert.equal(init.headers.get("xi-api-key"), "test-key");
+  outbound.mock.mockImplementation(async () => new Response("Unavailable", { status: 503 }));
+  assert.deepEqual(await (await call("voices", elevenLabs)).json(), fallback);
+});
+
 test("voiceover routes return 502 for provider errors and unusable results", async () => {
   for (const [path, data, invalid] of [
     ["script", { pitch: "A smart toolkit" }, { response: "  " }],

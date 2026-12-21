@@ -1,0 +1,5 @@
+# Optional ElevenLabs-compatible voiceover provider. Copy to .dev.vars for local use.
+# ELEVENLABS_API_URL=http://127.0.0.1:3900/elevenlabs
+# ELEVENLABS_VOICE_ID=default
+# ELEVENLABS_MODEL_ID=eleven_flash_v2_5
+# ELEVENLABS_API_KEY=

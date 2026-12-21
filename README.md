@@ -120,6 +120,10 @@ Brand DNA scans check public A/AAAA answers and every redirect before requesting
 | `SITE_URL` | Variable | Canonical portal origin used for session security, callbacks, and links. |
 | `ADMIN_EMAILS` | Variable | Comma-separated administrator addresses. The allowlist alone does not grant access; provision each account explicitly. |
 | `LOCAL_FIXTURES` | Local variable | Set to `true` with a `localhost` origin to use sample drafts instead of Workers AI. |
+| `ELEVENLABS_API_URL` | Optional variable | Base URL for Video Studio voice synthesis and voice listing, e.g. `https://voice.example.com/elevenlabs` for VoiceStudio or `https://api.elevenlabs.io` for ElevenLabs. |
+| `ELEVENLABS_VOICE_ID` | Optional variable | Voice to use when none is selected in the portal. Defaults to `default`, VoiceStudio’s active-engine voice. For ElevenLabs, set this to an actual voice ID. |
+| `ELEVENLABS_MODEL_ID` | Optional variable | Override the synthesis model. When unset, language-specific requests use `eleven_flash_v2_5`, and requests without a language use the provider default. VoiceStudio maps ElevenLabs model IDs to its active engine. |
+| `ELEVENLABS_API_KEY` | Optional secret | Sent as `xi-api-key`. Use the VoiceStudio backend’s `OMNIVOICE_API_KEY` or your ElevenLabs API key as appropriate. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Secrets | Google OAuth web application credentials for signing in to SocialPromote. |
 | `STRIPE_SECRET_KEY` | Secret | Stripe test or live secret API key. |
 | `STRIPE_WEBHOOK_SECRET` | Secret | Signing secret for `/api/webhooks/stripe`. |
@@ -130,6 +134,8 @@ Brand DNA scans check public A/AAAA answers and every redirect before requesting
 | `THREADS_CLIENT_ID`, `THREADS_CLIENT_SECRET` | Secrets | Threads app with `threads_basic` and `threads_content_publish`. |
 
 Set a Worker secret interactively with `npx wrangler secret put KEY` for self-hosted deployments or `npx wrangler secret put KEY --config wrangler.production.jsonc` for the hosted demo. Subscribe Stripe to `checkout.session.completed` and `customer.subscription.created`, `.updated`, and `.deleted`. Enable the Stripe customer portal separately for customer-managed subscriptions. Register the exact OAuth redirect URI `<SITE_URL>/api/social/<platform>/callback` for each enabled connector.
+
+For **Video Studio → Add Voice → AI Script & TTS**, you can use a [VoiceStudio server](https://github.com/debpalash/VoiceStudio/blob/main/docs/elevenlabs-api.md) or ElevenLabs. Copy `.dev.vars.example` to `.dev.vars` for local testing; the desktop URL only works when the local Worker can reach it. For a deployed Worker, use a reachable HTTPS endpoint and store the key as a Worker secret. Voiceover text is sent to the configured provider; if it is unavailable or unset, synthesis uses Workers AI MeloTTS (or local fixtures when enabled). Script generation and transcription are unchanged.
 
 For **Continue with Google**, create a **Web application** OAuth client in Google Auth Platform, register `https://promote.johnny-co.tech/api/auth/google/callback` as an authorized redirect URI (or `<SITE_URL>/api/auth/google/callback` on another deployment), and add both Google credentials as Wrangler secrets. Until both are set, the app hides the Google button and email/password sign-in still works. Existing users sign in with their password first, then use **Link Google account** in **Preferences** with a Google account matching their verified workspace email. Administrator access remains password-only.
 
