@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { app } from "../worker/index.ts";
+import { sanitizeVideoTimeline, timelineDuration } from "../shared/video.ts";
 
 const portal = "https://portal.example";
 const backend = "https://video.example";
@@ -15,6 +16,8 @@ const actions = {
   probe: {},
   captions: { language: "en", model: "tiny" },
   process: { removeSilence: "true", reframe916: "true", burnCaptions: "false", startSec: "0.5", endSec: "2" },
+  scenes: { threshold: "10", minDuration: "1" },
+  timeline: { timeline: JSON.stringify({ clips: [{ start: 0, end: 2 }], captions: [] }) },
 };
 
 function call(path, bindings = env, fields) {
@@ -80,6 +83,7 @@ test("configured health uses a five-second timeout and handles healthy, unreacha
 test("video uploads stream multipart data with the backend Bearer token and forward JSON and MP4 metadata", async (t) => {
   const probe = { valid: true, width: 1080, height: 1920 };
   const captions = { text: "Hello", srt: "srt", vtt: "vtt" };
+  const scenes = { duration: 2, total: 1, scenes: [{ number: 1, start: 0, end: 2, duration: 2 }] };
   const content = Uint8Array.of(0, 1, 2, 255);
   const mp4Headers = {
     "Content-Type": "video/mp4",
@@ -101,9 +105,9 @@ test("video uploads stream multipart data with the backend Bearer token and forw
     assert.equal(await upload.text(), await file.text());
     form.delete("file");
     assert.deepEqual(Object.fromEntries(form), actions[action]);
-    return action === "process"
+    return action === "process" || action === "timeline"
       ? new Response(content, { headers: { ...mp4Headers, "Set-Cookie": "unexpected=1" } })
-      : Response.json(action === "probe" ? probe : captions);
+      : Response.json({ probe, captions, scenes }[action]);
   });
   assert.deepEqual(await (await call("probe", configured, actions.probe)).json(), probe);
   assert.deepEqual(await (await call("captions", configured, actions.captions)).json(), captions);
@@ -113,7 +117,12 @@ test("video uploads stream multipart data with the backend Bearer token and forw
   assert.equal(result.headers.get("Set-Cookie"), null);
   assert.equal(result.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(new Uint8Array(await result.arrayBuffer()), content);
-  assert.equal(outbound.mock.callCount(), 3);
+  assert.deepEqual(await (await call("scenes", configured, actions.scenes)).json(), scenes);
+  const timeline = await call("timeline", configured, actions.timeline);
+  assert.equal(timeline.status, 200);
+  for (const [name, value] of Object.entries(mp4Headers)) assert.equal(timeline.headers.get(name), value);
+  assert.deepEqual(new Uint8Array(await timeline.arrayBuffer()), content);
+  assert.equal(outbound.mock.callCount(), 5);
 });
 
 test("video uploads reject non-multipart and map upstream failures to portal errors", async (t) => {
@@ -125,6 +134,8 @@ test("video uploads reject non-multipart and map upstream failures to portal err
     () => { throw new Error("private detail"); },
     () => new Response("invalid JSON"),
     () => new Response("not video"),
+    () => Response.json({ detail: "Invalid threshold." }, { status: 422 }),
+    () => Response.json({ detail: "Invalid timeline." }, { status: 422 }),
   ];
   t.mock.method(globalThis, "fetch", async () => fixtures.shift()());
   const wrongType = await app.fetch(new Request(`${portal}/api/videos/probe`, { method: "POST", headers, body: "sample" }), configured);
@@ -137,6 +148,8 @@ test("video uploads reject non-multipart and map upstream failures to portal err
     ["probe", 502, "Could not reach the video processing backend."],
     ["captions", 502, "The video processing backend returned invalid JSON."],
     ["process", 502, "The video processing backend did not return an MP4."],
+    ["scenes", 422, "Invalid threshold."],
+    ["timeline", 422, "Invalid timeline."],
   ]) {
     const result = await call(action, configured, actions[action]);
     assert.equal(result.status, status);
@@ -240,4 +253,100 @@ test("local voiceover fixtures work without an AI binding", async () => {
   assert.equal(audio.status, 200);
   assert.equal(audio.headers.get("Content-Type"), "audio/mpeg");
   assert.deepEqual(new Uint8Array(await audio.arrayBuffer()).slice(0, 4), Uint8Array.of(0xff, 0xf3, 0x18, 0xc4));
+});
+
+test("VideoAgent plan requires a session and validates the prompt, mode and duration", async () => {
+  const unauthenticated = await app.fetch(new Request(`${portal}/api/videos/agent/plan`, {
+    method: "POST", headers: { Origin: portal },
+  }), env);
+  assert.equal(unauthenticated.status, 401);
+  const bindings = { ...env, AI: { run: () => assert.fail("Invalid input must not invoke AI") } };
+  for (const data of [{}, { prompt: " " }, { prompt: "a".repeat(2001) }, { prompt: "Edit", mode: "other" },
+    { prompt: "Edit", duration: 0 }, { prompt: "Edit", duration: "4" }]) {
+    const result = await voice("agent/plan", data, bindings);
+    assert.equal(result.status, 400);
+    assert.equal(typeof (await result.json()).error, "string");
+  }
+});
+
+test("VideoAgent fixtures are deterministic for both modes without a video backend or AI", async () => {
+  const bindings = { ...env, LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" };
+  const scenes = [{ number: 1, start: 1, end: 4, duration: 3 }];
+  for (const mode of ["edit", "understand"]) {
+    const data = { prompt: "Highlight the opener", mode, scenes, transcript: "Welcome to Example." };
+    const result = await voice("agent/plan", data, bindings);
+    assert.equal(result.status, 200);
+    const plan = await result.json();
+    assert.deepEqual(await (await voice("agent/plan", data, bindings)).json(), plan);
+    assert.equal(plan.mode, mode);
+    assert.deepEqual(plan.explicitIntents, [data.prompt]);
+    assert.ok(plan.implicitIntents.length);
+    if (mode === "edit") assert.deepEqual(plan.timeline, { clips: [{ start: 1, end: 4 }], captions: [] });
+    else {
+      assert.match(plan.answer, /Welcome to Example/);
+      assert.deepEqual(plan.highlights, [{ start: 1, end: 4, text: "First detected shot" }]);
+    }
+  }
+  const empty = await voice("agent/plan", { prompt: "Edit" }, bindings);
+  assert.deepEqual((await empty.json()).timeline, { clips: [], captions: [] });
+});
+
+test("VideoAgent grounds both AI modes in supplied context and sanitizes output", async () => {
+  for (const mode of ["edit", "understand"]) {
+    const summary = { explicitIntents: ["Keep the hook", null], implicitIntents: ["Tighten pacing"], summary: "An opening hook." };
+    const raw = mode === "edit" ? { ...summary, timeline: {
+      clips: [{ start: -1, end: 5, speed: 4, volume: -1 }, { start: 2, end: 1 }],
+      captions: [{ start: 0, end: 5, text: " Hook ", kind: "add_text" }],
+    } } : { ...summary, answer: "The transcript is an introduction.",
+      highlights: [{ start: -1, end: 5, text: " Intro " }, { start: 2, end: 1, text: "Invalid" }] };
+    const bindings = { ...env, AI: { run: async (model, input) => {
+      assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+      assert.match(input.messages[0].content, new RegExp(mode));
+      assert.deepEqual(JSON.parse(input.messages[1].content), {
+        prompt: "Keep the hook", duration: 4, scenes: [{ number: 1, start: 1, end: 4, duration: 3 }],
+        productName: "Example", pitch: "A tool", transcript: "Welcome.",
+      });
+      return { response: JSON.stringify(raw) };
+    } } };
+    const result = await voice("agent/plan", {
+      prompt: " Keep the hook ", mode, duration: 4, scenes: [{ number: 1, start: 1, end: 4, duration: 15 }, { start: 2, end: 1 }],
+      transcript: "Welcome.", productName: "Example", pitch: "A tool",
+    }, bindings);
+    assert.equal(result.status, 200);
+    const plan = await result.json();
+    assert.equal(plan.mode, mode);
+    assert.deepEqual(plan.explicitIntents, ["Keep the hook"]);
+    if (mode === "edit") assert.deepEqual(plan.timeline, {
+      clips: [{ start: 0, end: 4, speed: 2, volume: 0 }],
+      captions: [{ start: 0, end: 2, text: "Hook", kind: "add_text" }],
+    });
+    else {
+      assert.equal(plan.answer, raw.answer);
+      assert.deepEqual(plan.highlights, [{ start: 0, end: 4, text: "Intro" }]);
+    }
+  }
+});
+
+test("VideoAgent returns 502 for invalid plan JSON, missing fields and unavailable AI", async () => {
+  for (const bindings of [env, ...["no JSON", '{"summary":"No timeline"}'].map((response) =>
+    ({ ...env, AI: { run: async () => ({ response }) } }))]) {
+    const result = await voice("agent/plan", { prompt: "Edit" }, bindings);
+    assert.equal(result.status, 502);
+    assert.match((await result.json()).error, /could not generate a valid VideoAgent plan/);
+  }
+});
+
+test("timeline sanitization bounds the clip and caption counts and handles invalid input", () => {
+  const timeline = sanitizeVideoTimeline({
+    clips: Array.from({ length: 35 }, () => ({ start: 0, end: 5, speed: 0.1, volume: 10 })),
+    captions: Array.from({ length: 51 }, () => ({ start: 0, end: 7, text: "Caption" })),
+  }, 3);
+  assert.equal(timeline.clips.length, 32);
+  assert.deepEqual(timeline.clips[0], { start: 0, end: 3, speed: 0.5, volume: 2 });
+  assert.equal(timeline.captions.length, 50);
+  assert.deepEqual(timeline.captions[0], { start: 0, end: 7, text: "Caption" });
+  assert.equal(timelineDuration(timeline), 192);
+  assert.deepEqual(sanitizeVideoTimeline(null, 5), { clips: [], captions: [] });
+  assert.deepEqual(sanitizeVideoTimeline({ clips: [{ start: "0", end: 5 }] }, 5), { clips: [], captions: [] });
+  assert.equal(timelineDuration({ clips: [], captions: [] }), 0);
 });

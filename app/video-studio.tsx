@@ -8,6 +8,7 @@ import { copyLimit, parseVideoUrl, sceneLabels, sceneSeconds, titleLimit, videoP
 import { api, message, type Profile } from "./api";
 import { useLanguage } from "./i18n";
 import { Heading } from "./pages";
+import { VideoAgent } from "./video-agent";
 import { composition, renderCommand } from "./video-composition";
 import { VideoProcessing } from "./video-processing";
 import { RecordVideoButton } from "./video-recorder";
@@ -188,5 +189,6 @@ export function VideoStudio({ user, refresh }: { user: Profile; refresh: () => P
       </section>
     </div>
     <VideoProcessing />
+    <VideoAgent />
   </>;
 }

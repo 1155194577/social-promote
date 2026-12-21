@@ -47,7 +47,7 @@ class VideoProcessorTest(unittest.TestCase):
         health = self.client.get("/health").json()
         self.assertEqual((health["ok"], health["busy"]), (True, False))
         self.assertEqual(set(health["tools"]), {"ffmpeg", "ffprobe", "faster_whisper", "auto_editor"})
-        for route in ("probe", "captions", "process"):
+        for route in ("probe", "captions", "process", "scenes", "timeline"):
             self.assertEqual(self.client.post(f"/v1/{route}").status_code, 401)
             self.assertEqual(self.client.post(f"/v1/{route}", headers={"Authorization": "Bearer wrong"}).status_code, 401)
         with patch.dict(os.environ, {"VIDEO_BACKEND_TOKEN": ""}):
@@ -228,6 +228,72 @@ class VideoProcessorTest(unittest.TestCase):
         self.assertEqual(self.upload("process", {"startSec": "1", "endSec": "0.5"}).status_code, 422)
         self.assertEqual(self.upload("process", {"removeSilence": "maybe"}).status_code, 422)
         self.assertEqual(self.upload("process", media=b"invalid").status_code, 422)
+
+    def test_scenes_detects_hard_cut_and_respects_minimum(self):
+        source = Path(self.directory.name) / "cuts.mp4"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=12:d=2",
+            "-f", "lavfi", "-i", "color=white:s=320x180:r=12:d=2",
+            "-filter_complex", "concat=n=2:v=1:a=0", "-c:v", "libx264", str(source),
+        ], check=True)
+        self.cuts = source.read_bytes()
+        response = self.upload("scenes", media=self.cuts)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"duration": 4, "total": 2, "scenes": [
+            {"number": 1, "start": 0, "end": 2, "duration": 2},
+            {"number": 2, "start": 2, "end": 4, "duration": 2},
+        ]})
+        self.assertEqual(self.upload("scenes", {"minDuration": "2.5"}, media=self.cuts).json()["total"], 1)
+
+    def test_scenes_no_cuts_and_invalid_input(self):
+        self.assertEqual(self.upload("scenes").json(), {"duration": 3, "total": 1, "scenes": [
+            {"number": 1, "start": 0, "end": 3, "duration": 3},
+        ]})
+        for fields in ({"threshold": "0"}, {"threshold": "101"}, {"minDuration": "nan"}):
+            self.assertEqual(self.upload("scenes", fields).status_code, 422)
+        self.assertEqual(self.upload("scenes", media=b"invalid").status_code, 422)
+
+    def test_timeline_renders_reordered_clips_with_speed_volume_and_captions(self):
+        timeline = {"clips": [{"start": 2, "end": 3, "speed": 0.5}, {"start": 0, "end": 2, "speed": 2, "volume": 0}],
+                    "captions": [{"text": "A caption", "start": 0, "end": 1, "kind": "add_text"}]}
+        response = self.upload("timeline", {"timeline": json.dumps(timeline)})
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        self.assertEqual(response.headers["Content-Type"], "video/mp4")
+        self.assertIn("attachment", response.headers["Content-Disposition"])
+        metadata = json.loads(response.headers["X-Video-Probe"])
+        self.assertEqual((metadata["videoCodec"], metadata["audioCodec"]), ("h264", "aac"))
+        self.assertAlmostEqual(metadata["duration"], 3, delta=0.15)
+        self.assertEqual(self.upload("probe", media=response.content).json(), metadata)
+        output = Path(self.directory.name) / "timeline-check.mp4"
+        output.write_bytes(response.content)
+        frame = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-ss", "0.5", "-i", str(output), "-frames:v", "1", "-pix_fmt", "gray",
+            "-f", "rawvideo", "-",
+        ])
+        self.assertGreater(max(frame), 200)
+
+    def test_timeline_without_captions_or_audio(self):
+        source = Path(self.directory.name) / "silent-source.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.path), "-c", "copy", "-an", str(source)], check=True)
+        timeline = {"clips": [{"start": 0, "end": 1}, {"start": 2, "end": 3}]}
+        response = self.upload("timeline", {"timeline": json.dumps(timeline)}, media=source.read_bytes())
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        metadata = json.loads(response.headers["X-Video-Probe"])
+        self.assertFalse(metadata["hasAudio"])
+        self.assertAlmostEqual(metadata["duration"], 2, delta=0.15)
+
+    def test_timeline_rejects_missing_empty_and_invalid_timeline(self):
+        clip = {"start": 0, "end": 1}
+        for timeline in (
+            None, {"clips": []}, {"clips": [clip] * 33}, {"clips": [{**clip, "speed": 3}]},
+            {"clips": [{**clip, "volume": -1}]}, {"clips": [{**clip, "end": 4}]},
+            {"clips": [{"start": False, "end": 1}]},
+            {"clips": [clip], "captions": [{"start": 0, "end": 2, "text": "Out of range"}]},
+            {"clips": [clip], "captions": [{"start": 0, "end": 1, "text": ""}]},
+        ):
+            fields = {"timeline": json.dumps(timeline)} if timeline is not None else None
+            with self.subTest(timeline=timeline):
+                self.assertEqual(self.upload("timeline", fields).status_code, 422)
 
     def test_portrait_preserves_display_proportions_for_anamorphic_video(self):
         with tempfile.TemporaryDirectory() as directory:

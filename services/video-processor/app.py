@@ -83,9 +83,9 @@ async def health():
 
 
 @asynccontextmanager
-async def received_media(request: Request, directory: str, allowed_fields=()):
+async def received_media(request: Request, directory: str, allowed_fields=(), max_part_size=8192):
     max_bytes = int(os.environ.get("MAX_UPLOAD_MB", "50")) * 1024 * 1024
-    max_body = max_bytes + 64 * 1024
+    max_body = max_bytes + max(64 * 1024, max_part_size + 1024)
     content_length = request.headers.get("content-length")
     if content_length is not None:
         if not content_length.isdecimal():
@@ -112,7 +112,7 @@ async def received_media(request: Request, directory: str, allowed_fields=()):
 
     try:
         form = await MultiPartParser(request.headers, limited_body(), max_files=1,
-                                     max_fields=len(allowed_fields), max_part_size=8192).parse()
+                                     max_fields=len(allowed_fields), max_part_size=max_part_size).parse()
     except UploadTooLarge as exc:
         raise HTTPException(413, exc.message) from exc
     except UploadTimedOut as exc:
@@ -409,6 +409,147 @@ async def process(request: Request):
         ) as (source, fields):
             async with job():
                 output, result = await process_video(source, fields)
+            response = TemporaryVideoResponse(output, result, directory)
+            return response
+    finally:
+        if response is None:
+            directory.cleanup()
+
+
+@api.post("/scenes")
+async def scenes(request: Request):
+    with tempfile.TemporaryDirectory(prefix="video-processor-") as directory:
+        async with received_media(request, directory, ("threshold", "minDuration")) as (source, fields):
+            try:
+                threshold = float(fields.get("threshold", 10))
+                minimum = float(fields.get("minDuration", 1))
+            except ValueError:
+                threshold, minimum = 0, 0
+            if not 0 < threshold <= 100 or not (math.isfinite(minimum) and minimum > 0):
+                raise HTTPException(422, "Threshold must be greater than 0 and at most 100, and minimum duration must be positive.")
+            async with job():
+                probe = await probe_media(source)
+                duration = probe["duration"]
+                if not probe["hasVideo"] or not duration:
+                    raise HTTPException(422, "A video with a known duration is required.")
+                filters = (f"setpts=PTS-STARTPTS,scale='min(iw,320)':-2,scdet=threshold={threshold}:"
+                           "sc_pass=1,metadata=mode=print:key=lavfi.scd.time:file=-")
+                try:
+                    cuts = await run_tool("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                                          "-filter_threads", "1", "-threads", "2", *media_input, "-i", source,
+                                          "-map", "0:V:0", "-vf", filters, "-f", "null", "-",
+                                          cwd=source.parent, capture=True)
+                except MediaCommandFailed as exc:
+                    raise HTTPException(422, "The video could not be analyzed for cuts.") from exc
+    boundaries = [0]
+    for match in re.finditer(rb"^lavfi\.scd\.time=(.+)$", cuts, re.MULTILINE):
+        cut = finite_number(match[1].decode("ascii", errors="ignore"))
+        if cut - boundaries[-1] >= minimum and duration - cut >= minimum:
+            boundaries.append(cut)
+    result = [{"number": i, "start": start, "end": end, "duration": end - start}
+              for i, (start, end) in enumerate(zip(boundaries, boundaries[1:] + [duration]), 1)]
+    return {"duration": duration, "total": len(result), "scenes": result}
+
+
+def timeline_number(value):
+    return finite_number(value, math.nan) if type(value) in (int, float) else math.nan
+
+
+def read_timeline(value, duration):
+    try:
+        data = json.loads(value or "")
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(422, "Send a valid timeline JSON object.") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(422, "Send a valid timeline JSON object.")
+    clips, captions = data.get("clips"), data.get("captions", [])
+    if not isinstance(clips, list) or not 1 <= len(clips) <= 32:
+        raise HTTPException(422, "Add 1 to 32 clips to the timeline.")
+    if not isinstance(captions, list) or len(captions) > 50:
+        raise HTTPException(422, "Add no more than 50 captions to the timeline.")
+    segments = []
+    for index, clip in enumerate(clips, 1):
+        clip = clip if isinstance(clip, dict) else {}
+        start, end = timeline_number(clip.get("start")), timeline_number(clip.get("end"))
+        speed, volume = timeline_number(clip.get("speed", 1)), timeline_number(clip.get("volume", 1))
+        if not (0 <= start < end <= duration + 0.01 and 0.5 <= speed <= 2 and 0 <= volume <= 2):
+            raise HTTPException(422, f"Clip {index} has an invalid time range, speed, or volume.")
+        segments.append((start, end, speed, volume))
+    output_duration = sum((end - start) / speed for start, end, speed, _ in segments)
+    subtitles = []
+    for index, caption in enumerate(captions, 1):
+        caption = caption if isinstance(caption, dict) else {}
+        start, end = timeline_number(caption.get("start")), timeline_number(caption.get("end"))
+        text = caption.get("text")
+        if (not isinstance(text, str) or not text.strip() or len(text) > 500
+                or not 0 <= start < end <= output_duration + 1e-9):
+            raise HTTPException(422, f"Caption {index} must have text (up to 500 characters) and a valid output time range.")
+        text = " ".join(text.splitlines()).replace("\x00", "").encode("utf-8", errors="replace").decode("utf-8")
+        subtitles.append(f"{index}\n{timestamp(start, ',')} --> {timestamp(end, ',')}\n{text}\n")
+    return segments, subtitles
+
+
+async def render_timeline(source, probe, segments, subtitles):
+    filters = []
+    fps = min(120, probe["fps"] or 30)
+    audio_source = "audio"
+    if probe["hasAudio"]:
+        offset = probe["audioOffset"]
+        timing = f"adelay={round(offset * 1000)}:all=1" if offset >= 0 else f"atrim=start={-offset:.9f},asetpts=PTS-STARTPTS"
+        filters.append(f"[0:a:0]asetpts=PTS-STARTPTS,{timing},apad[audio]")
+    else:
+        filters.append("anullsrc=sample_rate=48000:channel_layout=stereo[audio]")
+    inputs = []
+    for i, (start, end, speed, volume) in enumerate(segments):
+        duration = (end - start) / speed
+        if len(segments) == 1:
+            video, audio = "0:V:0", audio_source
+        else:
+            video, audio = f"sourcev{i}", f"sourcea{i}"
+        filters.append(f"[{video}]setpts=PTS-STARTPTS,trim=start={start:.9f}:end={end:.9f},"
+                       f"settb=AVTB,setpts=(PTS-STARTPTS)/{speed:.9f},fps={fps}:eof_action=pass,"
+                       f"tpad=stop_mode=clone:stop_duration={duration:.9f},trim=duration={duration:.9f},"
+                       f"pad=ceil(iw/2)*2:ceil(ih/2)*2[v{i}]")
+        filters.append(f"[{audio}]atrim=start={start:.9f}:end={end:.9f},asetpts=PTS-STARTPTS,"
+                       f"atempo={speed:.9f},volume={volume:.9f},apad,atrim=duration={duration:.9f}[a{i}]")
+        inputs.append(f"[v{i}][a{i}]")
+    if len(segments) > 1:
+        filters.insert(1, f"[0:V:0]split={len(segments)}" + "".join(f"[sourcev{i}]" for i in range(len(segments))))
+        filters.insert(2, f"[{audio_source}]asplit={len(segments)}" + "".join(f"[sourcea{i}]" for i in range(len(segments))))
+    filters.append(f"{''.join(inputs)}concat=n={len(segments)}:v=1:a=1[joined][outa]")
+    video_filter = f"[joined]fps={fps}:eof_action=pass"
+    if subtitles:
+        source.with_name("timeline.srt").write_text("\n".join(subtitles), encoding="utf-8")
+        video_filter += ",subtitles=filename=timeline.srt"
+    filters.append(video_filter + "[video]")
+    if not probe["hasAudio"]:
+        filters.append("[outa]anullsink")
+    output = source.with_name("timeline.mp4")
+    audio_map = ("-map", "[outa]") if probe["hasAudio"] else ()
+    output_duration = sum((end - start) / speed for start, end, speed, _ in segments)
+    try:
+        await ffmpeg(source, "-filter_complex_threads", "1", "-filter_complex", ";".join(filters),
+                     "-map", "[video]", *audio_map, "-t", f"{output_duration:.9f}", *video_encode, output)
+    except MediaCommandFailed as exc:
+        raise HTTPException(422, "The timeline could not be rendered.") from exc
+    result = await probe_media(output)
+    if not result["duration"] or result["videoCodec"] != "h264" or (probe["hasAudio"] and result["audioCodec"] != "aac"):
+        raise HTTPException(500, "The rendered timeline failed verification.")
+    return output, result
+
+
+@api.post("/timeline")
+async def timeline(request: Request):
+    directory = tempfile.TemporaryDirectory(prefix="video-processor-")
+    response = None
+    try:
+        async with received_media(request, directory.name, ("timeline",), max_part_size=320 * 1024) as (source, fields):
+            async with job():
+                probe = await probe_media(source, audio_timing=True)
+                if not probe["hasVideo"] or not probe["duration"]:
+                    raise HTTPException(422, "A video with a known duration is required.")
+                segments, subtitles = read_timeline(fields.get("timeline"), probe["duration"])
+                output, result = await render_timeline(source, probe, segments, subtitles)
             response = TemporaryVideoResponse(output, result, directory)
             return response
     finally:
