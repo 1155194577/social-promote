@@ -118,3 +118,8 @@ export const regionPresetIds = Object.keys(regionPresets) as RegionPresetId[];
 export function getRegionPreset(id: unknown) {
   return typeof id === "string" && Object.hasOwn(regionPresets, id) ? regionPresets[id as RegionPresetId] : undefined;
 }
+
+export function matchRegionPreset(regions?: string): RegionPresetId | undefined {
+  const match = regions?.trim().toLowerCase();
+  return regionPresetIds.find((id) => id === match || regionPresets[id].name.toLowerCase() === match);
+}

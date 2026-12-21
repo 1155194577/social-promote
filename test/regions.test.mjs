@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultPlatformIds } from "../shared/catalog.ts";
 import { tones } from "../shared/onboarding.ts";
-import { getRegionPreset, regionPresetIds, regionPresets } from "../shared/regions.ts";
+import { getRegionPreset, matchRegionPreset, regionPresetIds, regionPresets } from "../shared/regions.ts";
 
 test("all target market presets resolve to complete settings and map coordinates", () => {
   assert.deepEqual(regionPresetIds, ["hk", "cn", "tw", "sea", "central_asia", "jp_kr", "us", "uk", "de", "fr", "es", "it", "nl_nordics"]);
@@ -26,4 +26,14 @@ test("all target market presets resolve to complete settings and map coordinates
 
 test("empty and unknown regions do not resolve, including inherited keys", () => {
   for (const id of ["", undefined, null, "eu", "constructor", "__proto__"]) assert.equal(getRegionPreset(id), undefined);
+});
+
+test("onboarding regions match preset IDs or display names, ignoring case and surrounding spaces", () => {
+  for (const id of regionPresetIds) {
+    assert.equal(matchRegionPreset(id.toUpperCase()), id);
+    assert.equal(matchRegionPreset(` ${regionPresets[id].name.toUpperCase()} `), id);
+  }
+  for (const value of [undefined, "", "  ", "Global / Custom", "Hong Kong, Taiwan", "constructor"]) {
+    assert.equal(matchRegionPreset(value), undefined);
+  }
 });
