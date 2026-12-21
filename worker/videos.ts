@@ -113,9 +113,11 @@ videos.get("/voices", async (c) => {
 
 async function elevenLabsAudio(env: Env, text: string, voiceId: string, language?: string) {
   try {
+    const modelId = env.ELEVENLABS_MODEL_ID?.trim() || (language ? "eleven_flash_v2_5" : undefined);
     const response = await fetchElevenLabs(env, `text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
       text,
       ...(language && { language_code: language === "jp" ? "ja" : language === "kr" ? "ko" : language }),
+      ...(modelId && { model_id: modelId }),
     });
     if (response.ok && response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "audio/mpeg") {
       const audio = await response.arrayBuffer();

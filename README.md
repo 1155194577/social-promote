@@ -122,6 +122,7 @@ Brand DNA scans check public A/AAAA answers and every redirect before requesting
 | `LOCAL_FIXTURES` | Local variable | Set to `true` with a `localhost` origin to use sample drafts instead of Workers AI. |
 | `ELEVENLABS_API_URL` | Optional variable | Base URL for Video Studio voice synthesis and voice listing, e.g. `https://voice.example.com/elevenlabs` for VoiceStudio or `https://api.elevenlabs.io` for ElevenLabs. |
 | `ELEVENLABS_VOICE_ID` | Optional variable | Voice to use when none is selected in the portal. Defaults to `default`, VoiceStudio’s active-engine voice. For ElevenLabs, set this to an actual voice ID. |
+| `ELEVENLABS_MODEL_ID` | Optional variable | Override the synthesis model. When unset, language-specific requests use `eleven_flash_v2_5`, and requests without a language use the provider default. VoiceStudio maps ElevenLabs model IDs to its active engine. |
 | `ELEVENLABS_API_KEY` | Optional secret | Sent as `xi-api-key`. Use the VoiceStudio backend’s `OMNIVOICE_API_KEY` or your ElevenLabs API key as appropriate. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Secrets | Google OAuth web application credentials for signing in to SocialPromote. |
 | `STRIPE_SECRET_KEY` | Secret | Stripe test or live secret API key. |

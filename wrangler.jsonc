@@ -18,7 +18,7 @@
   ],
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
-    // Optional: ELEVENLABS_API_URL and ELEVENLABS_VOICE_ID. Store ELEVENLABS_API_KEY as a Worker secret.
+    // Optional: ELEVENLABS_API_URL, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL_ID. Store ELEVENLABS_API_KEY as a Worker secret.
     "SITE_URL": "https://social-promote.example.com"
   }
 }

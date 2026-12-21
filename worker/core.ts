@@ -32,6 +32,7 @@ export interface Env {
   ELEVENLABS_API_URL?: string;
   ELEVENLABS_API_KEY?: string;
   ELEVENLABS_VOICE_ID?: string;
+  ELEVENLABS_MODEL_ID?: string;
   COMFY_MODAL_URL?: string;
   COMFY_MODAL_TOKEN?: string;
 }

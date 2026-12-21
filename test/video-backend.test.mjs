@@ -245,7 +245,9 @@ test("ElevenLabs-compatible synthesis prefers the selected voice, then the confi
     assert.equal(init.method, "POST");
     assert.equal(init.redirect, "manual");
     assert.equal(init.headers.get("xi-api-key"), expectedVoice === "default" ? null : "test-key");
-    assert.deepEqual(JSON.parse(init.body), { text: "Hello", ...(expectedLanguage && { language_code: expectedLanguage }) });
+    assert.deepEqual(JSON.parse(init.body), {
+      text: "Hello", ...(expectedLanguage && { language_code: expectedLanguage, model_id: "eleven_flash_v2_5" }),
+    });
     assert.equal(result.status, 200);
     assert.equal(result.headers.get("Content-Type"), "audio/mpeg");
     assert.equal(result.headers.get("Content-Disposition"), 'attachment; filename="voiceover.mp3"');
@@ -253,6 +255,19 @@ test("ElevenLabs-compatible synthesis prefers the selected voice, then the confi
   }
   assert.equal((await voice("tts", { text: "Hello", voice_id: "../voices" }, bindings)).status, 400);
   assert.equal(outbound.mock.callCount(), 3);
+});
+
+test("an explicit ElevenLabs model overrides the language-specific or provider default", async (t) => {
+  const outbound = t.mock.method(globalThis, "fetch", async () => new Response(Uint8Array.of(0xff), {
+    headers: { "Content-Type": "audio/mpeg" },
+  }));
+  for (const lang of ["fr", undefined]) {
+    const result = await voice("tts", { text: "Hello", lang }, { ...elevenLabs, ELEVENLABS_MODEL_ID: " voxcpm2 " });
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(outbound.mock.calls.at(-1).arguments[1].body), {
+      text: "Hello", ...(lang && { language_code: lang }), model_id: "voxcpm2",
+    });
+  }
 });
 
 test("ElevenLabs-compatible synthesis falls back to MeloTTS on errors or invalid audio, and preserves local fixtures", async (t) => {
