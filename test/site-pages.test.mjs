@@ -382,6 +382,23 @@ test("GitHub import keeps README screenshots when the fallback tree request is r
   assert.equal(page.hero_image_url, "https://raw.githubusercontent.com/Alice/Demo/refs/heads/main/demo.png");
 });
 
+test("GitHub import normalizes raw and blob README screenshot links", async (t) => {
+  const { request } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url === githubRepo) return Response.json(repoDetails);
+    if (url === githubRepo + "/readme") return Response.json({ path: "README.md", encoding: "base64", content: btoa(
+      "![Raw](https://github.com/Alice/Demo/raw/refs/heads/main/screenshot.png)\n![Blob](https://github.com/Alice/Demo/blob/main/another.png?raw=true)",
+    ) });
+    return new Response(null, { status: 404 });
+  });
+  const result = await request(githubImport, "POST", { repo: "alice/demo" });
+  assert.equal(result.status, 201);
+  const { pageId } = await result.json();
+  const { page } = await (await request(route + "/" + pageId)).json();
+  assert.equal(page.hero_image_url, "https://raw.githubusercontent.com/Alice/Demo/refs/heads/main/screenshot.png");
+  assert.equal(page.sections.find(({ heading }) => heading === "Screenshots").body, "![Project screenshot](https://raw.githubusercontent.com/Alice/Demo/main/another.png)");
+});
+
 test("Free and Starter share a three-item cap across draft, published, landing and blog content", async (t) => {
   const { request, sqlite } = await setup(t);
   sqlite.exec("UPDATE users SET plan = 'starter' WHERE id = 'other'");

@@ -97,9 +97,10 @@ function readmeImages(markdown: string, fullName: string, branch: string, readme
       const url = new URL(source.startsWith("/") && !source.startsWith("//") ? source.slice(1) : source,
         source.startsWith("/") ? base : base + (directory ? encodePath(directory) + "/" : ""));
       if (url.protocol !== "https:" || url.username || url.password || url.port || /badge|shields\.io/i.test(url.pathname)) continue;
-      if (url.hostname === "github.com" && /^\/[^/]+\/[^/]+\/blob\//.test(url.pathname)) {
+      const githubFile = /^(\/[^/]+\/[^/]+)\/(?:blob|raw)\//;
+      if (url.hostname === "github.com" && githubFile.test(url.pathname)) {
         url.hostname = "raw.githubusercontent.com";
-        url.pathname = url.pathname.replace(/^(\/[^/]+\/[^/]+)\/blob\//, "$1/");
+        url.pathname = url.pathname.replace(githubFile, "$1/");
         url.search = "";
       }
       const relative = !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source);
