@@ -33,6 +33,9 @@ Open <http://localhost:8787>, join the beta, and generate a campaign using any p
 ## What you can do
 
 - **Draft for standard or regional channels.** Get hooks, copy, and hashtags for X, LinkedIn, Threads, Instagram, Facebook, YouTube, TikTok, Reddit, Discord, Xiaohongshu, WeChat, WhatsApp, Carousell, Telegram, and Substack. Select a market on the map for local channel recommendations, language, tone, and posting windows, or add an uncommon social platform by name.
+  - **Germany / DACH:** Draft in German for XING, Kleinanzeigen (Germany), willhaben (Austria), and Ricardo or tutti.ch (Switzerland). The preset includes reminders about Impressum, data protection, and consent for cold outreach.
+  - **Central Asia:** Draft for Telegram, VK, OLX.kz, Kaspi.kz, OLX.uz, Uzum, and 2GIS with Russian, Kazakh, and Uzbek copy guidance.
+  - The new regional channels are manual copy packs. Check the site's listing and promotion rules before posting, and omit links or hashtags where they aren't allowed.
 - **Make drafts your own.** The optional onboarding questions set default product details, audience, campaign goal, tone, and channel. Edit them any time under Preferences.
 - **Scan your Brand DNA.** In onboarding or Preferences, confirm you’re authorized to scan a public website and optional social profiles. Review and edit the resulting brand voice, palette, audience, and writing guidance. Social sites and some protected websites may block scanning; paste public sample posts or a bio instead. New campaign drafts, HyperFrames storyboards, and customer-service reply drafts under Traction use your saved profile.
 - **See what drives traffic.** Each draft gets a `/r/<code>` link with platform and campaign UTMs. Traction shows countries, social platforms, UTC hourly and daily trends, devices, conversions, and a CSV with region and city.

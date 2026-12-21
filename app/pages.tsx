@@ -165,6 +165,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
             <Stack direction="row" flexWrap="wrap" gap={1}>{preset.platforms.map((id) => <PlatformLabel key={id} platform={id} />)}</Stack>
             <div><strong>{t("regions.language")}</strong> {preset.language} · {t(`onboarding.tones.${preset.tone}`)}</div>
             <div><strong>{t("regions.windows")}</strong> {preset.postingWindows.join(" · ")} ({preset.timezone})</div>
+            <div><strong>{t("regions.guidance")}</strong> {preset.guidance}</div>
           </Stack>}
           <Button type="button" onClick={() => setOtherOpen(!showOther)} aria-expanded={showOther} sx={{ alignSelf: "flex-start" }}>
             {showOther ? t("regions.removeOther") : t("regions.addOther")}

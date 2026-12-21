@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Checkbox, Chip, CircularProgress, FormControlLabel, MenuItem, Stack, Step, StepLabel, Stepper, TextField } from "@mui/material";
-import { defaultPlatformIds, type Platform } from "../shared/catalog";
+import { copyPlatformIds, type Platform } from "../shared/catalog";
 import { frequencies, goals, tones, type OnboardingState, type Preferences } from "../shared/onboarding";
 import { regionPresetIds, regionPresets, type RegionPresetId } from "../shared/regions";
 import { api, message } from "./api";
@@ -96,7 +96,7 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
               <TextField label={t("onboarding.frequency")} select value={values.frequency} onChange={(e) => set("frequency", e.target.value as Preferences["frequency"])}>{(Object.keys(frequencies) as Preferences["frequency"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.frequencies.${key}`)}</MenuItem>)}</TextField>
               <fieldset className="setup-channels">
                 <legend>{t("onboarding.platforms")}</legend>
-                {defaultPlatformIds.map((id) => <FormControlLabel key={id} control={<Checkbox checked={values.platforms.includes(id)} onChange={() => toggle(id)} />} label={<PlatformLabel platform={id} />} />)}
+                {copyPlatformIds.map((id) => <FormControlLabel key={id} control={<Checkbox checked={values.platforms.includes(id)} onChange={() => toggle(id)} />} label={<PlatformLabel platform={id} />} />)}
                 <FormControlLabel control={<Checkbox checked={values.platforms.includes("other")} onChange={() => toggle("other")} />} label={t("regions.other")} />
               </fieldset>
               {values.platforms.includes("other") && <TextField label={t("regions.other")} value={values.customPlatform ?? ""} onChange={(e) => set("customPlatform", e.target.value)}

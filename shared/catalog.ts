@@ -16,12 +16,24 @@ export const platforms = {
   carousell: { name: "Carousell", strategy: "A clear marketplace listing title and concise description highlighting key features, use cases, and a call to action", max: 1600 },
   telegram: { name: "Telegram", strategy: "A concise channel announcement with a clear link and call to action", max: 1200 },
   substack: { name: "Substack", strategy: "A compelling newsletter subject and opening, followed by useful context and a clear invitation to subscribe or reply", max: 2000 },
+  xing: { name: "XING", strategy: "A German-language professional post with a concrete takeaway for the DACH audience", max: 1200, regionalOnly: true },
+  kleinanzeigen: { name: "Kleinanzeigen", strategy: "A factual listing for Germany with a clear title and offer details; mention price in euros, location, or pickup only if supplied", max: 1600, regionalOnly: true },
+  willhaben: { name: "willhaben", strategy: "A concise listing for Austria in local German; mention price in euros, location, or pickup only if supplied", max: 1600, regionalOnly: true },
+  ricardo: { name: "Ricardo", strategy: "A Swiss German-language marketplace listing with a specific title and clear product details; avoid invented prices or auction terms", max: 1600, regionalOnly: true },
+  tutti: { name: "tutti.ch", strategy: "A Swiss classifieds listing with a clear title; mention price in CHF, location, or pickup only if supplied", max: 1600, regionalOnly: true },
+  vk: { name: "VK", strategy: "A community post with a practical hook and a discussion prompt appropriate to the local group", max: 1600, regionalOnly: true },
+  olx_kz: { name: "OLX.kz", strategy: "A clear Kazakhstan classifieds listing in Kazakh or Russian as appropriate; use tenge for any supplied local price", max: 1600, regionalOnly: true },
+  olx_uz: { name: "OLX.uz", strategy: "A clear Uzbekistan classifieds listing in Uzbek or Russian as appropriate; use Uzbek soʻm for any supplied local price", max: 1600, regionalOnly: true },
+  kaspi: { name: "Kaspi.kz", strategy: "A Kazakhstan marketplace product-card draft with a searchable title, verified specifications, and no invented pricing or delivery promises", max: 1600, regionalOnly: true },
+  uzum: { name: "Uzum", strategy: "An Uzbekistan marketplace product-card draft with a searchable Uzbek title and factual benefits and specifications", max: 1600, regionalOnly: true },
+  "2gis": { name: "2GIS", strategy: "A short local-business directory description using only verified services and location details, with no invented hours or contact information", max: 1000, regionalOnly: true },
   other: { name: "Other", strategy: "A tailored post for a custom or regional social platform", max: 1600 },
 } as const;
 
 export type Platform = keyof typeof platforms;
 export const platformIds = Object.keys(platforms) as Platform[];
-export const defaultPlatformIds = platformIds.filter((platform) => platform !== "other");
+export const copyPlatformIds = platformIds.filter((platform) => platform !== "other");
+export const defaultPlatformIds = copyPlatformIds.filter((platform) => !("regionalOnly" in platforms[platform]));
 
 export const plans = {
   beta: { name: "Free Beta", generation: 50, publishing: 50 },
