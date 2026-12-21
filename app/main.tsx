@@ -308,7 +308,7 @@ function App() {
           path === "/pages" ? <SitePages refresh={refresh} navigate={navigate} /> :
           path === "/assets" ? <AssetLibrary /> :
           path === "/videos" ? <VideoStudio user={user} refresh={refresh} /> :
-          path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio user={user} refresh={refresh} /></Suspense> :
+          path === "/studio" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingStudio")} />}><Studio key={user.id} user={user} refresh={refresh} /></Suspense> :
           path === "/comfyui" ? <Suspense fallback={<CircularProgress aria-label={t("nav.comfyui")} />}><ComfyUI key={user.id} account={user.id} /></Suspense> :
           path === "/support" ? <SupportDesk refresh={refresh} /> : path === "/evergreen" ? <Evergreen /> :
           path === "/crm" ? <Suspense fallback={<CircularProgress aria-label={t("nav.loadingCrm")} />}><Crm /></Suspense> :
