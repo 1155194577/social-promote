@@ -73,7 +73,12 @@ auth.get("/google/callback", async (c) => {
   if (!config) throw new HttpError(503, "Google sign-in is not configured. Continue with email and password.");
   const flow = await googleFlow(c, config);
   c.header("Referrer-Policy", "no-referrer");
-  const finish = (status: string) => c.redirect(`${flow.screen}${flow.plan}${flow.plan ? "&" : "?"}google=${status}`);
+  const finish = (status: string) => {
+    const params = new URLSearchParams(flow.plan.replace(/^\?/, ""));
+    if (flow.ref && flow.screen === "/signup") params.set("ref", flow.ref);
+    params.set("google", status);
+    return c.redirect(`${flow.screen}?${params.toString()}`);
+  };
   const code = c.req.query("code");
   if (!code || c.req.query("error")) return finish("failed");
   const identity = await googleIdentity(c, config, flow, code).catch(() => null);
