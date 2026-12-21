@@ -177,15 +177,26 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   const { payload: { campaign: global } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, title: "Global Northstar", regionPreset: "", customPlatform: "" } });
   assert.deepEqual(global.posts.map(({ platform }) => platform), defaultPlatformIds);
   const { mapX, mapY, ...targetRegion } = regionPresets.central_asia;
-  const { payload: { campaign: regional } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "central_asia", customPlatform: "  VK  " } });
+  const { payload: { campaign: regional } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "central_asia", customPlatform: "  LINE  " } });
   assert.deepEqual(regional.posts.map(({ platform }) => platform), [...targetRegion.platforms, "other"]);
   const regionalPrompt = prompts.find(({ data }) => data.title === campaignData.title);
   assert.deepEqual(regionalPrompt.data.targetRegion, targetRegion);
-  assert.equal(regionalPrompt.data.customPlatform, "VK");
+  assert.equal(regionalPrompt.data.customPlatform, "LINE");
   assert.match(regionalPrompt.instruction, /Adapt the draft language, tone and local angle to targetRegion/);
   assert.match(regionalPrompt.instruction, /Tailor that draft to the named platform's conventions/);
+  assert.match(regionalPrompt.instruction, /olx_kz:.*Kazakh or Russian.*olx_uz:.*Uzbek or Russian/);
+  const dachTitle = "DACH Northstar";
+  const { payload: { campaign: dach } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, title: dachTitle, regionPreset: "de" } });
+  assert.deepEqual(dach.posts.map(({ platform }) => platform), [...regionPresets.de.platforms]);
+  const dachPrompt = prompts.find(({ data }) => data.title === dachTitle);
+  assert.match(dachPrompt.data.targetRegion.guidance, /Impressum.*opt-in.*GDPR.*UWG/);
+  assert.match(dachPrompt.instruction, /xing:.*German-language.*kleinanzeigen:.*Germany.*willhaben:.*Austria/);
   const { payload: { campaigns } } = await send("/campaigns", 200, { cookie });
   assert.ok(campaigns.find(({ id }) => id === regional.id).posts.some(({ platform }) => platform === "other"));
+  for (const campaign of [regional, dach]) {
+    assert.deepEqual(new Set(campaigns.find(({ id }) => id === campaign.id).posts.map(({ platform }) => platform)),
+      new Set(campaign.posts.map(({ platform }) => platform)));
+  }
   const preferences = {
     name: "Northstar", url: site, category: "Notes for small teams", goal: "awareness", platforms: ["other"], customPlatform: "  LINE  ",
     audience: "Small teams", regions: "Central Asia", tone: "conversational", frequency: "weekly",
@@ -193,8 +204,21 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   await send("/onboarding", 400, { cookie, method: "PUT", data: { ...preferences, customPlatform: "" } });
   await send("/onboarding", 200, { cookie, method: "PUT", data: preferences });
   assert.deepEqual((await send("/onboarding", 200, { cookie })).payload.preferences, { ...preferences, customPlatform: "LINE" });
+  await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, customPlatform: " vK " } });
+  const { payload: { preferences: legacyPreferences } } = await send("/onboarding", 200, { cookie });
+  const legacyTitle = "Central Asia legacy VK";
+  const { payload: { campaign: legacyVK } } = await send("/campaigns", 201, { cookie, data: {
+    ...campaignData, title: legacyTitle, regionPreset: "central_asia", customPlatform: legacyPreferences.customPlatform,
+  } });
+  assert.deepEqual(legacyVK.posts.map(({ platform }) => platform), [...targetRegion.platforms]);
+  assert.equal(prompts.find(({ data }) => data.title === legacyTitle).data.customPlatform, "");
   await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, platforms: ["telegram"] } });
   assert.equal((await send("/onboarding", 200, { cookie })).payload.preferences.customPlatform, undefined);
+  await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, regions: "", platforms: ["xing"] } });
+  const { payload: { campaign: savedGlobal } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "" } });
+  assert.deepEqual(savedGlobal.posts.map(({ platform }) => platform), [...defaultPlatformIds, "xing"]);
+  const { payload: { campaign: savedRegional } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "central_asia" } });
+  assert.deepEqual(savedRegional.posts.map(({ platform }) => platform), [...targetRegion.platforms]);
   const { payload: { value } } = await send("/api-keys", 201, { cookie, data: { name: "Brand video test" } });
   const { payload: storyboard } = await send("/v1/videos/draft", 200, { authorization: `Bearer ${value}`, data: { campaignId: campaign.id } });
   assert.deepEqual(storyboard.theme, { palette: profile.palette, tone: profile.tone, soul: profile.soul });

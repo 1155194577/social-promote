@@ -1,4 +1,4 @@
-import { siDiscord, siFacebook, siInstagram, siReddit, siSubstack, siTelegram, siThreads, siTiktok, siWechat, siWhatsapp, siX, siXiaohongshu, siYoutube } from "simple-icons";
+import { siDiscord, siFacebook, siInstagram, siKleinanzeigen, siReddit, siSubstack, siTelegram, siThreads, siTiktok, siVk, siWechat, siWhatsapp, siX, siXiaohongshu, siXing, siYoutube } from "simple-icons";
 import type { Platform } from "../shared/catalog";
 
 export const platformBrands = {
@@ -20,5 +20,16 @@ export const platformBrands = {
   },
   telegram: siTelegram,
   substack: { ...siSubstack, hex: "FF6719" },
+  xing: siXing,
+  kleinanzeigen: siKleinanzeigen,
+  willhaben: { hex: "0077B9", monogram: "w" },
+  ricardo: { hex: "D14300", monogram: "r" },
+  tutti: { hex: "CB125A", monogram: "t" },
+  vk: siVk,
+  olx_kz: { hex: "413DF5", monogram: "KZ" },
+  olx_uz: { hex: "413DF5", monogram: "UZ" },
+  kaspi: { hex: "C82621", monogram: "K" },
+  uzum: { hex: "7000FF", monogram: "U" },
+  "2gis": { hex: "337D23", monogram: "2" },
   other: { hex: "64748B", path: "M4 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" },
-} satisfies Record<Platform, { hex: string; path?: string }>;
+} satisfies Record<Platform, { hex: string; path?: string; monogram?: string }>;

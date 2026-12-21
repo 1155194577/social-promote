@@ -49,9 +49,9 @@ export const regionPresets = {
   },
   central_asia: {
     name: "Central Asia", language: "Russian / Kazakh / Uzbek", tone: "conversational",
-    platforms: ["telegram", "instagram", "whatsapp", "tiktok"],
+    platforms: ["telegram", "vk", "olx_kz", "olx_uz", "kaspi", "uzum", "2gis", "instagram", "whatsapp", "tiktok"],
     timezone: "Asia/Almaty", postingWindows: ["12:00–14:00 ALMT", "18:30–21:30 ALMT"],
-    guidance: "Write in natural Russian with Kazakh or Uzbek regional context where helpful, suited to Telegram channels, Instagram, and WhatsApp sharing.",
+    guidance: "Use natural Russian for Russian-speaking audiences, Kazakh for Kazakh-speaking audiences in Kazakhstan, and Uzbek for Uzbek-speaking audiences in Uzbekistan. Use Telegram channels and VK communities where local group rules allow promotion. Use OLX.kz and Kaspi.kz for eligible offers in Kazakhstan, OLX.uz and Uzum in Uzbekistan, and 2GIS for verified local businesses in supported cities. Check language, channel availability, and group rules for each audience, including in Kyrgyzstan; do not assume one version fits all markets.",
     ...point(66.9, 43.3),
   },
   jp_kr: {
@@ -77,9 +77,9 @@ export const regionPresets = {
   },
   de: {
     name: "Germany / DACH", language: "German (Deutsch)", tone: "professional",
-    platforms: ["linkedin", "instagram", "whatsapp", "youtube", "x", "reddit"],
+    platforms: ["linkedin", "xing", "kleinanzeigen", "willhaben", "ricardo", "tutti", "instagram", "whatsapp", "youtube", "x", "reddit"],
     timezone: "Europe/Berlin", postingWindows: ["08:00–10:00 CET/CEST", "12:00–13:30 CET/CEST", "18:00–20:00 CET/CEST"],
-    guidance: "Write clear German with concrete details, transparent claims, and a respectful tone.",
+    guidance: "Write clear, respectful German with concrete details. Use XING for professional audiences, Kleinanzeigen for eligible offers in Germany, willhaben in Austria, and Ricardo or tutti.ch in Switzerland. Use Swiss Standard German (ss instead of ß) for German-speaking Switzerland. Provide an accessible Impressum or provider disclosure where required and check local rules. For cold email or direct messages, get opt-in unless a valid local exception applies; follow applicable GDPR, national unfair-competition (UWG) and e-marketing rules, and Swiss data-protection rules.",
     ...point(10.45, 51.16),
   },
   fr: {
