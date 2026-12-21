@@ -131,7 +131,7 @@ export async function fetchGitHubRepo(input: unknown) {
   const markdown = readmeText(readme);
   const images = readmeImages(markdown, fullName, branch, text(readme?.path, 1000));
   if (images.size < imageLimit) {
-    const tree = object(await github(`${endpoint}/git/trees/${encodeURIComponent(branch)}?recursive=1`, 1_500_000, true));
+    const tree = object(await github(`${endpoint}/git/trees/${encodeURIComponent(branch)}?recursive=1`, 1_500_000, true).catch(() => undefined));
     for (const value of Array.isArray(tree?.tree) ? tree.tree : []) {
       const item = object(value);
       const path = text(item?.path, 1000);

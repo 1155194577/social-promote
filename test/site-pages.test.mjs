@@ -364,6 +364,24 @@ test("GitHub import rolls back the campaign and generation charge when another p
   assert.equal(sqlite.prepare("SELECT credits FROM users WHERE id = 'owner'").get().credits, 5);
 });
 
+test("GitHub import keeps README screenshots when the fallback tree request is rate-limited", async (t) => {
+  const { request } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  const tree = githubRepo + "/git/trees/main?recursive=1";
+  const fetched = t.mock.method(globalThis, "fetch", async (url) => {
+    if (url === githubRepo) return Response.json(repoDetails);
+    if (url === githubRepo + "/readme") return Response.json({ path: "README.md", encoding: "base64", content: btoa("![Demo](./demo.png)") });
+    if (url === githubRepo + "/releases?per_page=3") return Response.json([]);
+    if (url === tree) return new Response(null, { status: 403, headers: { "X-RateLimit-Remaining": "0" } });
+    assert.fail(`Unexpected GitHub URL: ${url}`);
+  });
+  const result = await request(githubImport, "POST", { repo: "alice/demo" });
+  assert.equal(result.status, 201);
+  assert.ok(fetched.mock.calls.some(({ arguments: [url] }) => url === tree));
+  const { pageId } = await result.json();
+  const { page } = await (await request(route + "/" + pageId)).json();
+  assert.equal(page.hero_image_url, "https://raw.githubusercontent.com/Alice/Demo/refs/heads/main/demo.png");
+});
+
 test("Free and Starter share a three-item cap across draft, published, landing and blog content", async (t) => {
   const { request, sqlite } = await setup(t);
   sqlite.exec("UPDATE users SET plan = 'starter' WHERE id = 'other'");
