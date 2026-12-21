@@ -20,6 +20,7 @@ import { publicSupport, publicSupportPath, support } from "./support.ts";
 import { evergreen, runEvergreen } from "./evergreen.ts";
 import { assets, publicAssets } from "./assets.ts";
 import { comfyAgent, comfyApiPath, comfyStudio } from "./comfyui.ts";
+import { publicSitePage, sitePages } from "./site-pages.ts";
 
 export const app = new Hono<App>();
 app.onError((error, c) => {
@@ -47,7 +48,7 @@ app.route("/api/studio/shared", sharedStudio);
 app.route("/api/public/support", publicSupport);
 app.route("/api/public/leads", publicLeads);
 app.route("/api/public/assets", publicAssets);
-for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions", "assets", "comfyui-studio"]) {
+for (const path of ["campaigns", "traction", "social", "billing", "admin", "onboarding", "api-keys", "studio", "engagement", "experiments", "support", "evergreen", "crm", "videos", "brand-dna", "decisions", "assets", "comfyui-studio", "site-pages"]) {
   app.use(`/api/${path}`, authenticate);
   app.use(`/api/${path}/*`, authenticate);
 }
@@ -57,6 +58,7 @@ app.route("/api/videos", videos);
 app.route("/api/onboarding", onboarding);
 app.route("/api/brand-dna", brandDNA);
 app.route("/api/assets", assets);
+app.route("/api/site-pages", sitePages);
 app.route("/api/studio", studio);
 app.route("/api/traction", analytics);
 app.route("/api/engagement", engagement);
@@ -75,6 +77,8 @@ app.route("/api/v1", agentRest);
 app.route("/mcp", mcp);
 app.get("/openapi.json", openapi);
 app.route("/r", redirects);
+app.get("/p/:slug", (c) => publicSitePage(c, "landing"));
+app.get("/blog/:slug", (c) => publicSitePage(c, "blog"));
 
 export default {
   fetch: app.fetch,

@@ -201,13 +201,14 @@ campaigns.post("/:postId/experiment", async (c) => {
   return c.json({ variant }, 201);
 });
 
-async function campaignDetails(c: Ctx, data: Record<string, unknown>) {
+async function campaignDetails(c: Ctx, data: Record<string, unknown>, sitePage = false) {
   const { preferences } = await getOnboarding(c.env.DB, c.get("user").id);
   const value = str(data.url ?? preferences?.url, 2048, "product URL");
   let url: URL;
   try {
     url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".")) throw new Error();
+    const localPage = sitePage && url.origin === site(c) && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if ((!localPage && (url.protocol !== "https:" || !url.hostname.includes("."))) || url.username || url.password) throw new Error();
   } catch {
     throw new HttpError(400, "Enter a public HTTPS product URL.");
   }
@@ -223,7 +224,7 @@ function insertCampaign(c: Ctx, id: string, { title, url, description }: Details
   return c.env.DB.prepare("INSERT INTO campaigns (id, user_id, title, url, description) VALUES (?, ?, ?, ?, ?)").bind(id, c.get("user").id, title, url, description);
 }
 
-async function checkGeneration(c: Ctx) {
+export async function checkGeneration(c: Ctx) {
   const account = await summary(c.env.DB, c.get("user"));
   if (account.usage.generation.used >= account.usage.generation.limit) throw new HttpError(429, "You reached your monthly plan quota.");
   if (account.plan === "beta" && account.credits === 0) throw new HttpError(402, "You are out of beta credits.");
@@ -300,12 +301,12 @@ campaigns.get("/options", async (c) => {
   const page = options.results.slice(0, 40);
   return c.json({ campaigns: page, next: options.results.length > page.length ? page.at(-1)?.id : null });
 });
-campaigns.post("/", async (c) => {
-  const data = await json(c);
+export async function launchCampaign(c: Ctx, data: Record<string, unknown>, sitePage = false) {
   const regionPreset = getRegionPreset(data.regionPreset);
   if (data.regionPreset !== undefined && data.regionPreset !== "" && !regionPreset) throw new HttpError(400, "Unknown target region preset.");
   const customPlatform = str(data.customPlatform, 60, "other social platform", true);
-  const details = await campaignDetails(c, data);
+  const details = await campaignDetails(c, data, sitePage);
   const id = crypto.randomUUID();
-  return c.json(await generateCampaign(c, id, details, insertCampaign(c, id, details), { regionPreset, customPlatform }), 201);
-});
+  return generateCampaign(c, id, details, insertCampaign(c, id, details), { regionPreset, customPlatform });
+}
+campaigns.post("/", async (c) => c.json(await launchCampaign(c, await json(c)), 201));

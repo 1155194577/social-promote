@@ -99,7 +99,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const protocol = req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
     const url = new URL(req.url ?? "/", `${protocol}://${req.headers.host || "localhost"}`);
     const route = url.searchParams.get("__sp_route");
-    if ((url.pathname === "/api/index" || url.pathname === "/api") && route && /^\/(?:api(?:\/|$)|r(?:\/|$)|mcp$|openapi\.json$)/.test(route)) {
+    if ((url.pathname === "/api/index" || url.pathname === "/api") && route && /^\/(?:(?:api|r|p|blog)(?:\/|$)|mcp$|openapi\.json$)/.test(route)) {
       url.pathname = route;
     }
     url.searchParams.delete("__sp_route");
