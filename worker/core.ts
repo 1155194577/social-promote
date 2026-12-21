@@ -28,6 +28,8 @@ export interface Env {
   THREADS_CLIENT_SECRET?: string;
   VIDEO_BACKEND_URL?: string;
   VIDEO_BACKEND_TOKEN?: string;
+  COMFY_MODAL_URL?: string;
+  COMFY_MODAL_TOKEN?: string;
 }
 export interface User {
   id: string;

@@ -569,6 +569,18 @@ ALTER TABLE queue ADD COLUMN media_attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE assets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE asset_parts ENABLE ROW LEVEL SECURITY;
 `;
+const comfySchema = `
+ALTER TABLE agent_api_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'agent' CHECK (scope IN ('agent', 'comfyui'));
+
+CREATE TABLE comfyui_rate_limits (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  window_id INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (user_id, action)
+);
+ALTER TABLE comfyui_rate_limits ENABLE ROW LEVEL SECURITY;
+`;
 export function ensurePostgresSchema(pool: Pool): Promise<void> {
   const previous = bootstraps.get(pool);
   if (previous) return previous;
@@ -607,6 +619,10 @@ export function ensurePostgresSchema(pool: Pool): Promise<void> {
     if (!applied.has(6)) {
       await client.query(deskSchema);
       await client.query("INSERT INTO social_promote_migrations (version) VALUES (6)");
+    }
+    if (!applied.has(7)) {
+      await client.query(comfySchema);
+      await client.query("INSERT INTO social_promote_migrations (version) VALUES (7)");
     }
   }, "READ COMMITTED").catch((error) => {
     bootstraps.delete(pool);
