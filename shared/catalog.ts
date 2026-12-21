@@ -35,6 +35,10 @@ export const platformIds = Object.keys(platforms) as Platform[];
 export const copyPlatformIds = platformIds.filter((platform) => platform !== "other");
 export const defaultPlatformIds = copyPlatformIds.filter((platform) => !("regionalOnly" in platforms[platform]));
 
+export function campaignPlatformIds(regionPlatforms?: readonly Platform[], savedPlatforms: readonly Platform[] = []): readonly Platform[] {
+  return regionPlatforms ?? [...defaultPlatformIds, ...copyPlatformIds.filter((id) => "regionalOnly" in platforms[id] && savedPlatforms.includes(id))];
+}
+
 export const plans = {
   beta: { name: "Free Beta", generation: 50, publishing: 50 },
   starter: { name: "Starter", generation: 100, publishing: 100 },

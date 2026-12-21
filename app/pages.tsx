@@ -8,7 +8,7 @@ import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { canPreviewAsset, type Asset } from "../shared/assets";
-import { defaultPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { campaignPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import { connectorEvents, connectorIds, posthogHost, type ConnectorConfig, type ConnectorId, type ConnectorStatus } from "../shared/connectors";
 import type { OnboardingState } from "../shared/onboarding";
 import { getRegionPreset, matchRegionPreset, regionPresetIds, type RegionPresetId } from "../shared/regions";
@@ -72,7 +72,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const preset = getRegionPreset(regionId);
   const showOther = otherOpen ?? Boolean(preferences?.customPlatform);
   const customName = customPlatform ?? preferences?.customPlatform ?? "";
-  const draftCount = (preset?.platforms.length ?? defaultPlatformIds.length) + Number(showOther && Boolean(customName.trim()));
+  const draftCount = campaignPlatformIds(preset?.platforms, preferences?.platforms).length + Number(showOther && Boolean(customName.trim()));
   const [recent, setRecent] = useState<Campaign>();
   const [selection, setSelection] = useState(() => new URLSearchParams(location.search).get("campaign") ?? "");
   const [channelChoice, setChannel] = useState<Draft["platform"]>();

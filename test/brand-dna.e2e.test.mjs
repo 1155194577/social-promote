@@ -206,6 +206,11 @@ test("Worker E2E: consent, public scan safety, fallback, D1 edits and branded ge
   assert.deepEqual((await send("/onboarding", 200, { cookie })).payload.preferences, { ...preferences, customPlatform: "LINE" });
   await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, platforms: ["telegram"] } });
   assert.equal((await send("/onboarding", 200, { cookie })).payload.preferences.customPlatform, undefined);
+  await send("/onboarding", 200, { cookie, method: "PUT", data: { ...preferences, regions: "", platforms: ["xing"] } });
+  const { payload: { campaign: savedGlobal } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "" } });
+  assert.deepEqual(savedGlobal.posts.map(({ platform }) => platform), [...defaultPlatformIds, "xing"]);
+  const { payload: { campaign: savedRegional } } = await send("/campaigns", 201, { cookie, data: { ...campaignData, regionPreset: "central_asia" } });
+  assert.deepEqual(savedRegional.posts.map(({ platform }) => platform), [...targetRegion.platforms]);
   const { payload: { value } } = await send("/api-keys", 201, { cookie, data: { name: "Brand video test" } });
   const { payload: storyboard } = await send("/v1/videos/draft", 200, { authorization: `Bearer ${value}`, data: { campaignId: campaign.id } });
   assert.deepEqual(storyboard.theme, { palette: profile.palette, tone: profile.tone, soul: profile.soul });
