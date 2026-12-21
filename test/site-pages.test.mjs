@@ -150,6 +150,22 @@ test("Worker authenticates CRUD, isolates owners, validates URLs, and only serve
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM site_pages").get().n, 0);
 });
 
+test("a stale editor version cannot overwrite edits from another tab", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-18T12:00:00Z") });
+  const { request } = await setup(t);
+  const { page } = await (await request(route, "POST", { kind: "blog", title: "Original" })).json();
+  const item = route + "/" + page.id;
+  const update = await request(item, "PATCH", { title: "Newer edit", expectedUpdatedAt: page.updated_at });
+  assert.equal(update.status, 200);
+  const { page: updated } = await update.json();
+  assert.ok(updated.updated_at > page.updated_at);
+
+  const stale = await request(item, "PATCH", { title: "Stale edit", expectedUpdatedAt: page.updated_at });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { error: "This page was updated in another tab. Reload to see the latest changes." });
+  assert.deepEqual((await (await request(item)).json()).page, updated);
+});
+
 test("AI drafts use the existing credit ledger and fall back without spending a generation", async (t) => {
   const { request, sqlite } = await setup(t, { AI: {
     async run(_model, input) {

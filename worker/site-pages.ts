@@ -131,14 +131,16 @@ sitePages.get("/:id", async (c) => c.json({ page: await requirePage(c, c.req.par
 sitePages.patch("/:id", async (c) => {
   const data = await json(c, 130000);
   const previous = await requirePage(c, c.req.param("id"));
+  const conflict = "This page was updated in another tab. Reload to see the latest changes.";
+  if ("expectedUpdatedAt" in data && data.expectedUpdatedAt !== previous.updated_at) throw new HttpError(409, conflict);
   const content = contentOf(data, previous);
   const status = statusOf("status" in data ? data.status : previous.status);
-  const time = new Date().toISOString();
+  const time = new Date(Math.max(Date.now(), Date.parse(previous.updated_at) + 1)).toISOString();
   const publishedAt = status === "published" ? previous.published_at ?? time : null;
   const row = await c.env.DB.prepare(`UPDATE site_pages SET ${columns.map((key) => `${key} = ?`).join(", ")},
     status = ?, published_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND updated_at = ? RETURNING ${fields}`)
     .bind(...values(content), status, publishedAt, time, previous.id, owner(c), previous.updated_at).first<SiteRow>().catch(slugConflict);
-  if (!row) throw new HttpError(409, "This page changed. Reload it and try again.");
+  if (!row) throw new HttpError(409, conflict);
   return c.json({ page: asPage(row) });
 });
 sitePages.delete("/:id", async (c) => {

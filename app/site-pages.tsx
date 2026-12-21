@@ -106,7 +106,8 @@ export function SitePages({ refresh, navigate }: { refresh: () => Promise<void>;
   function save(status?: SiteStatus) {
     if (!content) return;
     void run(async () => {
-      const data = { ...content, tags: tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), ...(status && { status }) };
+      const data = { ...content, tags: tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), ...(status && { status }),
+        ...(saved && { expectedUpdatedAt: saved.updated_at }) };
       const { page } = await api<{ page: SitePage }>(saved ? `/site-pages/${saved.id}` : "/site-pages", saved ? "PATCH" : "POST", data);
       setSaved(page); setContent(editableContent(page)); setTags(page.tags.join(", ")); setAutoSlug(false);
       list.refresh(); setNotice(t(status === "published" ? "site.nowLive" : status === "draft" ? "site.nowDraft" : "site.saved"));
