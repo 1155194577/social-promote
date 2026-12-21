@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, Stack, Step, StepLabel, Stepper, TextField } from "@mui/material";
-import { platformIds, type Platform } from "../shared/catalog";
+import { Alert, Button, Checkbox, Chip, CircularProgress, FormControlLabel, MenuItem, Stack, Step, StepLabel, Stepper, TextField } from "@mui/material";
+import { defaultPlatformIds, type Platform } from "../shared/catalog";
 import { frequencies, goals, tones, type OnboardingState, type Preferences } from "../shared/onboarding";
+import { regionPresetIds, regionPresets, type RegionPresetId } from "../shared/regions";
 import { api, message } from "./api";
 import { BrandDNACard } from "./brand-dna";
 import { useLanguage } from "./i18n";
@@ -18,7 +19,7 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
   const [values, setValues] = useState<Preferences>(empty);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [validation, setValidation] = useState<"onboarding.invalidUrl" | "onboarding.choosePlatforms">();
+  const [validation, setValidation] = useState<"onboarding.invalidUrl" | "onboarding.choosePlatforms" | "regions.otherRequired">();
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     let active = true;
@@ -35,12 +36,19 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
   function toggle(platform: Platform) {
     set("platforms", values.platforms.includes(platform) ? values.platforms.filter((id) => id !== platform) : [...values.platforms, platform]);
   }
+  function applyPreset(id: RegionPresetId) {
+    const { name, tone, platforms } = regionPresets[id];
+    setValues((previous) => ({ ...previous, regions: name, tone, platforms: [...platforms, ...previous.platforms.filter((platform) => platform === "other")] }));
+    setValidation(undefined);
+    setSaved(false);
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
     setValidation(undefined);
     if (step === 0 && !/^https:\/\//i.test(values.url)) { setValidation("onboarding.invalidUrl"); return; }
     if (step === 2 && values.platforms.length === 0) { setValidation("onboarding.choosePlatforms"); return; }
+    if (step === 2 && values.platforms.includes("other") && !values.customPlatform?.trim()) { setValidation("regions.otherRequired"); return; }
     if (step < 2) { setStep(step + 1); return; }
     setBusy(true);
     try {
@@ -76,14 +84,23 @@ export function Onboarding({ guided, done }: { guided: boolean; done: () => void
               <TextField label={t("onboarding.goal")} select value={values.goal} onChange={(e) => set("goal", e.target.value as Preferences["goal"])}>{(Object.keys(goals) as Preferences["goal"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.goals.${key}`)}</MenuItem>)}</TextField>
               <TextField label={t("onboarding.audience")} value={values.audience} onChange={(e) => set("audience", e.target.value)} inputProps={{ maxLength: 300 }} required />
               <TextField label={t("onboarding.regions")} value={values.regions} onChange={(e) => set("regions", e.target.value)} inputProps={{ maxLength: 200 }} placeholder={t("onboarding.regionsHelp")} />
+              <fieldset className="setup-channels">
+                <legend>{t("regions.preset")}</legend>
+                <Stack direction="row" flexWrap="wrap" gap={1}>{regionPresetIds.map((id) =>
+                  <Chip component="button" type="button" key={id} label={t(`regions.names.${id}`)} onClick={() => applyPreset(id)} />)}
+                </Stack>
+              </fieldset>
             </>}
             {step === 2 && <>
               <TextField label={t("onboarding.tone")} select value={values.tone} onChange={(e) => set("tone", e.target.value as Preferences["tone"])}>{(Object.keys(tones) as Preferences["tone"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.tones.${key}`)}</MenuItem>)}</TextField>
               <TextField label={t("onboarding.frequency")} select value={values.frequency} onChange={(e) => set("frequency", e.target.value as Preferences["frequency"])}>{(Object.keys(frequencies) as Preferences["frequency"][]).map((key) => <MenuItem value={key} key={key}>{t(`onboarding.frequencies.${key}`)}</MenuItem>)}</TextField>
               <fieldset className="setup-channels">
                 <legend>{t("onboarding.platforms")}</legend>
-                {platformIds.map((id) => <FormControlLabel key={id} control={<Checkbox checked={values.platforms.includes(id)} onChange={() => toggle(id)} />} label={<PlatformLabel platform={id} />} />)}
+                {defaultPlatformIds.map((id) => <FormControlLabel key={id} control={<Checkbox checked={values.platforms.includes(id)} onChange={() => toggle(id)} />} label={<PlatformLabel platform={id} />} />)}
+                <FormControlLabel control={<Checkbox checked={values.platforms.includes("other")} onChange={() => toggle("other")} />} label={t("regions.other")} />
               </fieldset>
+              {values.platforms.includes("other") && <TextField label={t("regions.other")} value={values.customPlatform ?? ""} onChange={(e) => set("customPlatform", e.target.value)}
+                placeholder={t("regions.otherExample")} inputProps={{ maxLength: 60 }} required />}
             </>}
             <Stack direction="row" gap={1} flexWrap="wrap" justifyContent="space-between">
               <div>{guided && <Button onClick={skip} disabled={busy}>{t("onboarding.skip")}</Button>}</div>

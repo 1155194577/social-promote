@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { promisify } from "node:util";
 import { unstable_splitSqlQuery } from "wrangler";
+import { defaultPlatformIds, platformIds, platforms } from "../shared/catalog.ts";
 
 const require = createRequire(import.meta.url);
 const wranglerRequire = createRequire(require.resolve("wrangler"));
@@ -166,7 +167,7 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   await call(`${repost}/x`, { cookie: other, method: "PUT", data: rule, status: 404 });
   await call(`${repost}/x`, { cookie, method: "PUT", data: rule });
   const windows = (await (await call(repost, { cookie })).json()).windows;
-  assert.equal(Object.keys(windows).length, 13);
+  assert.deepEqual(Object.keys(windows).sort(), [...platformIds].sort());
   assert.deepEqual(windows.x[0], { hour: 3, basis: "history" });
   const beforeRepost = await credits(call, cookie);
   const attachment = new FormData();
@@ -221,7 +222,7 @@ async function verifyRepost(call, seed, publishFixture, campaign, user, cookie, 
   assert.equal(traction.conversions, 1);
 }
 
-test("Browser E2E: landing showcase and all 13 brand icons", { skip: !liveState, timeout: 25000 }, async () => {
+test("Browser E2E: landing showcase and all standard brand icons", { skip: !liveState, timeout: 25000 }, async () => {
   const { stdout } = await exec(process.env.CHROME_BIN || "google-chrome", [
     "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--dump-dom", "--virtual-time-budget=8000", base,
   ], { maxBuffer: 4 * 1024 * 1024, timeout: 20000 });
@@ -230,8 +231,8 @@ test("Browser E2E: landing showcase and all 13 brand icons", { skip: !liveState,
     assert.ok(stdout.includes(title), `Missing landing feature: ${title}`);
   }
   const channels = stdout.match(/<ul class="hero-channels"[^>]*>(.*?)<\/ul>/s)?.[1] ?? "";
-  assert.equal([...channels.matchAll(/<svg\b/g)].length, 13);
-  for (const platform of ["X", "LinkedIn", "Threads", "Instagram", "Facebook", "YouTube", "TikTok", "Reddit", "Discord", "Xiaohongshu", "WeChat", "WhatsApp", "Carousell"]) {
+  assert.equal([...channels.matchAll(/<svg\b/g)].length, defaultPlatformIds.length);
+  for (const platform of defaultPlatformIds.map((id) => platforms[id].name)) {
     assert.ok(channels.includes(`aria-label="${platform}"`), `Missing brand: ${platform}`);
   }
   assert.match(stdout, /published engagement and comments, and compare two drafts with A\/B testing/);

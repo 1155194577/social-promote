@@ -14,10 +14,13 @@ export const platforms = {
   wechat: { name: "WeChat", strategy: "Write an idiomatic Simplified Chinese WeChat share", max: 1000 },
   whatsapp: { name: "WhatsApp", strategy: "A short personal message for an opt-in audience", max: 700 },
   carousell: { name: "Carousell", strategy: "A clear marketplace listing title and concise description highlighting key features, use cases, and a call to action", max: 1600 },
+  telegram: { name: "Telegram", strategy: "A concise channel announcement with a clear link and call to action", max: 1200 },
+  other: { name: "Other", strategy: "A tailored post for a custom or regional social platform", max: 1600 },
 } as const;
 
 export type Platform = keyof typeof platforms;
 export const platformIds = Object.keys(platforms) as Platform[];
+export const defaultPlatformIds = platformIds.filter((platform) => platform !== "other");
 
 export const plans = {
   beta: { name: "Free Beta", generation: 50, publishing: 50 },

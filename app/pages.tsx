@@ -8,13 +8,15 @@ import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import RefreshRounded from "@mui/icons-material/RefreshRounded";
 import SendOutlined from "@mui/icons-material/SendOutlined";
 import { canPreviewAsset, type Asset } from "../shared/assets";
-import { platformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
+import { defaultPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import type { OnboardingState } from "../shared/onboarding";
+import { getRegionPreset, regionPresetIds, type RegionPresetId } from "../shared/regions";
 import type { StudioAsset } from "../shared/studio";
 import { api, message, type Account, type Analytics, type AnalyticsAccounts, type Breakdown, type Counts, type Engagement, type Experiment, type Job, type Profile, type Publication, type Variant } from "./api";
 import { PostAsset } from "./assets";
 import { useLanguage } from "./i18n";
 import { PlatformLabel } from "./platform-icon";
+import { RegionMap } from "./region-map";
 
 export function Heading({ label, title, children, actions }: { label: string; title: string; children: ReactNode; actions?: ReactNode }) {
   return <div className="page-heading">
@@ -61,11 +63,18 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const [title, setTitle] = useState<string>();
   const [url, setUrl] = useState<string>();
   const [description, setDescription] = useState<string>();
+  const [regionId, setRegionId] = useState<RegionPresetId | "">("");
+  const [otherOpen, setOtherOpen] = useState<boolean>();
+  const [customPlatform, setCustomPlatform] = useState<string>();
+  const [targets, setTargets] = useState<Record<string, { regionId: RegionPresetId | ""; customPlatform: string }>>({});
+  const preset = getRegionPreset(regionId);
+  const showOther = otherOpen ?? Boolean(preferences?.customPlatform);
+  const customName = customPlatform ?? preferences?.customPlatform ?? "";
+  const draftCount = (preset?.platforms.length ?? defaultPlatformIds.length) + Number(showOther && Boolean(customName.trim()));
   const [recent, setRecent] = useState<Campaign>();
   const [selection, setSelection] = useState("");
   const [channelChoice, setChannel] = useState<Draft["platform"]>();
-  const preferredChannel = channelChoice ?? preferences?.platforms[0] ?? "x";
-  const [publish, setPublish] = useState<{ post: Draft; variant: Variant }>();
+  const [publish, setPublish] = useState<{ post: Draft; variant: Variant; regionId?: RegionPresetId | "" }>();
   const [track, setTrack] = useState<{ post: Draft; variant: Variant }>();
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,6 +82,8 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
   const [notice, setNotice] = useState("");
   const campaigns = [...(recent && !list.data?.campaigns.some((c) => c.id === recent.id) ? [recent] : []), ...(list.data?.campaigns ?? [])];
   const current = campaigns.find((c) => c.id === selection) ?? campaigns[0];
+  const target = current && targets[current.id];
+  const preferredChannel = channelChoice ?? getRegionPreset(target?.regionId)?.platforms[0] ?? preferences?.platforms[0] ?? "x";
   const post = current?.posts.find((p) => p.platform === preferredChannel) ?? current?.posts[0];
   const channel = post?.platform ?? false;
   const account = accounts.data?.platforms.find((a) => a.platform === channel);
@@ -80,9 +91,12 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     e.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
-      const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", Object.fromEntries(new FormData(e.currentTarget)));
+      const fields = Object.fromEntries(new FormData(e.currentTarget));
+      const customPlatform = showOther ? customName.trim() : "";
+      const { campaign } = await api<{ campaign: Campaign }>("/campaigns", "POST", { ...fields, customPlatform });
+      setTargets((previous) => ({ ...previous, [campaign.id]: { regionId, customPlatform } }));
       setRecent(campaign); setSelection(campaign.id); setChannel(undefined); list.refresh();
-      setNotice(campaign.posts.length === platformIds.length
+      setNotice(campaign.posts.length === draftCount
         ? "Campaign ready. Review each draft before sharing."
         : "Some channels did not return a draft. Review the available drafts before sharing.");
       await refresh();
@@ -117,7 +131,7 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     list.setData((previous) => previous && { campaigns: previous.campaigns.map(update) });
     list.refresh();
   }
-  function publishDraft(post: Draft, variant: Variant) { setError(""); setDate(""); setPublish({ post, variant }); }
+  function publishDraft(post: Draft, variant: Variant) { setError(""); setDate(""); setPublish({ post, variant, regionId: target?.regionId }); }
   const tracked = (draft: Draft, variant: Variant) => <Stack direction="row" gap={1} flexWrap="wrap">
     <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(draft.copy, "Copy pack copied.")}>Copy pack</Button>
     <Button variant="outlined" startIcon={<LinkOutlined />} onClick={() => copy(draft.trackedUrl, "Tracked link copied.")}>Copy link</Button>
@@ -125,6 +139,8 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
     <Button onClick={() => setTrack({ post: draft, variant })}>Track published post</Button>
   </Stack>;
   const publishingMedia = publish?.post.asset;
+  const publishingRegion = publish?.regionId;
+  const publishingPreset = getRegionPreset(publishingRegion);
   return <>
     <Heading label={t("overview.studio")} title={t("nav.campaigns")}>{t("campaigns.description")}</Heading>
     {(error || list.error || accounts.error || onboarding.error) && <Alert sx={{ mb: 2 }} severity="error">{error || list.error || accounts.error || onboarding.error}</Alert>}
@@ -137,16 +153,32 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
           <TextField label="Product URL" name="url" value={url ?? preferences?.url ?? ""} onChange={(e) => setUrl(e.target.value)} type="url" placeholder="https://example.com/product" required slotProps={{ htmlInput: { maxLength: 2048 } }} />
           <TextField label="Product description" name="description" value={description ?? preferences?.category ?? ""} onChange={(e) => setDescription(e.target.value)} multiline minRows={4} placeholder="Who is it for? What problem does it solve?" slotProps={{ htmlInput: { maxLength: 2400 } }} />
           <div className="form-note">The URL is the destination for your tracked links. Add a description for more specific copy.</div>
-          <Button type="submit" variant="contained" disabled={busy} startIcon={busy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>{busy ? "Working…" : "Generate 12 drafts"}</Button>
+          <RegionMap value={regionId} onChange={setRegionId} />
+          <TextField label={t("regions.preset")} name="regionPreset" select value={regionId} onChange={(e) => setRegionId(e.target.value as RegionPresetId | "")} slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}>
+            <MenuItem value="">{t("regions.global")}</MenuItem>
+            {regionPresetIds.map((id) => <MenuItem value={id} key={id}>{t(`regions.names.${id}`)}</MenuItem>)}
+          </TextField>
+          {preset && <Stack spacing={0.75} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }} aria-live="polite">
+            <strong>{t("regions.channels")}</strong>
+            <Stack direction="row" flexWrap="wrap" gap={1}>{preset.platforms.map((id) => <PlatformLabel key={id} platform={id} />)}</Stack>
+            <div><strong>{t("regions.language")}</strong> {preset.language} · {t(`onboarding.tones.${preset.tone}`)}</div>
+            <div><strong>{t("regions.windows")}</strong> {preset.postingWindows.join(" · ")} ({preset.timezone})</div>
+          </Stack>}
+          <Button type="button" onClick={() => setOtherOpen(!showOther)} aria-expanded={showOther} sx={{ alignSelf: "flex-start" }}>
+            {showOther ? t("regions.removeOther") : t("regions.addOther")}
+          </Button>
+          {showOther && <TextField label={t("regions.other")} name="customPlatform" value={customName} onChange={(e) => setCustomPlatform(e.target.value)}
+            placeholder={t("regions.otherExample")} slotProps={{ htmlInput: { maxLength: 60 } }} required />}
+          <Button type="submit" variant="contained" disabled={busy} startIcon={busy ? <CircularProgress size={17} color="inherit" /> : <AutoAwesomeOutlined />}>{busy ? "Working…" : t("regions.generate", { count: draftCount })}</Button>
         </Stack>
       </form>
       <section className="panel" aria-label="Campaign drafts">
         <div className="section-head"><h2>Drafts</h2>{current && <Chip size="small" label={`${current.posts.length} channels`} />}</div>
         {!current ? (list.data ? <p>Your drafts will appear here after you generate a campaign.</p> : loading) :
           <Stack spacing={1.5}>
-            <TextField label="Campaign" select value={current.id} onChange={(e) => setSelection(e.target.value)}>{campaigns.map((c) => <MenuItem value={c.id} key={c.id}>{c.title}</MenuItem>)}</TextField>
+            <TextField label="Campaign" select value={current.id} onChange={(e) => { setSelection(e.target.value); setChannel(undefined); }}>{campaigns.map((c) => <MenuItem value={c.id} key={c.id}>{c.title}</MenuItem>)}</TextField>
             <Tabs aria-label="Draft channels" value={channel} onChange={(_, value: Draft["platform"]) => setChannel(value)} variant="scrollable" allowScrollButtonsMobile className="draft-tabs">
-              {current.posts.map((post) => <Tab key={post.id} id={`channel-${post.platform}`} aria-controls={`draft-${post.platform}`} value={post.platform} label={<PlatformLabel platform={post.platform} />} />)}
+              {current.posts.map((post) => <Tab key={post.id} id={`channel-${post.platform}`} aria-controls={`draft-${post.platform}`} value={post.platform} label={<PlatformLabel platform={post.platform} name={post.platform === "other" ? target?.customPlatform : undefined} />} />)}
             </Tabs>
             {post && <div role="tabpanel" id={`draft-${channel}`} aria-labelledby={`channel-${channel}`} tabIndex={0}>
               <PostAsset key={post.id} asset={post.asset} assets={library.data?.assets} assetError={library.error} campaignId={current.id}
@@ -178,6 +210,9 @@ export function Campaigns({ user, refresh }: { user: Profile; refresh: () => Pro
               : "This attachment will not be included automatically. Download it and publish manually to include it."}</Alert>)}
           {publishingMedia && publish?.post.platform === "x" && canPreviewAsset(publishingMedia.mime_type) && <div className="form-note">If you connected X before media uploads were available, reconnect X to grant upload permission.</div>}
           <TextField label="Schedule for (local time)" type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Leave empty to publish now." />
+          {publishingRegion && publishingPreset && <div className="form-note">{t("regions.scheduleHint", {
+            region: t(`regions.names.${publishingRegion}`), windows: publishingPreset.postingWindows.join(" · "), timezone: publishingPreset.timezone,
+          })}</div>}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack></DialogContent>
         <DialogActions><Button disabled={busy} onClick={() => setPublish(undefined)}>Cancel</Button><Button disabled={busy} type="submit" variant="contained">{date ? "Schedule post" : "Publish now"}</Button></DialogActions>

@@ -10,6 +10,7 @@ export interface Preferences {
   category: string;
   goal: keyof typeof goals;
   platforms: Platform[];
+  customPlatform?: string;
   audience: string;
   regions: string;
   tone: keyof typeof tones;

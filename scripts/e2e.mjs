@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { defaultPlatformIds as expectedPlatforms } from "../shared/catalog.ts";
 import { isQualityChineseDraft } from "../worker/chinese-drafts.ts";
 
 const base = new URL(process.env.BASE_URL || "https://promote.johnny-co.tech").origin;
 const title = "Northstar Notes";
 const url = "https://example.com/northstar?existing=keep";
 const description = "A shared notes app for small creative teams. Capture meeting decisions, assign owners to next steps, and keep the whole team aligned. Currently inviting users to a free beta.";
-const expectedPlatforms = "x linkedin threads instagram facebook youtube tiktok reddit discord xiaohongshu wechat whatsapp carousell".split(" ");
 const token = () => randomBytes(18).toString("hex");
 
 class Client {
@@ -194,7 +194,7 @@ export async function run({ afterChecks } = {}) {
   assert.equal(new Set(campaign.posts.map((item) => item.trackedUrl)).size, expectedPlatforms.length);
   assert.equal((await member.get("/api/auth/me")).user.credits, initialCredits - 1);
   assert.ok((await member.get("/api/campaigns")).campaigns.some(({ id }) => id === campaign.id));
-  console.log("✓ Workers AI returned persisted native drafts, hashtags and unique links for all 13 channels; one credit used");
+  console.log(`✓ Workers AI returned persisted native drafts, hashtags and unique links for all ${expectedPlatforms.length} standard channels; one credit used`);
 
   const sample = campaign.posts[0];
   const linkPath = new URL(sample.trackedUrl).pathname;
