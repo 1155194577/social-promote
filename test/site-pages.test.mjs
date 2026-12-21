@@ -251,6 +251,31 @@ const githubImport = "/api/campaigns/github-import";
 const githubRepo = "https://api.github.com/repos/alice/demo";
 const repoDetails = { full_name: "Alice/Demo", private: false, default_branch: "main", homepage: "https://demo.example", description: "A demo app.", stargazers_count: 34, language: "TypeScript", topics: ["demo", "workspace"] };
 
+test("GitHub import follows repo transfer redirects only on the GitHub API origin", async (t) => {
+  const { request } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
+  const moved = "https://api.github.com/repositories/123";
+  const canonical = "https://api.github.com/repos/newowner/renamed";
+  let location = "/repositories/123";
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.redirect, "manual");
+    calls.push(url);
+    if (url === githubRepo) return new Response(null, { status: 301, headers: { location } });
+    if (url === moved) return Response.json({ ...repoDetails, full_name: "NewOwner/Renamed" });
+    if (url.startsWith(canonical + "/")) return new Response(null, { status: 404 });
+    assert.fail(`Unexpected GitHub URL: ${url}`);
+  });
+  const result = await request(githubImport, "POST", { repo: "alice/demo" });
+  assert.equal(result.status, 201);
+  assert.equal((await result.json()).campaign.url, "https://github.com/NewOwner/Renamed");
+  assert.deepEqual(calls, [githubRepo, moved, canonical + "/readme", canonical + "/releases?per_page=3", canonical + "/git/trees/main?recursive=1"]);
+
+  calls.length = 0;
+  location = "https://example.com/repositories/123";
+  assert.equal((await request(githubImport, "POST", { repo: "alice/demo" })).status, 502);
+  assert.deepEqual(calls, [githubRepo]);
+});
+
 test("GitHub import generates campaign drafts and an editable landing page using repo metadata, releases and screenshots", async (t) => {
   const { request, sqlite } = await setup(t, { LOCAL_FIXTURES: "true", DRAFT_PROVIDER: "fixtures" });
   const fetched = t.mock.method(globalThis, "fetch", async (url, init) => {

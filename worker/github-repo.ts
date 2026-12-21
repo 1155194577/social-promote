@@ -25,11 +25,22 @@ export function parseGitHubRepo(value: unknown) {
 
 async function github(path: string, limit: number, optional = false): Promise<unknown> {
   try {
-    const response = await fetch(githubApi + path, {
+    const fetchOptions: RequestInit = {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "SocialPromote", "X-GitHub-Api-Version": "2022-11-28" },
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
-    });
+    };
+    let url = githubApi + path;
+    let response = await fetch(url, fetchOptions);
+    for (let redirects = 0; response.status === 301 && redirects < 3; redirects++) {
+      const location = response.headers.get("Location");
+      if (!location) break;
+      const target = new URL(location, url);
+      if (target.origin !== githubApi || target.username || target.password) break;
+      await response.body?.cancel().catch(() => {});
+      url = target.href;
+      response = await fetch(url, fetchOptions);
+    }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       if (response.status === 429 || (response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")))) {
@@ -106,11 +117,11 @@ function readmeImages(markdown: string, fullName: string, branch: string, readme
 
 export async function fetchGitHubRepo(input: unknown) {
   const { owner, name } = parseGitHubRepo(input);
-  const endpoint = `/repos/${owner}/${name}`;
-  const repo = object(await github(endpoint, 64_000));
+  const repo = object(await github(`/repos/${owner}/${name}`, 64_000));
   if (!repo || repo.private !== false) throw new HttpError(404, "GitHub repository not found. Check the URL and make sure the repository is public.");
   const canonical = parseGitHubRepo(repo.full_name);
   const fullName = `${canonical.owner}/${canonical.name}`;
+  const endpoint = `/repos/${fullName.toLowerCase()}`;
   const branch = text(repo.default_branch, 500) || "main";
   const [rawReadme, releases] = await Promise.all([
     github(`${endpoint}/readme`, 350_000, true),
