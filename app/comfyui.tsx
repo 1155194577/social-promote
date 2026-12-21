@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, Divider, FormControlLabel, MenuItem,
   Paper, Stack, Tab, Tabs, TextField, Typography,
@@ -12,6 +12,7 @@ import {
 import { api, message } from "./api";
 import { ComfyCanvas } from "./comfy-canvas";
 
+const Preview3D = lazy(() => import("./comfy-preview"));
 const path = "/comfyui-studio";
 const personalSpec = "/api/comfyui/openapi.json";
 type Key = { id: string; name: string; masked: string };
@@ -85,7 +86,8 @@ function JobStatus({ job, state, error, busy }: ReturnType<typeof useJob>) {
       const url = `/api${path}/jobs/${encodeURIComponent(job)}/outputs/${index}`;
       return <Paper variant="outlined" key={index} sx={{ p: 1.5 }}>
         {item.type === "image/png" ? <Box component="img" sx={{ maxWidth: "100%", maxHeight: 420, display: "block" }} src={url} alt={item.name} />
-          : item.type === "video/mp4" && <Box component="video" controls preload="metadata" sx={{ maxWidth: "100%", maxHeight: 420, display: "block" }} src={url} />}
+          : item.type === "video/mp4" ? <Box component="video" controls preload="metadata" sx={{ maxWidth: "100%", maxHeight: 420, display: "block" }} src={url} />
+          : <Suspense fallback={<CircularProgress size={20} />}><Preview3D url={url} type={item.type} /></Suspense>}
         <Button component="a" href={url} download={item.name}>Download {item.name}</Button>
       </Paper>;
     })}
@@ -179,6 +181,9 @@ export function ComfyUI({ account }: { account: string }) {
   const [libraryError, setLibraryError] = useState("");
   const [nodes, setNodes] = useState<string[]>([]);
   const [catalog, setCatalog] = useState<Entry[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [folder, setFolder] = useState("checkpoints");
+  const [modelUrl, setModelUrl] = useState("");
   const [models, setModels] = useState<string[]>([]);
   const run = useJob(account, "run");
   const install = useJob(account, "install");
@@ -196,11 +201,12 @@ export function ComfyUI({ account }: { account: string }) {
     let active = true;
     Promise.all([
       api<{ nodes: string[] }>(path + "/nodes"),
-      api<{ entries: Entry[] }>(path + "/catalog"),
+      api<{ entries: Entry[]; model_folders?: string[] }>(path + "/catalog"),
       api<{ models: string[] }>(path + "/models"),
     ]).then(([supported, library, inventory]) => {
       if (!active) return;
-      setNodes(supported.nodes); setCatalog(library.entries); setModels(inventory.models); setLibraryError("");
+      setNodes(supported.nodes); setCatalog(library.entries); setFolders(library.model_folders ?? []);
+      setModels(inventory.models); setLibraryError("");
     }).catch(error => { if (active) setLibraryError(message(error)); });
     return () => { active = false; };
   }, [configured, installed]);
@@ -245,7 +251,7 @@ export function ComfyUI({ account }: { account: string }) {
 
   return <Stack spacing={2.5}>
     <Box><Typography variant="h4" component="h1" fontWeight={800}>ComfyUI</Typography>
-      <Typography color="text.secondary">Build and run node-based image and video workflows, or connect your AI agent.</Typography></Box>
+      <Typography color="text.secondary">Build and run node-based image, video, and 3D workflows, or connect your AI agent.</Typography></Box>
     {configured === false && <Alert severity="info">The ComfyUI backend is not configured. You can still edit and export workflows and manage API keys.</Alert>}
     <Paper variant="outlined">
       <Tabs value={tab} onChange={(_event, next: number) => setTab(next)} variant="scrollable" aria-label="ComfyUI sections">
@@ -256,7 +262,7 @@ export function ComfyUI({ account }: { account: string }) {
         {tab === 0 && <Stack spacing={2}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
             <TextField select label="Output type" value={kind} onChange={event => setKind(event.target.value as Kind)}>
-              <MenuItem value="image">Image</MenuItem><MenuItem value="video">Video</MenuItem>
+              <MenuItem value="image">Image</MenuItem><MenuItem value="video">Video</MenuItem><MenuItem value="3d">3D</MenuItem>
             </TextField>
             <Button onClick={() => { load(comfyExamples[kind]); setMode("graph"); }}>Load starter</Button>
             <Button onClick={() => { setKind("image"); load(fluxSchnellExample); setMode("graph"); }}>Load Flux starter</Button>
@@ -279,6 +285,7 @@ export function ComfyUI({ account }: { account: string }) {
             }}>Export JSON</Button>
             <Button variant="contained" startIcon={<PlayArrowOutlined />} disabled={!configured || run.busy} onClick={startRun}>Run workflow</Button>
           </Stack>
+          {kind === "3d" && <Typography variant="body2" color="text.secondary">The 3D starter requires the Flux.1 Schnell and Hunyuan3D 2.1 checkpoints from Models &amp; nodes.</Typography>}
           {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
           <Tabs value={mode} onChange={(_event, next: "graph" | "json") => changeMode(next)} aria-label="Workflow editor">
             <Tab label="Node graph" value="graph" /><Tab label="API JSON" value="json" />
@@ -331,7 +338,18 @@ export function ComfyUI({ account }: { account: string }) {
         {tab === 1 && <Stack spacing={2}>
           {libraryError && <Alert severity="error">{libraryError}</Alert>}
           <Typography variant="h6">Download catalog</Typography>
-          <Typography color="text.secondary">Install verified model weights in the shared catalog. Integrations that require additional runtime support are listed for reference.</Typography>
+          <Typography color="text.secondary">Install verified model weights and pinned custom nodes. Integrations that require additional runtime support are listed for reference.</Typography>
+          {folders.length > 0 && <Stack component="form" spacing={1} direction={{ xs: "column", md: "row" }} onSubmit={event => {
+            event.preventDefault();
+            void install.submit("/models/install", { url: modelUrl.trim(), folder });
+          }}>
+            <TextField label="Hugging Face resolve URL" type="url" fullWidth required value={modelUrl} onChange={event => setModelUrl(event.target.value)}
+              helperText="Public .safetensors or .gguf; up to 25 GiB per file and 50 GiB per account." />
+            <TextField select label="Model folder" sx={{ minWidth: 180 }} value={folder} onChange={event => setFolder(event.target.value)}>
+              {folders.map(value => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+            </TextField>
+            <Button type="submit" variant="outlined" disabled={install.busy || !modelUrl.trim()} sx={{ alignSelf: "start" }}>Download</Button>
+          </Stack>}
           {catalog.map(item => <Paper variant="outlined" key={item.id} sx={{ p: 1.5 }}>
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}>
               <Box><Typography fontWeight={700}>{item.name}</Typography><Typography variant="body2" color="text.secondary">{item.note}</Typography>
@@ -339,7 +357,8 @@ export function ComfyUI({ account }: { account: string }) {
               <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
                 <Button component="a" href={item.url} target="_blank" rel="noreferrer">Source</Button>
                 {item.installable && <Button variant="outlined" disabled={install.busy || item.installed}
-                  onClick={() => void install.submit("/models/install", { id: item.id })}>{item.installed ? "Installed" : "Download model"}</Button>}
+                  onClick={() => void install.submit(item.kind === "node" ? "/nodes/install" : "/models/install", { id: item.id })}>
+                  {item.installed ? "Installed" : item.kind === "node" ? "Install nodes" : "Download model"}</Button>}
               </Stack>
             </Stack>
           </Paper>)}

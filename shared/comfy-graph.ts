@@ -6,7 +6,11 @@ export type Position = { x: number; y: number };
 
 export function workflowOutputKind(graph: Graph) {
   const classes = new Set(Object.values(graph).map(node => node.class_type));
-  const kinds = ([classes.has("SaveImage") ? "image" : null, classes.has("SaveVideo") ? "video" : null] as const)
+  const kinds = ([
+    classes.has("SaveImage") ? "image" : null,
+    classes.has("SaveVideo") ? "video" : null,
+    classes.has("SaveGLB") ? "3d" : null,
+  ] as const)
     .filter(kind => kind !== null);
   return kinds.length === 1 ? kinds[0] : null;
 }
@@ -37,13 +41,20 @@ export const nodeSpecs: Record<string, NodeSpec> = {
   CreateVideo: { inputs: { images: "", fps: 16 }, outputs: ["VIDEO"] },
   SaveImage: { inputs: { images: "", filename_prefix: "ComfyUI" } },
   SaveVideo: { inputs: { video: "", filename_prefix: "ComfyUI", format: "mp4" } },
+  ImageOnlyCheckpointLoader: { inputs: { ckpt_name: "hunyuan_3d_v2.1.safetensors" }, outputs: ["MODEL", "CLIP_VISION", "VAE"] },
+  CLIPVisionEncode: { inputs: { clip_vision: "", image: "", crop: "center" }, outputs: ["CLIP_VISION_OUTPUT"] },
+  EmptyLatentHunyuan3Dv2: { inputs: { resolution: 3072, batch_size: 1 }, outputs: ["LATENT"] },
+  Hunyuan3Dv2Conditioning: { inputs: { clip_vision_output: "" }, outputs: ["POSITIVE", "NEGATIVE"] },
+  VAEDecodeHunyuan3D: { inputs: { samples: "", vae: "", num_chunks: 8000, octree_resolution: 256 }, outputs: ["VOXEL"] },
+  VoxelToMesh: { inputs: { voxel: "", algorithm: "surface net", threshold: 0.6 }, outputs: ["MESH"] },
+  SaveGLB: { inputs: { mesh: "", filename_prefix: "ComfyUI" } },
 };
 
 function node(class_type: string, inputs: Node["inputs"] = {}): Node {
   return { class_type, inputs: { ...nodeSpecs[class_type]?.inputs, ...inputs } };
 }
 
-export const comfyExamples: Record<"image" | "video", Graph> = {
+const imageVideoExamples: Record<"image" | "video", Graph> = {
   image: {
     1: node("CheckpointLoaderSimple"),
     2: node("CLIPTextEncode", { clip: ["1", 1] }),
@@ -69,10 +80,27 @@ export const comfyExamples: Record<"image" | "video", Graph> = {
 };
 
 export const fluxSchnellExample: Graph = {
-  ...comfyExamples.image,
+  ...imageVideoExamples.image,
   1: node("CheckpointLoaderSimple", { ckpt_name: "flux1-schnell-fp8.safetensors" }),
   4: node("EmptySD3LatentImage"),
   5: node("KSampler", { model: ["1", 0], positive: ["2", 0], negative: ["3", 0], latent_image: ["4", 0], steps: 4, cfg: 1, scheduler: "simple" }),
+};
+
+const { 7: _saveImage, ...fluxImageNodes } = fluxSchnellExample;
+
+export const comfyExamples = {
+  ...imageVideoExamples,
+  "3d": {
+    ...fluxImageNodes,
+    7: node("ImageOnlyCheckpointLoader"),
+    8: node("CLIPVisionEncode", { clip_vision: ["7", 1], image: ["6", 0] }),
+    9: node("Hunyuan3Dv2Conditioning", { clip_vision_output: ["8", 0] }),
+    10: node("EmptyLatentHunyuan3Dv2"),
+    11: node("KSampler", { model: ["7", 0], positive: ["9", 0], negative: ["9", 1], latent_image: ["10", 0], cfg: 5 }),
+    12: node("VAEDecodeHunyuan3D", { samples: ["11", 0], vae: ["7", 2] }),
+    13: node("VoxelToMesh", { voxel: ["12", 0] }),
+    14: node("SaveGLB", { mesh: ["13", 0] }),
+  } satisfies Graph,
 };
 
 export function isLink(value: unknown): value is Link {

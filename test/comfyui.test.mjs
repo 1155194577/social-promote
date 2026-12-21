@@ -18,6 +18,7 @@ const position = "fc-ABCD.1999999999." + "0".repeat(64);
 test("workflow output type is inferred from an imported save node", () => {
   assert.equal(workflowOutputKind(comfyExamples.video), "video");
   assert.equal(workflowOutputKind(comfyExamples.image), "image");
+  assert.equal(workflowOutputKind(parseWorkflow(JSON.stringify(comfyExamples["3d"]))), "3d");
   assert.equal(workflowOutputKind({ ...comfyExamples.video, image: comfyExamples.image["7"] }), null);
 });
 
@@ -73,6 +74,9 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
   const spec = (await (await dispatch(agent + "/openapi.json")).json());
   assert.equal(spec.openapi, "3.1.0");
   assert.deepEqual(spec.servers, [{ url: base + agent }]);
+  assert.ok(spec.paths["/nodes/install"].post);
+  assert.equal(spec.paths["/models/install"].post.requestBody.content["application/json"].schema.oneOf.length, 2);
+  assert.ok(spec.paths["/jobs/{job}/outputs/{index}"].get.responses[200].content["model/gltf-binary"]);
   assert.equal((await dispatch(agent + "/nodes", cookie(alice))).status, 401);
   assert.equal((await dispatch(studio + "/keys", { Cookie: cookie(alice).Cookie }, "POST", { name: "Agent" })).status, 403);
 
@@ -102,10 +106,17 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
     assert.match(init.headers["X-Comfy-Owner"], /^[a-f0-9]{64}$/);
     assert.equal(init.headers.Cookie, undefined);
     assert.equal(init.redirect, "manual");
-    if (new URL(url).pathname === "/jobs") {
+    const route = new URL(url).pathname;
+    if (route === "/models/install" || route === "/nodes/install") {
+      assert.deepEqual(JSON.parse(init.body), route === "/models/install"
+        ? { url: "https://huggingface.co/test/test/resolve/main/test.gguf", folder: "text_encoders" }
+        : { id: "gguf" });
+      return Response.json({ job: position }, { status: 202 });
+    }
+    if (route === "/jobs") {
       owner = init.headers["X-Comfy-Owner"];
       queued++;
-      assert.equal(JSON.parse(init.body).kind, "image");
+      assert.ok(["image", "3d"].includes(JSON.parse(init.body).kind));
       return Response.json({ job: position }, { status: 202 });
     }
     if (owner !== init.headers["X-Comfy-Owner"]) return Response.json({ error: "Job not found." }, { status: 404 });
@@ -118,8 +129,13 @@ test("ComfyUI scopes keys, isolates jobs through Modal, and shares limits betwee
     return new Response("fixture PNG", { headers: { "Content-Type": "image/png", "Set-Cookie": "no" } });
   });
   const workflow = { kind: "image", workflow: { 1: { class_type: "SaveImage", inputs: {} } } };
+  const model = { url: "https://huggingface.co/test/test/resolve/main/test.gguf", folder: "text_encoders" };
+  assert.equal((await dispatch(agent + "/models/install", key(first.value), "POST", { ...model, id: "conflict" })).status, 400);
+  assert.equal((await dispatch(agent + "/models/install", key(first.value), "POST", model)).status, 202);
+  assert.equal((await dispatch(studio + "/nodes/install", cookie(alice), "POST", { id: "gguf" })).status, 202);
+  assert.equal((await dispatch(agent + "/nodes/install", key(first.value), "POST", { id: "gguf" })).status, 429);
   assert.equal((await dispatch(agent + "/jobs", key(first.value), "POST", workflow)).status, 202);
-  assert.equal((await dispatch(studio + "/jobs", cookie(alice), "POST", workflow)).status, 202);
+  assert.equal((await dispatch(studio + "/jobs", cookie(alice), "POST", { kind: "3d", workflow: comfyExamples["3d"] })).status, 202);
   assert.equal((await dispatch(agent + "/jobs", key(first.value), "POST", workflow)).status, 202);
   const limited = await dispatch(studio + "/jobs", cookie(alice), "POST", workflow);
   assert.equal(limited.status, 429);

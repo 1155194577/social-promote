@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { comfyMediaTypes } from "../shared/comfy-media.ts";
 import { comfyKeys, authenticateComfyKey } from "./api-keys.ts";
 import { comfyOpenapi } from "./comfyui-openapi.ts";
 import { HttpError, json, now, site, str, type App, type Ctx, type Env } from "./core.ts";
@@ -6,7 +7,7 @@ import { HttpError, json, now, site, str, type App, type Ctx, type Env } from ".
 export const comfyApiPath = "/api/comfyui";
 export const comfyOpenapiPath = comfyApiPath + "/openapi.json";
 const jobPattern = /^fc-[A-Z0-9]+\.\d{10}\.[a-f0-9]{64}$/;
-const media = new Set(["image/png", "video/mp4"]);
+const media = new Set<string>(comfyMediaTypes);
 
 function backend(env: Env) {
   try {
@@ -32,7 +33,7 @@ async function rateLimit(c: Ctx, action: "run" | "install") {
     RETURNING count`).bind(c.get("user").id, action, Math.floor(now() / period), limit).first();
   if (!result) {
     c.header("Retry-After", String(period - now() % period));
-    throw new HttpError(429, `Too many ${action === "run" ? "workflow submissions" : "model installs"}. Try again later.`);
+    throw new HttpError(429, `Too many ${action === "run" ? "workflow submissions" : "install requests"}. Try again later.`);
   }
 }
 
@@ -80,9 +81,9 @@ function checkedJob(value: string) {
 const jobs = new Hono<App>();
 jobs.post("/jobs", async (c) => {
   const { kind, workflow } = await json(c, 256 * 1024);
-  if ((kind !== "image" && kind !== "video") || !workflow || typeof workflow !== "object" || Array.isArray(workflow)
+  if ((kind !== "image" && kind !== "video" && kind !== "3d") || !workflow || typeof workflow !== "object" || Array.isArray(workflow)
     || !Object.keys(workflow).length || Object.keys(workflow).length > 100) {
-    throw new HttpError(400, "Choose image or video and provide a ComfyUI API-format workflow with 1–100 nodes.");
+    throw new HttpError(400, "Choose image, video, or 3D and provide a ComfyUI API-format workflow with 1–100 nodes.");
   }
   return proxy(c, "/jobs", { kind, workflow }, "run");
 });
@@ -96,8 +97,20 @@ jobs.get("/models", (c) => proxy(c, "/models"));
 jobs.get("/nodes", (c) => proxy(c, "/nodes"));
 jobs.get("/catalog", (c) => proxy(c, "/catalog"));
 jobs.post("/models/install", async (c) => {
-  const id = str((await json(c, 2048)).id, 80, "catalog model ID");
-  return proxy(c, "/models/install", { id }, "install");
+  const data = await json(c, 4096);
+  if (Object.keys(data).length === 1 && Object.hasOwn(data, "id")) {
+    return proxy(c, "/models/install", { id: str(data.id, 80, "catalog model ID") }, "install");
+  }
+  if (Object.keys(data).length === 2 && Object.hasOwn(data, "url") && Object.hasOwn(data, "folder")) {
+    const url = str(data.url, 2048, "Hugging Face URL");
+    const folder = str(data.folder, 40, "model folder");
+    return proxy(c, "/models/install", { url, folder }, "install");
+  }
+  throw new HttpError(400, "Specify a catalog model ID or a Hugging Face URL and model folder.");
+});
+jobs.post("/nodes/install", async (c) => {
+  const id = str((await json(c, 2048)).id, 80, "custom node pack ID");
+  return proxy(c, "/nodes/install", { id }, "install");
 });
 
 export const comfyAgent = new Hono<App>();
