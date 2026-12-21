@@ -15,8 +15,98 @@ async function assertSceneTextFits(heading) {
   assert.ok(bounds.top >= 0 && bounds.bottom >= 0, `Scene text is clipped or overlaps the progress bar: ${JSON.stringify(bounds)}`);
 }
 
+async function assertVideoPlays(page, label) {
+  const video = page.locator(`video[aria-label="${label}"]`);
+  await video.evaluate(async (element) => {
+    element.muted = true;
+    await element.play();
+  });
+  await page.waitForFunction((label) => {
+    const element = document.querySelector(`video[aria-label="${label}"]`);
+    return element?.videoWidth > 0 && element.currentTime > 0.25;
+  }, label);
+  await video.evaluate((element) => element.pause());
+}
+
+async function checkRecording(page) {
+  const studio = page.getByRole("link", { name: "Video Studio" });
+  const open = page.getByRole("button", { name: "Record Video", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Record Video" });
+  const start = dialog.getByRole("button", { name: "Start recording" });
+  const close = dialog.getByRole("button", { name: "Close" });
+
+  await open.click();
+  await start.click();
+  const live = dialog.getByLabel("Live recording preview");
+  await page.waitForFunction(() => document.querySelector('[aria-label="Live recording preview"]')?.currentTime > 0.6);
+  const tracks = await live.evaluateHandle((video) => video.srcObject.getTracks());
+  assert.deepEqual(await tracks.evaluate((tracks) => tracks.map((track) => track.kind).sort()), ["audio", "video"]);
+  await dialog.getByRole("button", { name: "Stop recording" }).click();
+  await assertVideoPlays(page, "Recorded video preview");
+  assert.ok(await tracks.evaluate((tracks) => tracks.every((track) => track.readyState === "ended")));
+  await tracks.dispose();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog.getByRole("link", { name: "Download video" }).click(),
+  ]);
+  const filename = download.suggestedFilename();
+  assert.match(filename, /^camera-recording-.*\.(webm|mp4)$/);
+  assert.ok((await readFile(await download.path())).length);
+  const upload = page.waitForResponse((response) => response.url().endsWith("/api/assets") && response.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Save to Asset Library" }).click();
+  assert.equal((await upload).status(), 201);
+  await dialog.getByText("Video saved to your Asset Library.").waitFor();
+  if (process.env.VIDEO_RECORDER_SCREENSHOT) await dialog.screenshot({ path: process.env.VIDEO_RECORDER_SCREENSHOT });
+  await close.click();
+  await page.getByRole("link", { name: "Asset Library" }).click();
+  await page.getByRole("heading", { name: "Asset Library" }).waitFor();
+  await assertVideoPlays(page, filename);
+  await studio.click();
+  console.log("✓ Camera and microphone capture, live and recorded playback, download, and Asset Library upload and playback");
+
+  // Headless Chrome has no screen picker; use a canvas stream to exercise real recording after selection.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => { throw new DOMException("Canceled", "NotAllowedError"); };
+  });
+  await open.click();
+  await dialog.getByRole("combobox", { name: "Video source" }).click();
+  await page.getByRole("option", { name: "Screen", exact: true }).click();
+  await start.click();
+  await dialog.getByText(/Screen sharing was canceled or blocked/).waitFor();
+  await page.evaluate(() => {
+    navigator.mediaDevices.getDisplayMedia = async ({ video }) => {
+      if (!video) throw new Error("Screen capture requires video.");
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      const stream = canvas.captureStream(15);
+      function draw() {
+        if (stream.getVideoTracks()[0].readyState === "ended") return;
+        context.fillStyle = `hsl(${performance.now() % 360} 75% 40%)`;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        requestAnimationFrame(draw);
+      }
+      draw();
+      return stream;
+    };
+  });
+  await dialog.getByRole("checkbox", { name: "Include microphone audio" }).uncheck();
+  await start.click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Live recording preview"]')?.currentTime > 0.6);
+  await live.evaluate((video) => {
+    const [track] = video.srcObject.getVideoTracks();
+    track.stop();
+    track.dispatchEvent(new Event("ended"));
+  });
+  await assertVideoPlays(page, "Recorded video preview");
+  await close.click();
+  console.log("✓ Screen capture handles picker cancellation and produces playable video when sharing ends");
+}
+
 const baseURL = new URL(process.env.BASE_URL || "http://localhost:8787").origin;
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH,
+  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+});
 try {
   const page = await browser.newPage({ baseURL });
   const request = page.request;
@@ -40,6 +130,7 @@ try {
   await page.goto("/");
   await page.getByRole("link", { name: "Video Studio" }).click();
   await page.getByRole("heading", { name: "Video Studio", exact: true }).waitFor();
+  await checkRecording(page);
   const destination = `example.com/${"新商品".repeat(20)} featured?item=42&variant=blue#details`;
   const productUrl = new URL(`https://${destination}`).href;
   assert.ok(productUrl.length > copyLimit && destination.length < copyLimit);
