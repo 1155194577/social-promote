@@ -247,7 +247,7 @@ export function ComfyUI({ account }: { account: string }) {
     } catch (failure) { setError(message(failure)); }
   }
   const selected = Object.hasOwn(graph, selection) ? graph[selection] : null;
-  const availableNodes = nodes.length ? nodes : Object.keys(nodeSpecs);
+  const availableNodes = nodes.length ? nodes : Object.keys(nodeSpecs).filter(node => !node.includes("GGUF"));
 
   return <Stack spacing={2.5}>
     <Box><Typography variant="h4" component="h1" fontWeight={800}>ComfyUI</Typography>

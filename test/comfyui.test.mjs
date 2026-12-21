@@ -36,6 +36,17 @@ test("the graph round-trips ComfyUI API JSON and edits its topology", () => {
   assert.throws(() => parseWorkflow(JSON.stringify({ nodes: [] })), /API Format/);
 });
 
+test("the pinned GGUF nodes can be added and wired on the graph", () => {
+  let graph = {};
+  const loader = addNode(graph, "UnetLoaderGGUFAdvanced");
+  assert.deepEqual(loader.graph[loader.id].inputs, { unet_name: "", dequant_dtype: "default", patch_dtype: "default", patch_on_device: false });
+  const sampler = addNode(loader.graph, "KSampler");
+  graph = linkInput(sampler.graph, [loader.id, 0], sampler.id, "model");
+  assert.deepEqual(graph[sampler.id].inputs.model, [loader.id, 0]);
+  const clip = addNode(graph, "QuadrupleCLIPLoaderGGUF");
+  assert.equal(clip.graph[clip.id].inputs.clip_name4, "");
+});
+
 test("unlink and delete remove optional sockets without replacing them with strings", () => {
   const graph = linkInput({ ...comfyExamples.video, ref: { class_type: "EmptyImage", inputs: {} } }, ["ref", 0], "6", "start_image");
   assert.equal(Object.hasOwn(unlinkInput(graph, "6", "start_image")["6"].inputs, "start_image"), false);
