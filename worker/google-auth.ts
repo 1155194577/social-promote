@@ -1,6 +1,7 @@
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { verifyWithJwks } from "hono/jwt";
 import { plans } from "../shared/catalog.ts";
+import { isValidCode, normalizeCode } from "../shared/promos.ts";
 import { hash, HttpError, now, same, site, token, type Ctx, type Env } from "./core.ts";
 
 const lifetime = 600;
@@ -15,7 +16,7 @@ export function googleConfig(env: Env) {
   return clientId && secret ? { clientId, secret } : null;
 }
 type Config = NonNullable<ReturnType<typeof googleConfig>>;
-type Flow = { state: string; verifier: string; nonce: string; expires: number; plan: string; screen: string; linkSession: string; returnTo?: string };
+type Flow = { state: string; verifier: string; nonce: string; expires: number; plan: string; screen: string; linkSession: string; returnTo?: string; ref?: string };
 
 function returnPath(origin: string, value?: string) {
   if (!value || value.length > 1024 || !/^\/(?![/\\])/.test(value) || /[\t\r\n]/.test(value)) return;
@@ -25,12 +26,14 @@ function returnPath(origin: string, value?: string) {
 
 export async function startGoogle(c: Ctx, config: Config, linkSession: string) {
   const requestedPlan = c.req.query("plan");
+  const requestedRef = normalizeCode(c.req.query("ref"));
   const flow: Flow = {
     state: token(), verifier: token(), nonce: token(), expires: now() + lifetime,
     plan: requestedPlan && requestedPlan !== "beta" && Object.hasOwn(plans, requestedPlan) ? `?plan=${requestedPlan}` : "",
     screen: linkSession ? "/settings" : c.req.query("screen") === "signup" ? "/signup" : "/login",
     linkSession,
     returnTo: linkSession ? undefined : returnPath(site(c), c.req.query("returnTo")),
+    ref: !linkSession && requestedRef && isValidCode(requestedRef) ? requestedRef : undefined,
   };
   await setSignedCookie(c, stateCookie(c), JSON.stringify(flow), stateKey(config.secret), { ...cookieOptions(c), maxAge: lifetime });
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");

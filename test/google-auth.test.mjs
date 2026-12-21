@@ -240,3 +240,11 @@ test("an existing user proves control of their password account before linking G
   assert.equal((await request("/login", "", credentials)).status, 200);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM usage WHERE kind = 'grant'").get().n, 1);
 });
+
+test("cancelled Google signup preserves the promo or referral code in the redirect", async (t) => {
+  const { request, start } = setup(t);
+  const flow = await start("?screen=signup&plan=pro&ref=INV-ABCD2345");
+  const cancelled = await request(`/google/callback?error=access_denied&state=${flow.query.get("state")}`, flow.cookie);
+  assert.equal(cancelled.status, 302);
+  assert.equal(cancelled.headers.get("Location"), "/signup?plan=pro&ref=INV-ABCD2345&google=failed");
+});

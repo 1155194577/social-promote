@@ -4,6 +4,7 @@ import { plans, type Plan } from "../shared/catalog.ts";
 import { HttpError, json, site, type App, type Env } from "./core.ts";
 import { readRequestText } from "./request-body.ts";
 import { startCheckout } from "./checkout.ts";
+import { redeemCodeForUser, rewardsSummary } from "./promos.ts";
 
 const paid = ["starter", "pro", "growth"] as const;
 type Paid = (typeof paid)[number];
@@ -70,6 +71,13 @@ billing.post("/portal", async (c) => {
   if (!customer) throw new HttpError(409, "Start a Stripe checkout before opening the billing portal.");
   const session = await stripe(c.env).billingPortal.sessions.create({ customer, return_url: `${site(c)}/billing` });
   return c.json({ mode: "stripe", url: session.url });
+});
+
+billing.get("/rewards", async (c) => c.json(await rewardsSummary(c.env.DB, c.get("user").id, site(c))));
+
+billing.post("/redeem", async (c) => {
+  const data = await json(c);
+  return c.json(await redeemCodeForUser(c.env.DB, c.get("user").id, data.code));
 });
 
 export const webhooks = new Hono<App>();

@@ -50,17 +50,25 @@ export function Landing({ brand }: { brand: ReactNode }) {
     return () => { active = false; };
   }, []);
   const cta = credits === 0 ? t("common.joinFreeBeta") : t("landing.joinWithCredits", { count: credits.toLocaleString(locale) });
+  const ref = new URLSearchParams(location.search).get("ref") || new URLSearchParams(location.search).get("code");
+  const signupUrl = (plan?: string) => {
+    const query = new URLSearchParams();
+    if (plan && plan !== "beta") query.set("plan", plan);
+    if (ref) query.set("ref", ref);
+    const qs = query.toString();
+    return qs ? `/signup?${qs}` : "/signup";
+  };
   return <div className="landing">
     <header className="landing-header"><div className="landing-wide">
       {brand}<nav aria-label={t("landing.product")}><a href="#how">{t("landing.how")}</a><a href="#features">{t("landing.featuresNav")}</a><a href="#studio">{t("nav.studio")}</a><a href="#channels">{t("landing.channels")}</a><a href="#pricing">{t("landing.pricing")}</a></nav>
-      <Stack className="landing-actions" direction="row" gap={1} alignItems="center"><LanguageSwitcher /><Button href="/login">{t("common.signIn")}</Button><Button href="/signup" variant="contained">{t("common.joinBeta")}</Button></Stack>
+      <Stack className="landing-actions" direction="row" gap={1} alignItems="center"><LanguageSwitcher /><Button href="/login">{t("common.signIn")}</Button><Button href={signupUrl()} variant="contained">{t("common.joinBeta")}</Button></Stack>
     </div></header>
     <main>
       <section className="landing-hero landing-wide">
         <div><Chip color="primary" variant="outlined" icon={<AutoAwesomeOutlined />} label={t("landing.heroTag", { count: defaultPlatformIds.length })} />
           <h1>{t("common.oneProduct")}<br /><em>{t("landing.everySocial")}</em></h1>
           <p>{t("landing.heroDescription", { count: defaultPlatformIds.length })}</p>
-          <Stack direction="row" flexWrap="wrap" gap={1.25}><Button size="large" href="/signup" variant="contained" endIcon={<NorthEastRounded />}>{cta}</Button><Button size="large" href="#how">{t("landing.seeHow")}</Button></Stack>
+          <Stack direction="row" flexWrap="wrap" gap={1.25}><Button size="large" href={signupUrl()} variant="contained" endIcon={<NorthEastRounded />}>{cta}</Button><Button size="large" href="#how">{t("landing.seeHow")}</Button></Stack>
           <span className="landing-note">{t("landing.heroNote")}</span>
         </div>
         <div className="landing-viz" aria-label={t("landing.preview")}>
@@ -95,7 +103,7 @@ export function Landing({ brand }: { brand: ReactNode }) {
       </section>
       <section id="pricing" className="landing-section landing-wide">
         <span className="eyebrow">{t("landing.plans")}</span><h2>{t("landing.plansTitle")}</h2><p>{t("landing.plansNote")}</p>
-        <PlanCards cta={(id) => <Button href={id === "beta" ? "/signup" : `/signup?plan=${id}`} variant={id === "beta" ? "contained" : "outlined"}>{id === "beta" ? t("landing.joinFree") : t("landing.choosePlan")}</Button>} />
+        <PlanCards cta={(id) => <Button href={signupUrl(id)} variant={id === "beta" ? "contained" : "outlined"}>{id === "beta" ? t("landing.joinFree") : t("landing.choosePlan")}</Button>} />
       </section>
       <section className="landing-section landing-wide landing-faq">
         <span className="eyebrow">{t("landing.faq")}</span><h2>{t("landing.faqTitle")}</h2>

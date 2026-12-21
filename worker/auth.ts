@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clientIp, derivePassword, hash, HttpError, isAdmin, isAdminEmail, json, month, now, same, site, summary, token, type App, type Ctx, type User } from "./core.ts";
 import { googleConfig, googleFlow, googleIdentity, startGoogle } from "./google-auth.ts";
+import { generateReferralCode, resolveCodeForSignup, signupCodeStatements, tryRedeemForNewGoogleUser } from "./promos.ts";
 
 const cookie = (c: Ctx) => new URL(site(c)).protocol === "https:" ? "__Host-promote" : "promote";
 const lifetime = 60 * 60 * 24 * 14;
@@ -47,11 +48,11 @@ async function limitAuth(c: Ctx) {
 
 async function credentials(c: Ctx) {
   await limitAuth(c);
-  const { email, password } = await json(c);
+  const { email, password, code, promoCode, inviteCode } = await json(c);
   const address = typeof email === "string" ? email.trim().toLowerCase() : "";
   if (address.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new HttpError(400, "Enter a valid email address.");
   if (typeof password !== "string" || password.length < 12 || password.length > 128) throw new HttpError(400, "Use a password with 12–128 characters.");
-  return { address, password };
+  return { address, password, code: code ?? promoCode ?? inviteCode };
 }
 
 export const auth = new Hono<App>();
@@ -72,7 +73,12 @@ auth.get("/google/callback", async (c) => {
   if (!config) throw new HttpError(503, "Google sign-in is not configured. Continue with email and password.");
   const flow = await googleFlow(c, config);
   c.header("Referrer-Policy", "no-referrer");
-  const finish = (status: string) => c.redirect(`${flow.screen}${flow.plan}${flow.plan ? "&" : "?"}google=${status}`);
+  const finish = (status: string) => {
+    const params = new URLSearchParams(flow.plan.replace(/^\?/, ""));
+    if (flow.ref && flow.screen === "/signup") params.set("ref", flow.ref);
+    params.set("google", status);
+    return c.redirect(`${flow.screen}?${params.toString()}`);
+  };
   const code = c.req.query("code");
   if (!code || c.req.query("error")) return finish("failed");
   const identity = await googleIdentity(c, config, flow, code).catch(() => null);
@@ -91,9 +97,10 @@ auth.get("/google/callback", async (c) => {
   }
 
   const id = crypto.randomUUID();
+  const referralCode = generateReferralCode();
   await db.batch([
-    db.prepare(`INSERT INTO users (id, email, password, credits, google_sub)
-      VALUES (?, ?, '', 0, ?) ON CONFLICT DO NOTHING`).bind(id, email, sub),
+    db.prepare(`INSERT INTO users (id, email, password, credits, google_sub, referral_code)
+      VALUES (?, ?, '', 0, ?, ?) ON CONFLICT DO NOTHING`).bind(id, email, sub, referralCode),
     db.prepare(`INSERT INTO usage (id, user_id, kind, month, credit_delta)
       SELECT ?, u.id, 'grant', ?, s.value FROM users u CROSS JOIN settings s
       WHERE u.id = ? AND s.key = 'beta_credits'`).bind(crypto.randomUUID(), month(), id),
@@ -102,23 +109,28 @@ auth.get("/google/callback", async (c) => {
     .bind(sub).first<Pick<User, "id" | "email" | "admin_provisioned">>();
   if (!user) return finish("link_required");
   if (user.admin_provisioned || isAdminEmail(c.env, user.email)) return finish("failed");
+  if (user.id === id && flow.ref) await tryRedeemForNewGoogleUser(db, user.id, flow.ref);
   await session(c, user.id, { googleSub: sub });
   return c.redirect(user.id === id ? `/onboarding${flow.plan}` : flow.returnTo ?? (flow.plan ? `/billing${flow.plan}` : "/"));
 });
 
 auth.post("/signup", async (c) => {
-  const { address, password } = await credentials(c);
+  const { address, password, code } = await credentials(c);
   const db = c.env.DB;
   const id = crypto.randomUUID();
   if (isAdminEmail(c.env, address)) throw new HttpError(409, "This address cannot register through the beta signup.");
+  const resolved = await resolveCodeForSignup(db, code);
   const encoded = await derivePassword(password);
+  const referralCode = generateReferralCode();
   try {
     await db.batch([
-      db.prepare("INSERT INTO users (id, email, password, credits) VALUES (?, ?, ?, 0)").bind(id, address, encoded),
+      db.prepare("INSERT INTO users (id, email, password, credits, referral_code) VALUES (?, ?, ?, 0, ?)").bind(id, address, encoded, referralCode),
       db.prepare("INSERT INTO usage (id, user_id, kind, month, credit_delta) SELECT ?, ?, 'grant', ?, value FROM settings WHERE key = 'beta_credits'").bind(crypto.randomUUID(), id, month()),
+      ...signupCodeStatements(db, id, resolved),
     ]);
   } catch (error) {
     if (error instanceof Error && error.message.includes("UNIQUE constraint failed: users.email")) throw new HttpError(409, "This email already has an account. Sign in instead.");
+    if (error instanceof Error && error.message.includes("promo_unavailable")) throw new HttpError(400, "This promo code is inactive, expired, or has reached its redemption limit.");
     throw error;
   }
   const user = await db.prepare(`SELECT ${userColumns} FROM users u WHERE id = ?`).bind(id).first<User>();

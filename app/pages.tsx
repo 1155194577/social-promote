@@ -11,6 +11,7 @@ import { canPreviewAsset, type Asset } from "../shared/assets";
 import { campaignCustomPlatform, campaignPlatformIds, platforms, plans, type Campaign, type Draft, type Plan } from "../shared/catalog";
 import { connectorEvents, connectorIds, posthogHost, type ConnectorConfig, type ConnectorId, type ConnectorStatus } from "../shared/connectors";
 import type { OnboardingState } from "../shared/onboarding";
+import type { PromoCodeItem, RedeemResult, RewardsSummary } from "../shared/promos";
 import { getRegionPreset, matchRegionPreset, regionPresetIds, type RegionPresetId } from "../shared/regions";
 import type { StudioAsset } from "../shared/studio";
 import { api, message, type Account, type Analytics, type AnalyticsAccounts, type Breakdown, type Counts, type Engagement, type Experiment, type Job, type Profile, type Publication, type Variant } from "./api";
@@ -708,7 +709,69 @@ export function PlanCards({ cta, current }: { cta: (plan: Plan) => ReactNode; cu
   </section>)}</div>;
 }
 
-export function Billing({ user }: { user: Profile }) {
+function RewardsPanel({ refresh }: { refresh: () => Promise<void> }) {
+  const { locale, t } = useLanguage();
+  const rewards = useLoad<RewardsSummary>("/billing/rewards");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  async function copy(text: string, label: string) {
+    try { await navigator.clipboard.writeText(text); setNotice(label); setError(""); }
+    catch { setError(t("rewards.copyFailed")); }
+  }
+  async function redeem(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!code.trim()) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api<RedeemResult>("/billing/redeem", "POST", { code });
+      setCode("");
+      setNotice(result.kind === "promo"
+        ? t("rewards.redeemedPromo", { code: result.code, count: result.creditsAdded.toLocaleString(locale) })
+        : t("rewards.redeemedReferral", { code: result.code, count: result.creditsAdded.toLocaleString(locale) }));
+      rewards.refresh();
+      await refresh();
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  const data = rewards.data;
+  return <Box sx={{ mt: 3 }}>
+    <div className="section-head" style={{ marginBottom: 12 }}><h2>{t("rewards.title")}</h2></div>
+    {(error || rewards.error) && <Alert sx={{ mb: 2 }} severity="error">{error || rewards.error}</Alert>}
+    {notice && <Alert sx={{ mb: 2 }} onClose={() => setNotice("")} severity="success">{notice}</Alert>}
+    <div className="layout-2">
+      <section className="panel">
+        <div className="section-head"><h3>{t("rewards.inviteTitle")}</h3>{data?.referredBy && <Chip size="small" color="success" label={t("rewards.referredBadge", { code: data.referredBy.code, count: data.referredBy.credits.toLocaleString(locale) })} />}</div>
+        {!data ? (!rewards.error && loading) : <Stack spacing={2}>
+          <p>{t("rewards.inviteNote", { count: data.referralCredits.toLocaleString(locale) })}</p>
+          <TextField label={t("rewards.yourCode")} value={data.referralCode} slotProps={{ input: { readOnly: true } }} fullWidth />
+          <Stack direction="row" flexWrap="wrap" gap={1}>
+            <Button variant="contained" startIcon={<ContentCopyOutlined />} onClick={() => copy(data.referralCode, t("rewards.codeCopied"))}>{t("rewards.copyCode")}</Button>
+            <Button variant="outlined" startIcon={<LinkOutlined />} onClick={() => copy(data.referralUrl, t("rewards.linkCopied"))}>{t("rewards.copyLink")}</Button>
+          </Stack>
+          <div className="stats-grid">
+            <div className="tile"><span className="stat-label">{t("rewards.friendsInvited")}</span><strong>{data.referralCount.toLocaleString(locale)}</strong></div>
+            <div className="tile"><span className="stat-label">{t("rewards.creditsEarned")}</span><strong>+{data.referralCreditsEarned.toLocaleString(locale)}</strong></div>
+          </div>
+        </Stack>}
+      </section>
+      <section className="panel">
+        <div className="section-head"><h3>{t("rewards.redeemTitle")}</h3></div>
+        <Stack component="form" onSubmit={redeem} spacing={1.5}>
+          <TextField label={t("rewards.redeemLabel")} value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("rewards.redeemPlaceholder")} slotProps={{ htmlInput: { maxLength: 32 } }} fullWidth required />
+          <div><Button type="submit" variant="contained" disabled={busy || !code.trim()}>{t("rewards.redeemButton")}</Button></div>
+        </Stack>
+        <Box sx={{ mt: 2.5 }}>
+          <div className="section-head"><h4>{t("rewards.historyTitle")}</h4></div>
+          {!data ? null : data.redemptions.length ? <ul className="plain-list">{data.redemptions.map((item) => <li key={`${item.code}-${item.createdAt}`}><span className="list-primary">{item.code}</span><strong>+{item.credits.toLocaleString(locale)}</strong></li>)}</ul> : <p>{t("rewards.historyEmpty")}</p>}
+        </Box>
+      </section>
+    </div>
+  </Box>;
+}
+
+export function Billing({ user, refresh }: { user: Profile; refresh: () => Promise<void> }) {
   const { t } = useLanguage();
   const result = useLoad<{ mode: string; available: Plan[] }>("/billing");
   const [busy, setBusy] = useState(false);
@@ -736,6 +799,7 @@ export function Billing({ user }: { user: Profile }) {
     </Stack>
     <PlanCards current={user.plan} cta={(plan) => plan === user.plan ? <Chip label={t("billing.current")} size="small" /> : plan === "beta" ? <p>{t("billing.betaBalance")}</p> :
       <Button variant={selected && selected !== plan ? "outlined" : "contained"} disabled={busy} onClick={() => start(plan)}>{t(result.data?.available.includes(plan) ? "billing.stripe" : "billing.tryCheckout")}</Button>} />
+    <RewardsPanel refresh={refresh} />
   </>;
 }
 
@@ -752,12 +816,14 @@ export function Admin() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const people = useLoad<{ users: AdminRow[]; next: number | null }>(`/admin/users?${new URLSearchParams({ q: query, before: cursor?.toString() ?? "" })}`);
-  const settings = useLoad<{ betaCredits: number }>("/admin/settings");
+  const settings = useLoad<{ betaCredits: number; referralCredits: number }>("/admin/settings");
+  const promos = useLoad<{ promos: PromoCodeItem[]; referralCredits: number }>("/admin/promos");
   const stats = useLoad<AdminStats>("/admin/stats", 15000);
   const billing = useLoad<{ mode: string }>("/billing");
-  async function save(e: FormEvent<HTMLFormElement>, kind: "user" | "settings" | "demo") {
+  async function save(e: FormEvent<HTMLFormElement>, kind: "user" | "settings" | "demo" | "promo") {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
+    const formEl = e.currentTarget;
+    const form = new FormData(formEl);
     const limit = (name: string) => form.get(name) === "" ? null : Number(form.get(name));
     setError(""); setNotice(""); setBusy(true);
     try {
@@ -768,7 +834,23 @@ export function Admin() {
         });
         setEditing(undefined); people.refresh();
       } else if (kind === "settings") {
-        await api("/admin/settings", "PATCH", { betaCredits: Number(form.get("betaCredits")) }); settings.refresh();
+        await api("/admin/settings", "PATCH", {
+          betaCredits: Number(form.get("betaCredits")),
+          referralCredits: Number(form.get("referralCredits")),
+        });
+        settings.refresh();
+      } else if (kind === "promo") {
+        const maxRedemptions = form.get("maxRedemptions");
+        const expiresAt = form.get("expiresAt");
+        await api("/admin/promos", "POST", {
+          code: String(form.get("code") ?? ""),
+          credits: Number(form.get("credits")),
+          maxRedemptions: maxRedemptions === "" ? null : Number(maxRedemptions),
+          expiresAt: expiresAt === "" ? null : String(expiresAt),
+          note: String(form.get("note") ?? ""),
+        });
+        formEl.reset();
+        promos.refresh();
       } else if (kind === "demo") {
         await api("/admin/demo-plan", "POST", Object.fromEntries(form)); people.refresh();
       }
@@ -776,11 +858,29 @@ export function Admin() {
     } catch (error) { setError(message(error)); }
     finally { setBusy(false); }
   }
+  async function togglePromo(promo: PromoCodeItem) {
+    setError(""); setNotice(""); setBusy(true);
+    try {
+      await api(`/admin/promos/${promo.id}`, "PATCH", { active: promo.active !== 1 });
+      promos.refresh();
+      setNotice("Promo code updated.");
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
+  async function deletePromo(promo: PromoCodeItem) {
+    setError(""); setNotice(""); setBusy(true);
+    try {
+      await api(`/admin/promos/${promo.id}`, "DELETE");
+      promos.refresh();
+      setNotice("Promo code deleted.");
+    } catch (error) { setError(message(error)); }
+    finally { setBusy(false); }
+  }
   const overview = stats.data;
   return <>
     <Heading label={t("admin.label")} title={t("nav.admin")}>{t("admin.description")}</Heading>
     {notice && <Alert sx={{ mb: 2 }} severity="success">{notice}</Alert>}
-    {(error || people.error || settings.error || stats.error) && <Alert sx={{ mb: 2 }} severity="error">{error || people.error || settings.error || stats.error}</Alert>}
+    {(error || people.error || settings.error || promos.error || stats.error) && <Alert sx={{ mb: 2 }} severity="error">{error || people.error || settings.error || promos.error || stats.error}</Alert>}
     {overview && <div className="stats-grid">{[["Registered users", overview.users], ["Campaigns generated", overview.campaigns], ["Tracked clicks", overview.clicks]].map(([label, value]) => <div className="tile" key={label}><span className="stat-label">{label}</span><strong>{value.toLocaleString()}</strong></div>)}</div>}
     <div className="layout-2">
       <div className="rail">
@@ -797,11 +897,42 @@ export function Admin() {
         {overview && <List title="Publishing activity" empty="No posts queued." items={overview.queue.map((row) => [row.status, row.status, row.count])} />}
       </div>
       <div className="rail">
-        <section className="panel"><div className="section-head"><h2>Beta settings</h2></div>
-          {settings.data && <Stack key={settings.data.betaCredits} component="form" direction="row" gap={1} onSubmit={(e) => save(e, "settings")}>
-            <TextField type="number" label="Credits on signup" name="betaCredits" defaultValue={settings.data.betaCredits} fullWidth required slotProps={{ htmlInput: { min: 0, max: 100000 } }} /><Button disabled={busy} type="submit" variant="contained">Save</Button>
+        <section className="panel"><div className="section-head"><h2>Beta & referral settings</h2></div>
+          {settings.data && <Stack key={`${settings.data.betaCredits}-${settings.data.referralCredits}`} component="form" spacing={1.5} onSubmit={(e) => save(e, "settings")}>
+            <TextField type="number" label="Credits on signup" name="betaCredits" defaultValue={settings.data.betaCredits} fullWidth required slotProps={{ htmlInput: { min: 0, max: 100000 } }} />
+            <TextField type="number" label="Referral bonus credits (each)" name="referralCredits" defaultValue={settings.data.referralCredits} fullWidth required slotProps={{ htmlInput: { min: 0, max: 100000 } }} helperText="Awarded to both the inviter and the invited user." />
+            <div><Button disabled={busy} type="submit" variant="contained">Save</Button></div>
           </Stack>}
-          <p style={{ marginTop: 10 }}>Changes apply to new signups only.</p>
+          <p style={{ marginTop: 10 }}>Changes apply to new signups and future redemptions.</p>
+        </section>
+        <section className="panel"><div className="section-head"><h2>Promo codes</h2></div>
+          <Stack component="form" spacing={1.5} mb={2} onSubmit={(e) => save(e, "promo")}>
+            <Stack direction="row" gap={1}>
+              <TextField label="Code" name="code" placeholder="LAUNCH25" fullWidth required slotProps={{ htmlInput: { maxLength: 32 } }} />
+              <TextField type="number" label="Bonus credits" name="credits" defaultValue={20} required slotProps={{ htmlInput: { min: 1, max: 100000 } }} sx={{ width: 150 }} />
+            </Stack>
+            <Stack direction="row" gap={1}>
+              <TextField type="number" label="Max redemptions" name="maxRedemptions" placeholder="Unlimited" fullWidth slotProps={{ htmlInput: { min: 1, max: 1000000 } }} />
+              <TextField type="date" label="Expires (UTC)" name="expiresAt" fullWidth slotProps={{ inputLabel: { shrink: true } }} />
+            </Stack>
+            <TextField label="Note (optional)" name="note" placeholder="Campaign or partner note" fullWidth slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <div><Button disabled={busy} type="submit" variant="contained">Create promo code</Button></div>
+          </Stack>
+          {!promos.data ? (!promos.error && loading) : promos.data.promos.length ? <ul className="plain-list">{promos.data.promos.map((promo) => <li key={promo.id}>
+            <div className="wrap-any">
+              <div className="list-primary">{promo.code} · +{promo.credits} credits</div>
+              <div className="list-secondary">
+                {promo.redemptions_count}{promo.max_redemptions ? ` / ${promo.max_redemptions}` : ""} redeemed
+                {promo.expires_at ? ` · expires ${new Date(promo.expires_at * 1000).toISOString().slice(0, 10)}` : ""}
+                {promo.note ? ` · ${promo.note}` : ""}
+              </div>
+            </div>
+            <Stack direction="row" alignItems="center" gap={0.75}>
+              <Chip size="small" color={promo.active === 1 ? "success" : "default"} label={promo.active === 1 ? "Active" : "Paused"} />
+              <Button size="small" variant="outlined" disabled={busy} onClick={() => togglePromo(promo)}>{promo.active === 1 ? "Pause" : "Activate"}</Button>
+              <Button size="small" color="error" disabled={busy || promo.redemptions_count > 0} onClick={() => deletePromo(promo)}>Delete</Button>
+            </Stack>
+          </li>)}</ul> : <p>No promo codes created yet.</p>}
         </section>
         {billing.data?.mode === "demo" && <section className="panel"><div className="section-head"><h2>Simulate billing plan</h2></div>
           <Stack component="form" spacing={1.5} onSubmit={(e) => save(e, "demo")}>
