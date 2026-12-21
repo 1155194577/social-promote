@@ -356,12 +356,15 @@ try {
   await soundtrack("Soft Focus · mellow synth");
   const presetUrl = await until(() => document.querySelector("audio")?.src);
   await soundtrack("Upload your own");
+  await until(() => !document.querySelector('[role="listbox"]'));
   await run(() => {
     const picker = document.querySelector('input[aria-label="Upload soundtrack"]');
     picker.click = () => { picker.dataset.opened = "true"; };
-    [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Choose audio file").focus();
+    const button = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Choose audio file");
+    button.focus();
   });
-  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  assert.equal(await run(() => document.activeElement.textContent.trim()), "Choose audio file");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await until(() => document.querySelector('input[aria-label="Upload soundtrack"]').dataset.opened === "true");
   await run(async (presetUrl) => {
