@@ -21,7 +21,7 @@ import { publicSupport, publicSupportPath, support } from "./support.ts";
 import { evergreen, runEvergreen } from "./evergreen.ts";
 import { assets, publicAssets } from "./assets.ts";
 import { comfyAgent, comfyApiPath, comfyStudio } from "./comfyui.ts";
-import { publicSitePage, sitePages } from "./site-pages.ts";
+import { promoteGitHubRepo, publicSitePage, sitePages } from "./site-pages.ts";
 
 export const app = new Hono<App>();
 app.onError((error, c) => {
@@ -54,6 +54,7 @@ for (const path of ["campaigns", "traction", "social", "billing", "admin", "onbo
   app.use(`/api/${path}/*`, authenticate);
 }
 app.use("/api/admin/*", authorizeAdmin);
+app.post("/api/campaigns/github-import", promoteGitHubRepo);
 app.route("/api/campaigns", campaigns);
 app.route("/api/videos", videos);
 app.route("/api/onboarding", onboarding);

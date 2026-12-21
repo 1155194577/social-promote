@@ -232,7 +232,7 @@ export async function checkGeneration(c: Ctx) {
   if (account.plan === "beta" && account.credits === 0) throw new HttpError(402, "You are out of beta credits.");
 }
 
-async function generateCampaign(c: Ctx, id: string, { title, url, description, preferences, productName }: Details, insert?: D1PreparedStatement, target: CampaignTarget = {}) {
+async function generateCampaign(c: Ctx, id: string, { title, url, description, preferences, productName }: Details, insert?: D1PreparedStatement, target: CampaignTarget = {}, landing?: D1PreparedStatement) {
   const db = c.env.DB;
   await checkGeneration(c);
   const brandDNA = await getBrandDNA(db, c.get("user").id);
@@ -246,6 +246,7 @@ async function generateCampaign(c: Ctx, id: string, { title, url, description, p
   await db.batch([
     charge(db, c.get("user").id, "generation", id),
     ...(insert ? [insert] : []),
+    ...(landing ? [landing] : []),
     ...posts.map((p) => db.prepare("INSERT INTO posts (id, campaign_id, platform, hook, body, hashtags, code) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(p.id, id, p.platform, p.hook, p.body, p.hashtags, p.code)),
   ]).catch((error: unknown) => {
     if (!insert && error instanceof Error && /UNIQUE constraint failed: (usage.id|posts.campaign_id, posts.platform)/.test(error.message)) throw new HttpError(409, "This campaign already has posts.");
@@ -303,12 +304,12 @@ campaigns.get("/options", async (c) => {
   const page = options.results.slice(0, 40);
   return c.json({ campaigns: page, next: options.results.length > page.length ? page.at(-1)?.id : null });
 });
-export async function launchCampaign(c: Ctx, data: Record<string, unknown>, sitePage = false) {
+export async function launchCampaign(c: Ctx, data: Record<string, unknown>, options: { sitePage?: boolean; landing?: D1PreparedStatement } = {}) {
   const regionPreset = getRegionPreset(data.regionPreset);
   if (data.regionPreset !== undefined && data.regionPreset !== "" && !regionPreset) throw new HttpError(400, "Unknown target region preset.");
   const customPlatform = str(data.customPlatform, 60, "other social platform", true);
-  const details = await campaignDetails(c, data, sitePage);
+  const details = await campaignDetails(c, data, options.sitePage);
   const id = crypto.randomUUID();
-  return generateCampaign(c, id, details, insertCampaign(c, id, details), { regionPreset, customPlatform });
+  return generateCampaign(c, id, details, insertCampaign(c, id, details), { regionPreset, customPlatform }, options.landing);
 }
 campaigns.post("/", async (c) => c.json(await launchCampaign(c, await json(c)), 201));

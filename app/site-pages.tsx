@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import CampaignOutlined from "@mui/icons-material/CampaignOutlined";
@@ -77,23 +77,28 @@ export function SitePages({ refresh, navigate }: { refresh: () => Promise<void>;
     }
   };
 
-  async function run(action: () => Promise<void>) {
+  const run = useCallback(async (action: () => Promise<void>) => {
     setBusy(true); setError(""); setNotice("");
     try { await action(); }
     catch (err) { setError(message(err)); }
     finally { setBusy(false); }
-  }
+  }, []);
 
   function start(id: string) {
     setContent(starterContent(id)); setSaved(undefined); setAutoSlug(true); setTags(""); setPrompt(""); setNotice(""); setError("");
   }
 
-  function open(id: string) {
+  const open = useCallback((id: string) => {
     void run(async () => {
       const { page } = await api<{ page: SitePage }>(`/site-pages/${id}`);
       setContent(editableContent(page)); setSaved(page); setAutoSlug(false); setTags(page.tags.join(", ")); setPrompt("");
     });
-  }
+  }, [run]);
+
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("page");
+    if (id) open(encodeURIComponent(id));
+  }, [open]);
 
   function update(change: Partial<SiteContent>) {
     setContent((current) => current && ({ ...current, ...change }));
