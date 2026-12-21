@@ -35,6 +35,7 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const stagedGeneration = useRef("");
+  const musicInput = useRef<HTMLInputElement>(null);
   const engine = useRef<StudioEngine>(null);
   const exportUrl = useRef("");
   const musicUploadUrl = useRef("");
@@ -395,12 +396,12 @@ export function Studio({ user, refresh }: { user: Profile; refresh: () => Promis
             <MenuItem value="upload">Upload your own</MenuItem>
           </TextField>
           {music === "upload" && <Stack alignItems="start" gap={.5}>
-            <Button component="label" disabled={locked} startIcon={<FileUploadOutlined />}>
+            <Button type="button" disabled={locked} startIcon={<FileUploadOutlined />} onClick={() => musicInput.current?.click()}>
               Choose audio file
-              <input hidden disabled={locked} type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" aria-label="Upload soundtrack" onChange={(e) => {
-                uploadSoundtrack(e.target.files?.[0]); e.target.value = "";
-              }} />
             </Button>
+            <input ref={musicInput} hidden disabled={locked} type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" aria-label="Upload soundtrack" onChange={(e) => {
+              uploadSoundtrack(e.target.files?.[0]); e.target.value = "";
+            }} />
             <small>{musicUpload?.name || "Up to 20 MB. Only use music you have permission to share."}</small>
           </Stack>}
           {musicUrl && <audio className="turntable-soundtrack" ref={soundtrackPreview} controls src={musicUrl} preload="none" aria-label="Preview soundtrack" />}
