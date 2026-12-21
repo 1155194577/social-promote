@@ -1,6 +1,6 @@
 import type { LightingPreset } from "../shared/studio";
 
-export const samples = { aeropod: "Aeropod", "chrono-dial": "Chrono Dial", "prism-lens": "Prism Lens" };
+export const samples = { aeropod: "Aeropod", "chrono-dial": "Chrono Dial", "prism-lens": "Prism Lens", "coca-cola": "Coca-Cola" };
 export const cameras = { orbit: "360 orbit", "low-angle": "Hero low-angle", "macro-sweep": "Macro sweep" };
 export const pedestals = { "matte-disc": "Matte disc", "floating-glass": "Floating glass", obsidian: "Obsidian", none: "No pedestal" };
 export const palettes = {
