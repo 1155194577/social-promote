@@ -214,6 +214,7 @@ try {
   const imagePosted = Promise.withResolvers();
   const completion = Promise.withResolvers();
   let returningToStudio = false;
+  let statusChecks = 0;
   const intercept = async ({ data }) => {
     const event = JSON.parse(data);
     if (event.method !== "Fetch.requestPaused") return;
@@ -233,8 +234,10 @@ try {
     } else {
       if (returningToStudio) {
         completion.resolve(() => reply({ status: "completed", outputs: [{ type: "model/gltf-binary" }] }));
-      } else {
+      } else if (++statusChecks === 1) {
         await reply({ status: "running" });
+      } else {
+        await reply({ error: "Service temporarily unavailable." }, "application/json", 503);
       }
     }
   };
@@ -249,6 +252,8 @@ try {
   await (await imagePosted.promise)();
   const pendingKey = `social-promote:studio-image-to-3d:${signup.data.user.id}`;
   await until((key) => localStorage.getItem(key), pendingKey);
+  await until(() => document.querySelector("[aria-label='Generated 3D models']")?.textContent.includes("Reopen Studio to resume checking."));
+  assert.equal(JSON.parse(await run((key) => localStorage.getItem(key), pendingKey))?.job, job);
   await cdp("Page.navigate", { url: base });
   await until(() => location.pathname === "/" && !document.querySelector("[aria-label='Generated 3D models']"));
   returningToStudio = true;
@@ -269,6 +274,7 @@ try {
   socket.removeEventListener("message", onMock);
   console.log("✓ Mocked image generation showed a pending row, polled the job and staged the resulting GLB");
   console.log("✓ Returning to Studio resumed the pending image job without resubmitting and cleared it on completion");
+  console.log("✓ A temporary status error retained the pending image job");
   await upload("scan.USDZ", usdz(), "model/vnd.usdz+zip");
   await waitHeading("scan.USDZ");
   await button("Cyberpunk Neon");

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { comfyStudioJobsPath, imageTo3dLimit, imageTo3dTypes } from "../shared/image-to-3d";
-import { message } from "./api";
+import { ApiError, message } from "./api";
 
 type Generation =
   | { name: string; status: "processing"; job?: string }
@@ -9,8 +9,11 @@ type Generation =
 
 async function result<T>(url: string, init: RequestInit): Promise<T> {
   const response = await fetch(url, init);
-  const data = await response.json<T & { error?: string }>();
-  if (!response.ok) throw new Error(data?.error || "3D generation is unavailable.");
+  if (!response.ok) {
+    const data = await response.json<{ error?: string }>().catch(() => undefined);
+    throw new ApiError(response.status, data?.error || "3D generation is unavailable.");
+  }
+  const data = await response.json<T>();
   return data;
 }
 
@@ -48,13 +51,22 @@ export function useStudioImageTo3d(accountId: string) {
         if (controller.signal.aborted) return;
         if (state.status === "running") {
           timer = setTimeout(poll, 3000);
-        } else if (state.status === "completed" && state.outputs?.[0]?.type === "model/gltf-binary") {
-          complete({ name, status: "ready", url: url + "/outputs/0" });
+        } else if (state.status === "completed") {
+          complete(state.outputs?.[0]?.type === "model/gltf-binary"
+            ? { name, status: "ready", url: url + "/outputs/0" }
+            : { name, status: "failed", error: "Generation did not return a 3D model." });
+        } else if (state.status === "failed") {
+          complete({ name, status: "failed", error: state.error || "3D generation failed." });
         } else {
-          throw new Error(state.error || "Generation did not return a 3D model.");
+          throw new Error("3D generation returned an unknown job status.");
         }
       } catch (error) {
-        if (!controller.signal.aborted) complete({ name, status: "failed", error: message(error) });
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 404) {
+          complete({ name, status: "failed", error: message(error) });
+        } else {
+          setGeneration({ name, status: "failed", error: "Could not check job status. Reopen Studio to resume checking." });
+        }
       }
     }
     void poll();
